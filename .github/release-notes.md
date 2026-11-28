@@ -1,11 +1,11 @@
-# pokeldn 0.69.2
+# pokeldn 0.69.3
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Cleaner desktop app copy: removed redundant helper subtexts from tool cards, board status lines, Settings, Bank, GTS and Showdown import dialogs.
+- Sword/Shield: a shiny built in the app and given to the receiver's trainer now arrives shiny. Static and overworld encounters such as Virizion at Giant's Bed used to arrive plain; they now get a new shiny seed for the receiving save, which rolls their IVs and size again.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
