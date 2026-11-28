@@ -1,11 +1,12 @@
-# pokeldn 0.69.3
+# pokeldn 0.69.4
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Sword/Shield: a shiny built in the app and given to the receiver's trainer now arrives shiny. Static and overworld encounters such as Virizion at Giant's Bed used to arrive plain; they now get a new shiny seed for the receiving save, which rolls their IVs and size again.
+- A shiny built in the app and given to the receiver's trainer now arrives shiny in every game. It used to arrive plain when its encounter ties the PID to the IVs: every FireRed/LeafGreen Pokemon, and Sword/Shield static and overworld encounters such as Virizion. These are now rolled again for the receiving save, so their IVs and size change.
+- Max Lair catches and evolved FireRed/LeafGreen Pokemon (Ivysaur, Venusaur) can now be given to the receiver's trainer; before, they were sent with your own trainer.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
