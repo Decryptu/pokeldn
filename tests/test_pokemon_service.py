@@ -192,7 +192,7 @@ def test_a_built_pokemon_shows_the_trainer_typed_in_settings(service, game):
 def test_a_file_imported_with_the_players_trainer_keeps_its_shine(service, game):
     """A file someone else made, offered as the player's own (the offer card's original trainer switch):
     their name, IDs and gender replace the file's, and from Gen 7 the PID moves so a shiny stays shiny.
-    A PID the encounter fixes (Gen 3's nature, ability and gender; a Sword overworld seed) stays, with a note."""
+    A Gen 3 PID (nature, ability and gender) stays; a Sword overworld seed is rolled again, shiny for the new IDs."""
     settings = Settings(tid=4321, sid=8765, switch_tid=123456, switch_sid=789, gender=1, ot="PKLDN")
     built = service.make(game, 25, TRAINER, shiny=True)
     assert built["shiny"]
@@ -203,10 +203,19 @@ def test_a_file_imported_with_the_players_trainer_keeps_its_shine(service, game)
     before, after = (base64.b64decode(r["data"]) for r in (built, retrained))
     if game == "frlg":
         assert after[:4] == before[:4]                     # the personality value
-    elif game == "swsh":           # an overworld Pikachu's PID comes from its seed; PKHeX picks the encounter
-        assert retrained["shiny"] != ("no longer shiny" in retrained.get("note", ""))
-    else:
-        assert retrained["shiny"] and "note" not in retrained
+    else:          # a Sword overworld Pikachu's seed is rolled again, with a note
+        assert retrained["shiny"] and ("note" not in retrained or game == "swsh")
+
+
+def test_a_seeded_static_encounter_stays_shiny_for_a_new_trainer(service):
+    """A shiny Virizion (Giant's Bed static, its EC, PID and IVs from one seed) made the receiver's own traded
+    as a plain one before: the old PID failed the seed check and was restored, shiny only for its first trainer."""
+    built = service.make("swsh", 640, TRAINER, shiny=True)
+    assert built["shiny"] and "Giant" in built["encounter_place"]
+    for tid in (1000, 8777, 16554):
+        retrained = service.check_bytes("swsh", base64.b64decode(built["data"]),
+                                        fields={"trainer": {"ot": "Ash", "tid": tid, "sid": 4242, "gender": 0}})
+        assert retrained["legal"] and retrained["shiny"] and retrained["trainer_id"] != built["trainer_id"]
 
 
 @pytest.mark.parametrize("game", FORMATS)

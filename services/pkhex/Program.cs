@@ -984,6 +984,7 @@ static partial class Program
         string? Retrain(PKM pk, JsonObject trainer)
         {
             var (shiny, xor, pid) = (pk.IsShiny, (uint)pk.ShinyXor, pk.PID);
+            var encounter = new LegalityAnalysis(pk).EncounterOriginal;
             pk.OriginalTrainerTrash.Clear();
             pk.OriginalTrainerName = (string)trainer["ot"]!;
             pk.TID16 = checked((ushort)(int)trainer["tid"]!);
@@ -999,9 +1000,56 @@ static partial class Program
                 if (Accepted(pk, new LegalityAnalysis(pk)))
                     return null;
                 pk.PID = pid;
+                if (shiny && Reseed(pk, encounter))
+                    return "kept its shine with a new seed: its encounter fixes its PID, so its IVs and size were rolled again";
             }
             return shiny ? "is no longer shiny: its encounter fixes its PID, and the PID is shiny only for its first trainer"
                          : "is shiny for you: its encounter fixes its PID";
+        }
+
+        // A seeded encounter (a Gen 8 overworld static) draws EC, PID, IVs and size from one seed and its shine against the
+        // trainer's IDs: a new trainer needs a new shiny seed, rolled by the encounter itself. -> true when legal.
+        bool Reseed(PKM pk, IEncounterTemplate encounter)
+        {
+            if (encounter is not IEncounterConvertible convertible || encounter.Shiny == Shiny.Never)
+                return false;
+            var info = new SimpleTrainerInfo(pk.Version)
+            {
+                OT = pk.OriginalTrainerName, TID16 = pk.TID16, SID16 = pk.SID16,
+                Language = pk.Language, Gender = pk.OriginalTrainerGender,
+            };
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+            var (pid, ec, ability, number) = (pk.PID, pk.EncryptionConstant, pk.Ability, pk.AbilityNumber);
+            Span<int> ivs = stackalloc int[6];
+            pk.GetIVs(ivs);
+            var scaled = pk as IScaledSize;
+            var (height, weight) = scaled is null ? ((byte)0, (byte)0) : (scaled.HeightScalar, scaled.WeightScalar);
+            for (var roll = 0; roll < 8; roll++)
+            {
+                var made = convertible.ConvertToPKM(info, criteria);
+                if (!made.IsShiny)
+                    continue;
+                (pk.PID, pk.EncryptionConstant) = (made.PID, made.EncryptionConstant);
+                Span<int> rolled = stackalloc int[6];
+                made.GetIVs(rolled);
+                pk.SetIVs(rolled);
+                if (scaled is not null && made is IScaledSize size)
+                    (scaled.HeightScalar, scaled.WeightScalar) = (size.HeightScalar, size.WeightScalar);
+                pk.RefreshChecksum();
+                if (Accepted(pk, new LegalityAnalysis(pk)))
+                    return true;
+                (pk.Ability, pk.AbilityNumber) = (made.Ability, made.AbilityNumber);
+                pk.RefreshChecksum();
+                if (Accepted(pk, new LegalityAnalysis(pk)))
+                    return true;
+                (pk.Ability, pk.AbilityNumber) = (ability, number);
+            }
+            (pk.PID, pk.EncryptionConstant) = (pid, ec);
+            pk.SetIVs(ivs);
+            if (scaled is not null)
+                (scaled.HeightScalar, scaled.WeightScalar) = (height, weight);
+            pk.RefreshChecksum();
+            return false;
         }
 
         // The ribbons a built Pokemon can wear (docs/gui.md, Ribbons). Marks are a wild encounter's roll and stay out.
