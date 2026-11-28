@@ -990,9 +990,16 @@ static partial class Program
             pk.TID16 = checked((ushort)(int)trainer["tid"]!);
             pk.SID16 = checked((ushort)(int)trainer["sid"]!);
             pk.OriginalTrainerGender = (byte)(int)trainer["gender"]!;
-            if (pk.IsShiny == shiny)
+            // An evolved Gen 3 Pokemon's species name over its old one leaves bytes a short OT name makes illegal.
+            if (pk is G3PKM && !pk.IsNicknamed && !Accepted(pk, new LegalityAnalysis(pk)))
+            {
+                pk.NicknameTrash.Clear();
+                pk.ClearNickname();
+            }
+            pk.RefreshChecksum();
+            if (pk.IsShiny == shiny && Accepted(pk, new LegalityAnalysis(pk)))
                 return null;
-            if (pk.Format >= 7)
+            if (pk.IsShiny != shiny && pk.Format >= 7)
             {
                 var low = pid & 0xFFFF;
                 pk.PID = shiny ? ((uint)(pk.TID16 ^ pk.SID16) ^ low ^ xor) << 16 | low : pid ^ 0x10000000;
@@ -1000,55 +1007,58 @@ static partial class Program
                 if (Accepted(pk, new LegalityAnalysis(pk)))
                     return null;
                 pk.PID = pid;
-                if (shiny && Reseed(pk, encounter))
-                    return "kept its shine with a new seed: its encounter fixes its PID, so its IVs and size were rolled again";
+                pk.RefreshChecksum();
             }
+            if (Reroll(pk, encounter, shiny))
+                return pid == pk.PID ? null : "was rolled again for you: its encounter ties its PID to its IVs and trainer, so those changed";
+            if (pk.IsShiny == shiny)
+                return null;
             return shiny ? "is no longer shiny: its encounter fixes its PID, and the PID is shiny only for its first trainer"
                          : "is shiny for you: its encounter fixes its PID";
         }
 
-        // A seeded encounter (a Gen 8 overworld static) draws EC, PID, IVs and size from one seed and its shine against the
-        // trainer's IDs: a new trainer needs a new shiny seed, rolled by the encounter itself. -> true when legal.
-        bool Reseed(PKM pk, IEncounterTemplate encounter)
+        // An encounter that ties the PID to other values (a Gen 3 method, a Gen 8 seed, a Max Lair catch's OT bytes) is
+        // legal or shiny only for the trainer it was rolled for: the encounter rolls again for the new one, keeping
+        // nature and gender where it can, and every rolled value is taken. -> true when legal with the shine asked.
+        bool Reroll(PKM pk, IEncounterTemplate encounter, bool shiny)
         {
-            if (encounter is not IEncounterConvertible convertible || encounter.Shiny == Shiny.Never)
+            if (encounter is not IEncounterConvertible convertible || (shiny && encounter.Shiny == Shiny.Never))
                 return false;
+            var shine = shiny ? Shiny.Always : Shiny.Never;
             var info = new SimpleTrainerInfo(pk.Version)
             {
                 OT = pk.OriginalTrainerName, TID16 = pk.TID16, SID16 = pk.SID16,
                 Language = pk.Language, Gender = pk.OriginalTrainerGender,
             };
-            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
-            var (pid, ec, ability, number) = (pk.PID, pk.EncryptionConstant, pk.Ability, pk.AbilityNumber);
+            var kept = pk.Clone();
             Span<int> ivs = stackalloc int[6];
-            pk.GetIVs(ivs);
-            var scaled = pk as IScaledSize;
-            var (height, weight) = scaled is null ? ((byte)0, (byte)0) : (scaled.HeightScalar, scaled.WeightScalar);
-            for (var roll = 0; roll < 8; roll++)
+            foreach (var criteria in new[]
+                     {
+                         EncounterCriteria.Unrestricted with { Shiny = shine, Nature = pk.Nature, Gender = (Gender)pk.Gender },
+                         EncounterCriteria.Unrestricted with { Shiny = shine },
+                     })
             {
-                var made = convertible.ConvertToPKM(info, criteria);
-                if (!made.IsShiny)
-                    continue;
-                (pk.PID, pk.EncryptionConstant) = (made.PID, made.EncryptionConstant);
-                Span<int> rolled = stackalloc int[6];
-                made.GetIVs(rolled);
-                pk.SetIVs(rolled);
-                if (scaled is not null && made is IScaledSize size)
-                    (scaled.HeightScalar, scaled.WeightScalar) = (size.HeightScalar, size.WeightScalar);
-                pk.RefreshChecksum();
-                if (Accepted(pk, new LegalityAnalysis(pk)))
-                    return true;
-                (pk.Ability, pk.AbilityNumber) = (made.Ability, made.AbilityNumber);
-                pk.RefreshChecksum();
-                if (Accepted(pk, new LegalityAnalysis(pk)))
-                    return true;
-                (pk.Ability, pk.AbilityNumber) = (ability, number);
+                for (var roll = 0; roll < 8; roll++)
+                {
+                    var made = convertible.ConvertToPKM(info, criteria);
+                    if (made.IsShiny != shiny || made.GetType() != pk.GetType())
+                        continue;
+                    made.OriginalTrainerTrash.CopyTo(pk.OriginalTrainerTrash);
+                    (pk.PID, pk.EncryptionConstant) = (made.PID, made.EncryptionConstant);
+                    made.GetIVs(ivs);
+                    pk.SetIVs(ivs);
+                    (pk.Ability, pk.AbilityNumber, pk.Nature, pk.Gender) = (made.Ability, made.AbilityNumber, made.Nature, made.Gender);
+                    if (pk is IScaledSize scaled && made is IScaledSize size)
+                        (scaled.HeightScalar, scaled.WeightScalar) = (size.HeightScalar, size.WeightScalar);
+                    if (pk is IScaledSize3 scaled3 && made is IScaledSize3 size3)
+                        scaled3.Scale = size3.Scale;
+                    pk.RefreshChecksum();
+                    if (Accepted(pk, new LegalityAnalysis(pk)))
+                        return true;
+                    kept.Data.CopyTo(pk.Data);
+                }
             }
-            (pk.PID, pk.EncryptionConstant) = (pid, ec);
-            pk.SetIVs(ivs);
-            if (scaled is not null)
-                (scaled.HeightScalar, scaled.WeightScalar) = (height, weight);
-            pk.RefreshChecksum();
+            kept.Data.CopyTo(pk.Data);
             return false;
         }
 

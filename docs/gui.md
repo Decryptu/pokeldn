@@ -163,9 +163,11 @@ When the console names no save, or PKHeX refuses the Pokemon under that trainer 
 one), the launcher sends it as built and the app says so in a pop-up (`for_receiver.own_text`).
 
 A shiny keeps its shine under the new trainer (services/pkhex `Retrain`). From Gen 7 the PID's high half
-moves; a Sword/Shield overworld or static encounter, whose EC, PID, IVs and size come from one seed, gets a
-new seed the encounter rolls shiny for the new IDs (`Reseed`), so its IVs and size change. A Gen 3 PID fixes
-nature, ability and gender and stays.
+moves. An encounter that ties the PID to other values (a Gen 3 PID method, a Sword/Shield overworld or static
+seed) or the record to its trainer's bytes (a Max Lair catch's OT name, an evolved Gen 3 Pokemon's nickname)
+is rolled again by the encounter for the new trainer, nature and gender kept where it can (`Reroll`); its
+IVs and size change. A Pokemon the new trainer could never have (an event, an in-game trade, a BDSP honey
+tree Munchlax) is refused and goes as built.
 
 With the setting on, the app passes each built offer as `--receiver-owns N`, its place in the
 queue from 1 (`command._args`); every trade launcher takes it (`tests/test_gui_catalog.py`). The
