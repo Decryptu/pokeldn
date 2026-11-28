@@ -45,6 +45,11 @@ engine draws every text so large that it is clipped away: the screens show icons
 and dialogs and the tab bar stretch to the full height (measured at font scale 1.3 and 2.0 on the
 emulator, and reported from Galaxy phones). `PokeldnActivity` sets text zoom to 100%.
 
+`PokeldnActivity` clears the WebView's HTTP cache at every start. An update that changes Flet keeps
+the last version's `main.dart.mjs` in that cache beside the new `main.dart.wasm`; the page then logs
+`WebAssembly.instantiate(): Import #0 "_": module is not an object or function` and never draws its
+first frame (measured on the emulator, 0.64.0 updated to 0.69.4; a fresh install draws).
+
 The interface needs Android System WebView 119 or later with WebGL. Flutter's web engine draws with
 skwasm only when WebAssembly GC (Chrome 119) and WebGL are present, and otherwise falls back to
 CanvasKit, which draws this interface's text but none of its images. Before loading the interface,

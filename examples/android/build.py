@@ -53,8 +53,8 @@ def main() -> int:
     env['ANDROID_HOME'] = android_home()
     WHEELS.mkdir(exist_ok=True)
     for spec, extra in LOCAL:
-        name = spec.split('==')[0].replace('-', '_')
-        if not list(WHEELS.glob(f'{name}-*.whl')):
+        name, version = spec.split('==')
+        if not list(WHEELS.glob(f"{name.replace('-', '_')}-{version}-*.whl")):
             subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-binary', ':all:',
                             '-w', str(WHEELS), spec], check=True, env={**env, **extra})
     libs = HERE / 'jniLibs' / 'arm64-v8a'

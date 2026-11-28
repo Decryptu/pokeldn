@@ -38,6 +38,9 @@ public class PokeldnActivity extends Activity {
         window.setNavigationBarColor(0xff0b0b0d);
         Bridge.attach(this);
         web = new WebView(this);
+        // An update's Flutter files must not meet the last version's cached ones: a stale main.dart.mjs
+        // against a new main.dart.wasm never draws (examples/android/README.md, WebView).
+        web.clearCache(true);
         web.setBackgroundColor(0xff0b0b0d);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
