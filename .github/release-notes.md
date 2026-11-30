@@ -1,11 +1,12 @@
-# pokeldn 0.69.5
+# pokeldn 0.69.6
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Android: the app opens again after an update. Since 0.65 an updated app could stay on "The interface has not started"; it now starts with a fresh copy of its screens. A fresh install was not affected.
+- Let's Go Pikachu/Eevee: a hosted trade of a gift made for the receiver no longer stalls on the trade screen. It happened often from the third or fourth trade of a session.
+- Sword/Shield Max Raid (Host): an event whose bosses are in no regular den, such as Gigantamax Eevee, now says why none can be chosen, and the boss list shows each boss's moves.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
