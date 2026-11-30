@@ -419,9 +419,12 @@ def test_two_arceus_boxes_trade_their_consoles_pokemon_online():
     assert sides[0]["mirrored"] == sides[1]["mirrored"] == [b"\x05\x01"]
 
 
-def test_a_lets_go_host_answers_with_the_partner_record_and_holds_a2_for_their_vote(tmp_path, monkeypatch):
+@pytest.mark.parametrize("partner_first", [False, True])
+def test_a_lets_go_host_answers_with_the_partner_record_and_holds_a2_for_their_vote(tmp_path, monkeypatch,
+                                                                                   partner_first):
     """The console's kind 2 waits for the partner's record; its 1 1 1 on the offered clone gets
-    A 1 at once and A 2 (the console's save) only once the partner's console voted."""
+    A 1 at once and A 2 (the console's save) only once the partner's console voted. A partner that
+    voted first (a gift made for the receiver) still gets 1 1 1 before 1 2 2, never after it."""
     from pokeldn.ldn import clone, reliable3
     from pokeldn.lgpe import pb7
     from tests import test_lgpe_host_commit as ref
@@ -493,15 +496,20 @@ def test_a_lets_go_host_answers_with_the_partner_record_and_holds_a2_for_their_v
     b.offer(theirs)
     advance(2.0)
     assert offers_sent() == [theirs]
+    if partner_first:
+        b.accept()
+        advance(1.0)
     rec = clone.build_state_record(3, ref.JOINER, 3, s.clone.ms(clk()),
                                    ref.ONES + struct.pack("<I", 12) + bytes(4))
     s.handle(clone.PROTOCOL, clone.build_data_message(clone.STATE_DATA, 2, ref.JOINER, 3,
                                                       s.clone.frame(clk()), rec, flags=3))
-    advance(5.0)
-    assert votes()[-1] == [1, 1, 1, 1] and [1, 2, 2, 2] not in votes() and b.theirs().accepted
-    b.accept()
+    if not partner_first:
+        advance(5.0)
+        assert votes()[-1] == [1, 1, 1, 1] and [1, 2, 2, 2] not in votes() and b.theirs().accepted
+        b.accept()
     advance(3.0)
-    assert votes()[-1] == [1, 2, 2, 2]
+    walk = [v for i, v in enumerate(votes()) if i == 0 or v != votes()[i - 1]]
+    assert walk[-3:] == [[1, 1, 1, 1], [1, 2, 2, 1], [1, 2, 2, 2]]
 
 
 def test_two_bdsp_rooms_trade_their_consoles_pokemon_online():

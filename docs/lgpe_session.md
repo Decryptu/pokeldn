@@ -462,7 +462,9 @@ The trade screen's status (`0x34a300`) comes from A and the local state:
 
 Status 4 starts the sync save, status 2 returns to the selection, 5 is the partner leaving.
 
-The offered party clone walks `1 1 1`, trailing word 1, then `x 2 2`, trailing word 2. The commit
+The offered party clone walks `1 1 1`, trailing word 1, then `x 2 2`, trailing word 2. A host
+that published `1 2 2` trailing word 1 before its `1 1 1` trailing word 1 left a retail console
+holding the trade screen with no commit clone, intermittently, until the host's state 4. The commit
 clone, one id above, takes the first two and then a zero:
 
 ```

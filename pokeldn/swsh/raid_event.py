@@ -319,7 +319,7 @@ def boss_pk8(boss, rand=None, template=None):
 def describe(boss, rank):
     """-> one line: the boss, its level and chance at `rank`, and what the table fixes."""
     parts = [f"{boss.name} Lv {boss.level}", f"{boss.probabilities[rank]}%",
-             f"{boss.flawless_ivs} perfect IVs"]
+             f"{boss.flawless_ivs} perfect IVs", "moves " + "/".join(map(str, boss.moves))]
     if boss.shiny == SHINY_ALWAYS:
         parts.append("always shiny")
     elif boss.shiny == SHINY_NEVER:

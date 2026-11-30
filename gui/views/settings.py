@@ -44,8 +44,7 @@ TRAINER_GAMES = (("firered", tr("settings.game_firered", "FireRed")),
                  ("za", tr("settings.game_za", "Legends Z-A")))
 
 LINKS = ((tr('settings.documentation_c20592', 'Documentation'), "https://decryptu.github.io/pokeldn/"),
-         (tr('settings.github_f911e4', 'GitHub'), "https://github.com/Decryptu/pokeldn"),
-         (tr('settings.discord_053bc6', 'Discord'), "https://discord.gg/PyvaVYnpXC"))
+         (tr('settings.github_f911e4', 'GitHub'), "https://github.com/Decryptu/pokeldn"))
 
 
 class SettingsView:

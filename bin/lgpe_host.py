@@ -681,7 +681,10 @@ class Session:
         if cid is not None and theirs.accepted and theirs.offer == self.sent_remote:
             self.held_vote = None
             agreed = b"\x01\0\0\0" + b"\x02\0\0\0" * 2
-            self.drive += [(now, cid, agreed, 1), (now + self.args.drive_delay, cid, agreed, 2)]
+            # After the pending 1 1 1: published before it, 1 2 2 fell back to 1 1 1 and the
+            # console stalled before its commit clone (docs/lgpe_session.md).
+            start = max([now] + [step[0] + 0.03 for step in self.drive if step[1] == cid])
+            self.drive += [(start, cid, agreed, 1), (start + self.args.drive_delay, cid, agreed, 2)]
             self.drive.sort(key=lambda step: step[0])
             print(f"[lgh] clone: both consoles confirmed; driving clone {cid} to A 2")
 

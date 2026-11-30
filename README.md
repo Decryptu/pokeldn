@@ -4,7 +4,6 @@
 
 <p align="center">
   <a href="https://pokeldn.app"><img alt="Website" src="https://img.shields.io/badge/website-pokeldn.app-fd474d?style=flat-square"></a>
-  <a href="https://discord.gg/PyvaVYnpXC"><img alt="Discord" src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://decryptu.github.io/pokeldn/"><img alt="Documentation" src="https://img.shields.io/badge/docs-decryptu.github.io%2Fpokeldn-3fa9f5?style=flat-square&logo=readthedocs&logoColor=white"></a>
   <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-3fa9f5?style=flat-square&logo=python&logoColor=white">
 </p>
@@ -100,59 +99,28 @@ by [MercuryEnigma](https://github.com/MercuryEnigma), itself a fork of
 
 Contributors to this repository (GitHub does not list contributors on a fork):
 
-- [Gr3nSkyDragon](https://github.com/Gr3nSkyDragon): ESP32-S3 firmware, a desktop window that opens already sized and centred,
-  a single Windows executable for the app and its runs, an update rollback that keeps the old app
-  whole
-- [ismailhasannnnnn](https://github.com/ismailhasannnnnn): Scarlet/Violet Tera Raid hosting and joining,
-  reverse engineering and reconstruction of the RaidPoint structure, including reward encoding and
-  raid bootstrap compression, and hosted raid reward templates, with mint, battle item, berry and
-  evolution item bundles
-- [easyworld](https://github.com/easyworld): ESP32 serial reconnects after a high-baud session,
-  language packs that translate game names, module messages, tool help, the documentation and its
-  page titles, game choices and raid partners' names, the language pack checker, CJK tooltips, and
-  game names, gift summaries, encounter places and original-trainer notes in the display language
-- [capito27](https://github.com/capito27): Scarlet/Violet event Tera Raids, the raid finder's reward
-  filter, its full seed search, its ranking by rewards and its size mark filter, and the Tera Raid
-  NPC partners: their draw from the RaidPoint and the host's choice of them; Simulated Mystery Gifts
-  made for the receiving save, pop-ups for programs, Pokemon HOME's gifts among Sword/Shield's
-  official events, a Tera Raid boss's scripted actions, Legends Arceus's trainer gender, the
-  ESP32 credit for a frame still being written, near doubling USB upload speed, and the
-  Scarlet/Violet Union Circle guest: Blueberry Quest clears, Snacksworth's legendaries and
-  crafted wild encounters
-- [DedHapp3n](https://github.com/DedHapp3n): classic ESP32 boards with a CP210x USB chip in the Android
-  app
-- [elsardine6k7](https://github.com/elsardine6k7): friendship in the Pokemon builder, Showdown sets and
-  the Simulated Mystery Gift queue
-- [junkmailkeep](https://github.com/junkmailkeep): Mystery Gift sprites and form previews in the gift
-  and trade editors
-- [MarcJa420](https://github.com/MarcJa420): the E32R40T 4-inch screen build, the firmware version on
-  the idle screen, hosted raid and Dynamax Adventure lobbies on the board's screen, and Gigantamax
-  sprites
-- [axechaso](https://github.com/axechaso): the one-shot A press at an exact RNG frame behind the
-  FireRed/LeafGreen Shiny Mewtwo boost, and the FireRed/LeafGreen RNG in the plugin API
-- [FrozenGEE](https://github.com/FrozenGEE): the ideas behind the LCKFB szpi ESP32-S3 board's screen and
-  speaker build, the board's sounds and ball wobble, backup and restore, and the phone layout fixes
-- [cerealcommas](https://github.com/cerealcommas): the ESP32-S2 radio over native USB (the Flipper Zero
-  Wi-Fi Developer Board), and the FireRed/LeafGreen joiner's save handshake through a trade evolution
+- [Gr3nSkyDragon](https://github.com/Gr3nSkyDragon): ESP32-S3 firmware, the Windows executable, app updates
+- [ismailhasannnnnn](https://github.com/ismailhasannnnnn): Scarlet/Violet Tera Raid hosting and joining, RaidPoint
+- [easyworld](https://github.com/easyworld): language packs, ESP32 serial reconnects
+- [capito27](https://github.com/capito27): Scarlet/Violet event raids, raid finder, Union Circle, Simulated Mystery Gifts, USB speed
+- [DedHapp3n](https://github.com/DedHapp3n): CP210x boards in the Android app
+- [elsardine6k7](https://github.com/elsardine6k7): Pokemon builder friendship, Showdown sets, gift queue
+- [junkmailkeep](https://github.com/junkmailkeep): sprites and form previews in the editors
+- [MarcJa420](https://github.com/MarcJa420): the E32R40T screen build and raid lobbies on the board's screen
+- [axechaso](https://github.com/axechaso): the FireRed/LeafGreen Shiny Mewtwo boost and RNG plugin API
+- [FrozenGEE](https://github.com/FrozenGEE): the szpi board build, board sounds, backup and restore, phone layout
+- [cerealcommas](https://github.com/cerealcommas): the ESP32-S2 radio, the FireRed/LeafGreen joiner's trade evolution
+- [Matcore962](https://github.com/Matcore962): Bank imports
+- [gfaraujosousa](https://github.com/gfaraujosousa): ROM-loader flashing, receiver-owned trades, GameCube and Box event gifts
 
-- [unlimitedcoder2](https://github.com/unlimitedcoder2): [ldnrs](https://github.com/unlimitedcoder2/ldnrs),
-  the external Windows USB Wi-Fi daemon supported by the optional radio backend
-- [kinnay](https://github.com/kinnay): the [LDN library](https://github.com/kinnay/LDN) this builds on,
-  and the [NintendoClients wiki](https://github.com/kinnay/NintendoClients/wiki)
-- [pokefirered](https://github.com/pret/pokefirered): decompilation of FireRed/LeafGreen, including
-  the Switch port
-- [GB-Link Team](https://github.com/GB-Link/GB-Link-Switch-LDN): the custom FireRed/LeafGreen Wonder
-  Cards in `vendor/gblink-cards/` (GPL-3.0)
-- [xCyrusBR](https://github.com/xCyrusBR): [TeraLoop-Bridge](https://github.com/xCyrusBR/TeraLoop-Bridge),
-  [SV-Past-Tera-Raid](https://github.com/xCyrusBR/SV-Past-Tera-Raid) and
-  [pokeldn-TeraLoop-](https://github.com/xCyrusBR/pokeldn-TeraLoop-), Scarlet/Violet Tera Raid
-  work, including the raid host waiting for the console's Ready
-- [Project Pokemon](https://github.com/projectpokemon): the [EventsGallery](https://github.com/projectpokemon/EventsGallery)
-  of Scarlet/Violet raid event deliveries the app downloads, with pkNX's text of each
-- [Matcore962](https://github.com/Matcore962): importing Pokemon files and game saves into the Bank
-- [gfaraujosousa](https://github.com/gfaraujosousa): installing firmware on a board whose flasher stub
-  never starts, through its ROM loader, compressed and retried, a traded Pokemon made the receiving
-  player's own, and the GameCube event Pokemon and Pokemon Box eggs as Mystery Gifts
+Built on:
+
+- [ldnrs](https://github.com/unlimitedcoder2/ldnrs) by unlimitedcoder2: the Windows USB Wi-Fi backend
+- [kinnay](https://github.com/kinnay): the [LDN library](https://github.com/kinnay/LDN) and the [NintendoClients wiki](https://github.com/kinnay/NintendoClients/wiki)
+- [pokefirered](https://github.com/pret/pokefirered): the FireRed/LeafGreen decompilation
+- [GB-Link Team](https://github.com/GB-Link/GB-Link-Switch-LDN): the custom Wonder Cards in `vendor/gblink-cards/` (GPL-3.0)
+- [xCyrusBR](https://github.com/xCyrusBR): [TeraLoop-Bridge](https://github.com/xCyrusBR/TeraLoop-Bridge), [SV-Past-Tera-Raid](https://github.com/xCyrusBR/SV-Past-Tera-Raid), [pokeldn-TeraLoop-](https://github.com/xCyrusBR/pokeldn-TeraLoop-)
+- [Project Pokemon](https://github.com/projectpokemon): the [EventsGallery](https://github.com/projectpokemon/EventsGallery) raid deliveries
 
 ## Code signing policy
 

@@ -581,7 +581,7 @@ class GamesView:
             if chosen != value and chosen:
                 self.values[field.key] = chosen
             options = [(key, translate(label)) for key, label in options]
-            control = t.dropdown(options or [(EMPTY, tr('games.no_boss_of_this_event_shows_in_a_den_8a4b1e', 'No boss of this event shows in a den'))],
+            control = t.dropdown(options or [(EMPTY, tr('games.no_boss_of_this_event_is_in_a_regular_den', "No boss of this event is in a regular den, and a joining console refuses any other boss"))],
                                  chosen or EMPTY, on_select=lambda e: self.set_value(field, e.control.value, rebuild=True))
             control.disabled = not options
             return control
