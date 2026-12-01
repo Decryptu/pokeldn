@@ -263,6 +263,39 @@ def test_start_waits_for_keys_and_a_built_offer_but_not_for_a_doubtful_board(tmp
     assert ("ok" in states) and len(states) >= 2
 
 
+def test_refresh_keeps_the_start_controls_and_builds_the_preview_when_opened(tmp_path, monkeypatch):
+    from pokeldn.app.settings import Settings
+
+    app = _app(UART, CURRENT)
+    app.page, app.process, app.board_busy, app.board_listeners = None, None, False, []
+    app.settings = Settings(keys=str(tmp_path / "missing.keys"))
+    monkeypatch.setattr(board_module, "ports", lambda: [UART])
+    tool = next(t for t in TOOLS if t.key == "sv-host")
+    panel = SessionPanel(app, SimpleNamespace(values={}, extra={}))
+    panel.command_box.update = lambda: None
+    panel.show(tool)
+    checklist = panel.board_line.content
+    start = panel.action.content.controls[0]
+    panel.refresh(update=False)
+    assert panel.board_line.content is checklist
+    assert panel.action.content.controls[0] is start and start.disabled
+    assert panel.command_text.value == ""
+
+    keys = tmp_path / "prod.keys"
+    keys.write_text(FAKE_KEYS)
+    app.settings.keys = str(keys)
+    panel._toggle_command(None)
+    assert str(keys) in panel.command_text.value
+    panel.refresh(update=False)
+    assert panel.action.content.controls[0] is start and not start.disabled
+    app.settings.keys = str(tmp_path / "other.keys")
+    monkeypatch.setattr(board_module, "ports", lambda: [])
+    panel.refresh(update=False)
+    assert panel.board_line.content is not checklist
+    assert panel.action.content.controls[0] is start and start.disabled
+    assert str(tmp_path / "other.keys") in panel.command_text.value
+
+
 def test_a_board_that_never_answers_on_a_bridge_is_named_by_its_rom_and_sent_to_the_usb_socket(monkeypatch):
     """No flash this session: the ROM bootloader still says S2, which never answers on a UART socket."""
     import time

@@ -127,15 +127,29 @@ def with_extras(data: bytes) -> bytes:
     return data[:ihdr] + profile + text + data[ihdr:-12] + chunk(b"tIME", bytes(7)) + data[-12:]
 
 
-def test_a_sprite_with_a_colour_profile_and_text_is_kept_without_them(host, tmp_path):
+def test_a_sprite_with_a_colour_profile_and_text_is_kept_without_them(host, tmp_path, monkeypatch):
     """26 of PokeAPI's 2,050 sprites, Sprigatito, Quaxly and Miraidon among them, carry iCCP, zTXt or iTXt
     chunks: the cache keeps the image and drops those unread."""
     host.routes = {"/pokemon/906.png": (200, with_extras(png(6)))}
+    calls = []
+    decode = sprites._decode
+
+    def count(chunks):
+        calls.append(1)
+        return decode(chunks)
+
+    monkeypatch.setattr(sprites, "_decode", count)
     cache = sprites.SpriteCache(tmp_path, host.url)
-    assert cache.get(906) == png(6) == (tmp_path / "normal" / "906.png").read_bytes()
+    data = cache.get(906)
+    assert data == png(6) == (tmp_path / "normal" / "906.png").read_bytes()
+    assert cache.crop(906, False, data) == (0, 0, 1, 1)
+    assert len(calls) == 1
     (tmp_path / "shiny").mkdir()
-    (tmp_path / "shiny" / "906.png").write_bytes(with_extras(png(7)))       # saved by an older version
+    legacy = tmp_path / "shiny" / "906.png"
+    legacy.write_bytes(with_extras(png(7)))
+    assert sprites.SpriteCache(tmp_path, dead_url()).get(906, shiny=True) == png(7) == legacy.read_bytes()
     assert sprites.SpriteCache(tmp_path, dead_url()).get(906, shiny=True) == png(7)
+    assert len(calls) == 2   # one decode for the old file, zero on the next launch
     assert sprites.pixels(with_extras(png(6))) == sprites.pixels(png(6))
 
 
@@ -155,7 +169,7 @@ def test_a_sprite_read_again_is_not_decoded_again_unless_its_file_changed(host, 
 
     def decode(data):
         raise AssertionError("decoded")
-    monkeypatch.setattr(sprites, "pixels", decode)
+    monkeypatch.setattr(sprites, "_decode", decode)
     cache = sprites.SpriteCache(tmp_path, dead_url())
     data = cache.cached(25)
     assert data == png(6) and cache.crop(25, False, data) == (0, 0, 1, 1)

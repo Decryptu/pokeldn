@@ -48,16 +48,23 @@ def valid(data: bytes) -> bool:
 
 
 KEPT = (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND")    # the chunks that draw a sprite, in file order
+Image = tuple[int, int, tuple[tuple[tuple[int, int, int, int], ...], ...]]
 
 
 def clean(data: bytes) -> bytes | None:
     """A PNG this reads, rebuilt from its KEPT chunks alone, so a colour profile, text or any other
     ancillary chunk never reaches the app's image decoder; None for one this does not read."""
+    result = _clean(data)
+    return result[0] if result is not None else None
+
+
+def _clean(data: bytes) -> tuple[bytes, Image] | None:
     chunks = _chunks(data)
-    if chunks is None or pixels(data) is None:
+    if chunks is None or (image := _decode(chunks)) is None:
         return None
-    return PNG + b"".join(struct.pack(">I", len(chunks[kind])) + kind + chunks[kind]
-                          + struct.pack(">I", zlib.crc32(kind + chunks[kind])) for kind in KEPT if kind in chunks)
+    png = PNG + b"".join(struct.pack(">I", len(chunks[kind])) + kind + chunks[kind]
+                         + struct.pack(">I", zlib.crc32(kind + chunks[kind])) for kind in KEPT if kind in chunks)
+    return png, image
 
 
 def _chunks(data: bytes) -> dict[bytes, bytes] | None:
@@ -105,12 +112,14 @@ def size(data: bytes) -> tuple[int, int] | None:
 
 
 @lru_cache(maxsize=8)
-def pixels(data: bytes) -> tuple[int, int, tuple[tuple[tuple[int, int, int, int], ...], ...]] | None:
+def pixels(data: bytes) -> Image | None:
     """(width, height, rows of (r, g, b, a)) of a PNG; None for one this does not read (16-bit,
     interlaced). Pillow is not in the packaged app."""
     chunks = _chunks(data)
-    if chunks is None:
-        return None
+    return _decode(chunks) if chunks is not None else None
+
+
+def _decode(chunks: dict[bytes, bytes]) -> Image | None:
     try:
         width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
         depths = {0: (1, 2, 4, 8), 2: (8,), 3: (1, 2, 4, 8), 4: (8,), 6: (8,)}
@@ -183,8 +192,10 @@ def bounds(data: bytes) -> tuple[int, int, int, int] | None:
     """(x0, y0, x1, y1) around a PNG's visible pixels, x1 and y1 exclusive; None for an empty image or
     one this does not read."""
     image = pixels(data)
-    if image is None:
-        return None
+    return _bounds(image) if image is not None else None
+
+
+def _bounds(image: Image) -> tuple[int, int, int, int] | None:
     xs, ys = [], []
     for y, row in enumerate(image[2]):
         for x, pixel in enumerate(row):
@@ -259,10 +270,11 @@ class SpriteCache:
             self.crops[key] = tuple(known["bounds"]) if known["bounds"] else None
             self.memory[key] = raw
             return raw
-        data = clean(raw)
-        if data is not None:
-            self.memory[key] = data
-            self._remember(species, shiny, data)
+        if (result := _clean(raw)) is not None:
+            data, image = result
+            if data != raw:
+                self._write(path, data)
+            self._remember(species, shiny, data, _bounds(image))
             return data
         try:
             path.unlink()
@@ -288,9 +300,10 @@ class SpriteCache:
             self.index = index if isinstance(index, dict) else {}
         return self.index
 
-    def _remember(self, species: int | str, shiny: bool, data: bytes) -> None:
-        crop = bounds(data)
+    def _remember(self, species: int | str, shiny: bool, data: bytes,
+                  crop: tuple[int, int, int, int] | None) -> None:
         self.crops[(species, shiny)] = crop
+        self.memory[(species, shiny)] = data
         with self.lock:
             self._indexed()[self._name(species, shiny)] = {"sha256": hashlib.sha256(data).hexdigest(),
                                                           "bounds": list(crop) if crop else None}
@@ -369,21 +382,29 @@ class SpriteCache:
         except (OSError, ValueError):   # URLError, timeouts, resets, DNS: the machine has no network
             self.offline_until = time.monotonic() + OFFLINE_COOLDOWN
             return None
-        data = clean(data)
-        if data is None:
+        result = _clean(data)
+        if result is None:
             return None
+        data, image = result
         self.offline_until = 0.0
-        self.memory[(species, shiny)] = data
+        if self._write(path, data):
+            try:
+                path.with_suffix(".none").unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._remember(species, shiny, data, _bounds(image))
+        return data
+
+    @staticmethod
+    def _write(path: Path, data: bytes) -> bool:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f".{species}.{threading.get_ident()}.tmp")
+            tmp = path.with_name(f".{path.stem}.{threading.get_ident()}.tmp")
             tmp.write_bytes(data)
             os.replace(tmp, path)
-            path.with_suffix(".none").unlink(missing_ok=True)
         except OSError:
-            pass                        # a read-only data folder still shows the sprite this session
-        self._remember(species, shiny, data)
-        return data
+            return False
+        return True
 
     def _remember_missing(self, path: Path) -> None:
         try:

@@ -816,6 +816,7 @@ class SessionPanel:
         self.status = ft.Container(self.status_label, width=24, height=24,
                                    alignment=ft.Alignment.CENTER, tooltip=tr('games.idle_ab0171', 'Idle'))
         self.board_line = ft.Container()   # the checklist before Start, or one line once all is set
+        self.shown_checklist = None
         self.offering = ft.Container(visible=False)
         self.transfer = ft.Container(visible=False)   # a save transfer's or a `[progress]` line's bar
         self.rates: dict[str, progress.Rate] = {}     # each `[progress]` title's rate
@@ -842,6 +843,7 @@ class SessionPanel:
         self.steps = ft.Container()
         self.shown_steps = None     # the steps last drawn
         self.action = ft.Container()
+        self.shown_action = None
         command_block = CodeBlock(app)
         self.command_text = command_block.text
         self.command_box = command_block.control
@@ -980,27 +982,39 @@ class SessionPanel:
         running = bool(self.app.process and self.app.process.running)
         session = running and self.run is not None and self.run[0] is self.app.process
         here = session and self.running_tool is tool
-        items = self.checklist()
-        self.board_line.content = None if here else self.render_checklist(items)
-        blocked = any(state == "block" for state, *_ in items)
+        items = None if here else self.checklist()
+        if items != self.shown_checklist:
+            self.shown_checklist = items
+            self.board_line.content = None if items is None else self.render_checklist(items)
+        blocked = items is not None and any(state == "block" for state, *_ in items)
         if here:
-            action = t.button(tr('games.stop_cae7d5', 'Stop'), self._stop, "stop", t.RED, expand=True)
+            action = (tr('games.stop_cae7d5', 'Stop'), self._stop, "stop", t.RED)
+            disabled = False
         elif session:
-            action = t.button(tr('games.stop_and_start_7d52f6', 'Stop {value0} and start', value0=self.running_tool.name), self._start, "play", expand=True,
-                              disabled=self.restart or blocked or bool(tool.unavailable))
+            action = (tr('games.stop_and_start_7d52f6', 'Stop {value0} and start', value0=self.running_tool.name),
+                      self._start, "play", t.BLUE)
+            disabled = self.restart or blocked or bool(tool.unavailable)
         else:
-            action = t.button(tr('games.start_e4bb9f', 'Start'), self._start, "play", expand=True,
-                              disabled=self.app.busy or blocked or bool(tool.unavailable))
-        self.action.content = ft.Row([action])
+            action = (tr('games.start_e4bb9f', 'Start'), self._start, "play", t.BLUE)
+            disabled = self.app.busy or blocked or bool(tool.unavailable)
+        if action != self.shown_action:
+            self.shown_action = action
+            self.action.content = ft.Row([t.button(*action, expand=True)])
+        self.action.content.controls[0].disabled = disabled
         self.render_steps()
         self.render_offering()
-        try:
-            self.command_text.value = shlex.join([tool.script, *command.build(
-                tool, self.games.values, self.games.extra, s, stamp="STAMP")])
-        except OSError as error:
-            self.command_text.value = f"{error}"
+        if self.command_box.visible:
+            self.render_command()
         if update:
             self.control.update()
+
+    def render_command(self) -> None:
+        tool = self.tool
+        try:
+            self.command_text.value = shlex.join([tool.script, *command.build(
+                tool, self.games.values, self.games.extra, self.app.settings, stamp="STAMP")])
+        except OSError as error:
+            self.command_text.value = f"{error}"
 
     def shortcut(self, stop: bool) -> None:
         """Cmd/Ctrl+Enter and Cmd/Ctrl+. (gui/main.py): press the panel's own button when it would take the click,
@@ -1195,6 +1209,8 @@ class SessionPanel:
 
     def _toggle_command(self, e) -> None:
         self.command_box.visible = not self.command_box.visible
+        if self.command_box.visible:
+            self.render_command()
         self.command_box.update()
 
     async def _copy_log(self, e) -> None:
