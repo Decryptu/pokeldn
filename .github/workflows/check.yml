@@ -10,6 +10,10 @@ on:
         description: Run the full matrix for the caller's revision
         type: boolean
         default: true
+      macos_runner:
+        description: Runner for macOS arm64 jobs (hosted or self-hosted)
+        type: string
+        default: hosted
 permissions:
   contents: read
 # PR revisions supersede each other. Main pushes can cover disjoint commit ranges.
@@ -101,8 +105,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-latest]
-    runs-on: ${{ matrix.os }}
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os == 'macos-15' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -7,6 +7,14 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Runner for macOS arm64 / iOS jobs (use self-hosted on your MacBook when GitHub hosted runners are congested)
+        type: choice
+        default: hosted
+        options:
+          - hosted
+          - self-hosted
 
 permissions:
   contents: write
@@ -15,6 +23,8 @@ jobs:
   # The suite on all three systems, the app's launch test included; nothing is published if it fails.
   check:
     uses: ./.github/workflows/check.yml
+    with:
+      macos_runner: ${{ inputs.macos_runner || 'hosted' }}
 
   firmware:
     runs-on: ubuntu-24.04
@@ -106,8 +116,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Flet's own CI builds its macOS client here; macos-14's rsync 2.6.9 fails Flutter's plugin copy.
-          - os: macos-26
+          # macos-14's rsync 2.6.9 fails Flutter's plugin copy; macos-15 avoids macos-26 arm64 runner congestion.
+          - os: macos-15
             asset: pokeldn-macos-arm64.zip
           - os: macos-26-intel
             asset: pokeldn-macos-x64.zip
@@ -115,7 +125,7 @@ jobs:
             asset: pokeldn-windows-x64.zip
           - os: ubuntu-22.04
             asset: pokeldn-linux-x64.tar.gz
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -271,6 +281,11 @@ jobs:
           gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${{ steps.unsigned.outputs.artifact-id }}"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Delete unsigned upload on failure (Windows)
+        if: failure() && steps.unsigned.outcome == 'success'
+        run: gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${{ steps.unsigned.outputs.artifact-id }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Archive (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/pokeldn.app "${{ matrix.asset }}"
@@ -344,7 +359,7 @@ jobs:
   # The iOS app (examples/ios/README.md): unsigned, for AltStore or SideStore to sign on the phone.
   ios:
     # Xcode 26 or later: actool compiles the Icon Composer icon (gui/AppIcon.icon).
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
