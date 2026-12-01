@@ -269,7 +269,7 @@ first.
 ## Backup and restore
 
 Settings, Storage, Back up writes one zip (`pokeldn.app.backup`) with `pokeldn-backup.json` and these
-folders; Restore reads one back.
+folders; Restore reads one back. The Back up action leaves the automatic restore snapshots intact.
 
 | folder in the zip | from |
 |---|---|
@@ -651,6 +651,9 @@ no console it asks whether the console is on the screen the steps name. `Console
 a join. The board's backend prints `[link] waiting` once when the radio first hosts or scans, then
 `[link] joined` and `[link] left` on each station or link change (`pokeldn.ldn.show_link`, only in a
 run the app started; a radio plugin prints none).
+
+Stop and start waits for the current launcher to exit, then starts the tool selected when the
+button was pressed. Browsing to another tool during shutdown leaves that choice in place.
 
 ### When a run fails
 

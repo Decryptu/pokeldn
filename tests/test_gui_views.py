@@ -610,26 +610,33 @@ def test_a_worker_answering_after_its_picker_left_the_page_is_dropped():
         on_ui(page, lambda: (_ for _ in ()).throw(RuntimeError("another failure")))
 
 
-def test_start_on_another_tool_stops_the_running_session_then_starts(tmp_path, monkeypatch):
+@pytest.mark.parametrize("browse_during_stop", [False, True])
+def test_start_on_another_tool_stops_the_running_session_then_starts(tmp_path, monkeypatch, browse_during_stop):
     """One board, one session: the running launcher leaves the network before the next opens the port."""
     from gui.views import games
+    from pokeldn.app.catalog import GAMES
     from pokeldn.app.settings import Settings
-    events, shown_by = [], []
+    events, shown_by, calls = [], [], []
 
     class Process:
         def __init__(self, argv, cwd, env, on_line, on_exit, popups=None, label=""):
             self.script, self.on_exit, self.running = argv[1], on_exit, True
             events.append(("start", self.script))
             shown_by.append((popups, label))
+            calls.append(argv)
 
         def stop(self):
             events.append(("stop", self.script))
+
+        def finish_stop(self):
             self.running = False
             self.on_exit(0)
 
     class FakeApp:
         process, process_label = None, ""
         popups = "the app's pop-ups"
+        page = None
+        board_listeners = []
         settings = Settings(keys=str(tmp_path / "prod.keys"), received=str(tmp_path), board_trace=False)
 
         @property
@@ -645,21 +652,46 @@ def test_start_on_another_tool_stops_the_running_session_then_starts(tmp_path, m
     monkeypatch.setattr(games.runner, "Process", Process)
     monkeypatch.setattr(games.runner, "base_env", lambda *a: {})
     monkeypatch.setattr(games, "SESSION", tmp_path)
+    monkeypatch.setattr(games, "Log", lambda *a, **k: SimpleNamespace(
+        control=ft.Container(), add=lambda line: None, clear=lambda: None))
     monkeypatch.setattr(SessionPanel, "_tick", lambda self: None)
-    first, second = (next(t for t in TOOLS if t.key == key) for key in ("swsh-join", "pla-host"))
-    panel = SessionPanel.__new__(SessionPanel)
-    panel.board_screen = types.SimpleNamespace(take=lambda line: False)
-    panel.__dict__.update(app=FakeApp(), games=SimpleNamespace(values={}, extra={}, visible=False, show_run_cards=lambda: None, panes=SimpleNamespace(show=lambda *a, **k: None), game=SimpleNamespace(
-        name="game", key="swsh")), log=SimpleNamespace(add=lambda line: None, clear=lambda: None),
-        received=SimpleNamespace(), transfer=SimpleNamespace(), partner=SimpleNamespace(), run=None,
-        running_tool=None, restart=False, stopping=False, traded=0, notice=ft.Container(), elapsed=0)
-    panel.set_status = panel.refresh = lambda *a, **k: None
-    panel.tool = first
+    selections = [(game, tool) for key in ("swsh-join", "pla-host", "sv-host")
+                  for game in GAMES for tool in game.tools if tool.key == key]
+    first, second, third = (tool for _, tool in selections)
+    stored = FakeApp.settings.tool_values
+    for tool, option, suffix in ((first, "--offer-file", "pk8"), (second, "--trade-box-record", "pa8"),
+                                 (third, "--trade-offer", "pk9")):
+        record = tmp_path / f"offer.{suffix}"
+        record.write_bytes(b"offer")
+        stored[tool.key] = {"values": {option: {"file": str(record)}}, "extra": {}}
+    stored[second.key]["values"]["--code"] = "12345678"
+    stored[second.key]["extra"]["--hold-after-trade"] = "20"
+    view = SimpleNamespace(visible=False, show_run_cards=lambda: None, panes=SimpleNamespace(show=lambda n: None),
+                           stored=lambda tool: stored[tool.key])
+    panel = SessionPanel(FakeApp(), view)
+    panel.refresh = lambda *a, **k: None
+
+    def select(index):
+        game, tool = selections[index]
+        view.game, view.tool = game, tool
+        panel.show(tool)
+
+    select(0)
     panel._start(None)
-    panel.tool = second
+    first_process = panel.app.process
+    select(1)
     panel._start(None)
+    assert events == [("start", first.script), ("stop", first.script)]
+    if browse_during_stop:
+        select(2)
+    first_process.finish_stop()
     assert events == [("start", first.script), ("stop", first.script), ("start", second.script)]
     assert panel.running_tool is second and panel.app.process.running and not panel.restart
+    assert panel.tool is (third if browse_during_stop else second)
+    assert panel.run[2] == "pla"
+    assert str(tmp_path / "offer.pa8") in calls[1]
+    assert calls[1][calls[1].index("--code") + 1] == "12345678"
+    assert calls[1][calls[1].index("--hold-after-trade") + 1] == "20"
     assert shown_by == [("the app's pop-ups", first.name), ("the app's pop-ups", second.name)]
 
 
@@ -2195,13 +2227,14 @@ def test_a_failed_trade_run_retries_on_the_offers_it_has_not_traded(tmp_path, mo
     for n in (1, 2, 3):
         (tmp_path / f"offer{n}.pk8").write_bytes(b"pk8")
         offers.append({"file": str(tmp_path / f"offer{n}.pk8"), "summary": f"Mon {n}", "species": n})
+    stored = {"values": {"--offer-file": offers}, "extra": {}}
     panel = SessionPanel.__new__(SessionPanel)
     panel.board_screen = types.SimpleNamespace(take=lambda line: False)
     panel.__dict__.update(app=FakeApp(), games=SimpleNamespace(
-        values={"--offer-file": offers}, extra={}, visible=False, show_run_cards=lambda: None,
+        values=stored["values"], stored=lambda tool: stored, visible=False, show_run_cards=lambda: None,
         panes=SimpleNamespace(show=lambda *a, **k: None), game=SimpleNamespace(name="game", key="swsh")),
         log=SimpleNamespace(add=lambda line: None, clear=lambda: None), received=SimpleNamespace(),
-        transfer=SimpleNamespace(), partner=SimpleNamespace(), run=None, running_tool=None, restart=False,
+        transfer=SimpleNamespace(), partner=SimpleNamespace(), run=None, running_tool=None, restart=None,
         stopping=False, traded=0, notice=ft.Container(), elapsed=0, skip=0, retries=0, retry_at=None,
         offering=SimpleNamespace(update=lambda: None), offered=None)
     panel.set_status = panel.refresh = panel.render_offering = lambda *a, **k: None
@@ -2276,6 +2309,43 @@ def test_settings_search_finds_a_hidden_advanced_card_under_its_section(tmp_path
         assert all(p in shown for p in present) and not any(a in shown for a in absent), (query, shown)
     view._search(SimpleNamespace(control=SimpleNamespace(value="")))
     assert "Switch keys" in texts() and "Transmit power" not in texts()
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_back_up_keeps_all_three_restore_snapshots(tmp_path, monkeypatch, save):
+    import asyncio
+    from gui.views.settings import SettingsView
+    from pokeldn.app import backup, settings as settings_module
+
+    monkeypatch.setattr(backup.paths, "DATA", tmp_path)
+    monkeypatch.setattr(backup, "folders", lambda received="": {"received": tmp_path / "received"})
+    monkeypatch.setattr(settings_module, "PATH", tmp_path / "settings.json")
+    snapshots = tmp_path / "backups"
+    snapshots.mkdir()
+    originals = {f"before-restore-20261201-12000{n}.zip": bytes([n]) for n in range(3)}
+    for name, data in originals.items():
+        (snapshots / name).write_bytes(data)
+    destination = tmp_path / "export.zip"
+    picked = []
+
+    async def save_file(*, src_bytes, **_):
+        picked.append(src_bytes)
+        return str(destination) if save else None
+
+    view = SettingsView.__new__(SettingsView)
+    view.app = SimpleNamespace(settings=settings_module.Settings(), picker=SimpleNamespace(save_file=save_file))
+    view.backup_work, view.shown, view.backup_state = False, False, ft.Text()
+    view.render = lambda: None
+
+    asyncio.run(view._backup(None))
+
+    assert {path.name: path.read_bytes() for path in snapshots.iterdir()} == originals
+    assert len(picked) == 1 and not view.backup_work
+    if save:
+        assert destination.read_bytes() == picked[0]
+        assert backup.inspect(destination).files == 0
+    else:
+        assert not destination.exists()
 
 
 # A window started hidden (gui/main.py, AppView.FLET_APP_HIDDEN) must end up visible on every path.

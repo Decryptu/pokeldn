@@ -2,8 +2,10 @@ import asyncio
 import copy
 import os
 import shutil
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 import flet as ft
 
@@ -433,30 +435,23 @@ class SettingsView:
         self._backup_busy(True)
         self._backup_say(tr('settings.backup_making', 'Making the backup...'))
         name = backup.default_name()
-        made = backup.safety_path().with_name(name)   # in the data folder until the player picks a place
         received = self.app.settings.received
         try:
-            summary = await asyncio.to_thread(backup.create, made, received)
-            data = made.read_bytes()
+            with tempfile.TemporaryDirectory(prefix="pokeldn-backup-") as temporary:
+                made = Path(temporary) / name
+                summary = await asyncio.to_thread(backup.create, made, received)
+                path = await self.app.picker.save_file(
+                    dialog_title=tr('settings.backup_make', 'Back up...'), file_name=name,
+                    file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=["zip"], src_bytes=made.read_bytes())
+                if path:
+                    path += "" if path.lower().endswith(".zip") else ".zip"
+                    shutil.move(made, path)
         except OSError as error:
-            made.unlink(missing_ok=True)
-            self._backup_busy(False)
-            self._backup_say(tr('settings.backup_failed', 'The backup failed: {value0}', value0=error), t.RED)
-            return
-        path = await self.app.picker.save_file(dialog_title=tr('settings.backup_make', 'Back up...'), file_name=name,
-                                               file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=["zip"],
-                                               src_bytes=data)
-        try:
-            if path:
-                path += "" if path.lower().endswith(".zip") else ".zip"
-                shutil.move(made, path)
-        except OSError as error:
-            path, failed = "", error
+            failed = error
         else:
             failed = None
         finally:
-            made.unlink(missing_ok=True)
-        self._backup_busy(False)
+            self._backup_busy(False)
         if failed:
             self._backup_say(tr('settings.backup_failed', 'The backup failed: {value0}', value0=failed), t.RED)
         elif path:
