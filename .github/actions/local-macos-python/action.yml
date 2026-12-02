@@ -1,0 +1,10 @@
+name: Prepare local macOS Python
+description: Use Python 3.13 installed on the MacBook in an isolated job environment.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        python3.13 -m venv "$RUNNER_TEMP/pokeldn-python"
+        echo "$RUNNER_TEMP/pokeldn-python/bin" >> "$GITHUB_PATH"
+        xcodebuild -version

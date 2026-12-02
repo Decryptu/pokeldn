@@ -109,7 +109,10 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-15' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/local-macos-python
+        if: runner.environment == 'self-hosted'
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
           cache: pip

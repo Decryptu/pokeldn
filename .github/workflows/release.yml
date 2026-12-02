@@ -2,7 +2,7 @@ name: Release
 
 # A tag v* builds the radio firmware, the desktop app for macOS, Windows and Linux, the Android
 # app and the iOS app, and publishes
-# them as a GitHub release. Running it by hand builds the same files as workflow artifacts only.
+# them as a GitHub release. A manual run also publishes when dispatched against a v* tag.
 on:
   push:
     tags: ["v*"]
@@ -116,8 +116,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-14's rsync 2.6.9 fails Flutter's plugin copy; macos-15 avoids macos-26 arm64 runner congestion.
-          - os: macos-15
+          # Icon Composer requires a macOS 26 hosted image or the local MacBook's Xcode.
+          - os: macos-26
             asset: pokeldn-macos-arm64.zip
           - os: macos-26-intel
             asset: pokeldn-macos-x64.zip
@@ -125,16 +125,13 @@ jobs:
             asset: pokeldn-windows-x64.zip
           - os: ubuntu-22.04
             asset: pokeldn-linux-x64.tar.gz
-    runs-on: ${{ matrix.os == 'macos-15' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: Select Xcode for the Icon Composer app icon
-        if: matrix.os == 'macos-15' && inputs.macos_runner != 'self-hosted'
-        run: |
-          xcode_dir=/Applications/Xcode_26.2.app/Contents/Developer
-          DEVELOPER_DIR="$xcode_dir" xcodebuild -version
-          echo "DEVELOPER_DIR=$xcode_dir" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/local-macos-python
+        if: runner.environment == 'self-hosted'
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.13"
           cache: pip
@@ -368,7 +365,10 @@ jobs:
     runs-on: ${{ inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/local-macos-python
+        if: runner.environment == 'self-hosted'
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.13"
       # PKHeX compiled ahead of time for iOS (services/pkhex/Library.cs).
