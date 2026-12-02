@@ -47,6 +47,7 @@ def run(new: Path, target: Path, pid: int, version: str) -> int:
             page.padding = 24
             page.window.width, page.window.height = 400, 150
             page.window.resizable = page.window.maximizable = False
+            page.window.title_bar_hidden = page.window.title_bar_buttons_hidden = True
             page.add(ft.Row([
                 ft.ProgressRing(width=24, height=24, stroke_width=3, color=t.BLUE),
                 ft.Column([t.text(tr('updating.updating_pokeldn_to_79e623', 'Updating pokeldn to {value0}', value0=version), 15, weight=ft.FontWeight.W_600),

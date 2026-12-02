@@ -1,12 +1,11 @@
-# pokeldn 0.69.8
+# pokeldn 0.69.9
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Settings keeps all three automatic restore snapshots when you save or cancel a manual backup.
-- Stop and start launches the tool you selected when you pressed the button, even if you browse to another tool while the current session stops.
+- The desktop updater hides its title bar and window buttons while it installs an update.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
