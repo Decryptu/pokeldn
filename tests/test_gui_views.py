@@ -1125,6 +1125,26 @@ def test_trade_preview_keeps_the_selected_form_when_shiny_changes_and_resets_on_
     assert shown == [(25, False, 9), (25, True, 9), (25, True, 0)]
 
 
+@pytest.mark.parametrize("game,version,expected_form,expected_key", [
+    ("frlg", "firered", 1, 10001),
+    ("frlg", "leafgreen", 2, 10002),
+    ("rse", "emerald", 3, 10003),
+    ("rse", "ruby", 0, 386),
+])
+def test_gen3_deoxys_picker_shows_cartridge_form_sprite(game, version, expected_form, expected_key, tmp_path, monkeypatch):
+    from gui.views import sprites as gui_sprites
+    from pokeldn.app.sprites import SpriteCache
+    from pokeldn.app.sprite_forms import sprite_key
+    monkeypatch.setattr(gui_sprites, "CACHE", SpriteCache(tmp_path, online=False))
+    app = SimpleNamespace(settings=SimpleNamespace(sprites=False), ui=lambda fn: None)
+    picker = pokemon.PokemonPicker(app, game, {"species": 386}, lambda v: None, version=version)
+    shown = []
+    picker.sprite.show = lambda species, shiny, **kw: shown.append((species, kw["form"]))
+    picker.show_sprite(update=False)
+    assert shown == [(386, expected_form)]
+    assert sprite_key(386, expected_form) == expected_key
+
+
 def test_gift_form_replies_cannot_change_another_editor_or_a_newer_request(monkeypatch):
     from gui.views import gifts as view_module
     from pokeldn.swsh import gift_builder

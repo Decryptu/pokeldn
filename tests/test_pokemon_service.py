@@ -1233,3 +1233,16 @@ def test_every_listed_ribbon_stays_legal_through_the_launcher_and_an_unlisted_on
     if game not in ("frlg", "lgpe"):
         assert "RibbonClassic" not in {r["id"] for r in listed}
         assert not service.check(game, built["file"], {"ribbons": {"RibbonClassic": 1}})["legal"]
+
+
+def test_gen3_deoxys_options_base_stats_follow_version_and_showdown_paste_builds(service):
+    assert service.options("frlg", 386, TRAINER, "FR")["base"] == [50, 180, 20, 180, 20, 150]
+    assert service.options("frlg", 386, TRAINER, "LG")["base"] == [50, 70, 160, 70, 160, 90]
+    assert service.options("rse", 386, TRAINER, "E")["base"] == [50, 95, 90, 95, 90, 180]
+    assert service.options("rse", 386, TRAINER, "R")["base"] == [50, 150, 50, 150, 50, 150]
+    for version, text in (("FR", "Deoxys-Attack\n- Psycho Boost"), ("LG", "Deoxys-Defense\n- Iron Defense")):
+        pasted = service.paste("frlg", text, TRAINER, version)
+        assert len(pasted) == 1 and not pasted[0]["errors"]
+        assert "form" not in pasted[0]["options"]
+        built = service.make("frlg", 386, TRAINER, level=pasted[0]["level"], version=version, options=pasted[0]["options"])
+        assert built["legal"], built["report"]

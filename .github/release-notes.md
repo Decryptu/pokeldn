@@ -1,11 +1,11 @@
-# pokeldn 0.69.11
+# pokeldn 0.69.12
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- The desktop updater hides its title bar and window buttons while it installs an update.
+- FireRed and LeafGreen trades show Deoxys in the selected version's form (Attack in FireRed, Defense in LeafGreen), use that version's base stats in the builder, and accept pasted `Deoxys-Attack` and `Deoxys-Defense` Showdown sets.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 

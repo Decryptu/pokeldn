@@ -104,6 +104,16 @@ FORM_SPRITES = {
 }
 
 
+GEN3_DEOXYS_FORM = {"firered": 1, "leafgreen": 2, "emerald": 3}
+
+
+def display_form(game: str, species: int, form: int = 0, version: str = "") -> int:
+    """Gen 3 Deoxys has no form byte; display the selected cartridge's form."""
+    if game in ("frlg", "rse") and species == 386 and not form:
+        return GEN3_DEOXYS_FORM.get(version, 0)
+    return form
+
+
 def sprite_key(species: int, form: int = 0, gigantamax: bool = False, sweet: int | None = None) -> int | str | None:
     # Every cream of Alcremie Gigantamaxes into the one shape.
     if gigantamax and (key := GIGANTAMAX_SPRITES.get((species, 0 if species == 869 else form))):

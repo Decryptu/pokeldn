@@ -123,6 +123,16 @@ static partial class Program
             return null;
         }
 
+        // Gen 3 cartridges differ on Deoxys's base stats (FR Attack, LG Defense, E Speed, RS Normal).
+        static IPersonalTable PersonalFor(Game game, GameVersion version) => version switch
+        {
+            FR => PersonalTable.FR,
+            LG => PersonalTable.LG,
+            E => PersonalTable.E,
+            R or S => PersonalTable.RS,
+            _ => game.Table,
+        };
+
         // The encounters a build tries: per version wild slots, static encounters, trades, eggs; Mystery Gifts last, as an
         // event's fixed PID makes a new-PID offer illegal. PKHeX lists eggs first; each kind is cut at 80 on its own
         // (docs/architecture.md, Encounter order).
@@ -291,8 +301,8 @@ static partial class Program
             var form = checked((byte)((int?)request["form"] ?? first));
             if (!game.Table.IsPresentInGame(species, form))
                 form = first;
-            var detail = game.Table.GetFormEntry(species, form);
             var (versions, trainer) = Trainer(game, request);
+            var detail = PersonalFor(game, versions[0]).GetFormEntry(species, form);
             // A ball is listed when PKHeX permits it for at least one encounter of the species.
             var blank = game.Blank();
             blank.Species = species;
@@ -1530,6 +1540,9 @@ static partial class Program
                 }
                 // A set that names no form takes the game's own: "Zorua" in Legends Arceus is the Hisuian one.
                 var form = set.Form == 0 && set.FormName.Length == 0 ? FirstForm(game, species) ?? 0 : set.Form;
+                // Gen 3 PK3 has no form byte for Deoxys; its form follows the cartridge (FR/LG/E/RS).
+                if (game.Context == EntityContext.Gen3 && species == (ushort)PKHeX.Core.Species.Deoxys && form <= 3)
+                    form = 0;
                 if (!game.Table.IsPresentInGame(species, form))
                 {
                     errors.Add((JsonNode?)(FirstForm(game, species) is not null

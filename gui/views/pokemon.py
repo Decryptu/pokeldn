@@ -10,6 +10,7 @@ import flet as ft
 from pokeldn import pokemon as builder
 from pokeldn.app.command import offers
 from pokeldn.app.settings import GEN3
+from pokeldn.app.sprite_forms import display_form
 from pokeldn.lgpe.session import CODE_PICKER, code_picks
 from gui import drop, theme as t
 from gui.views.sprites import EDGE, MINI, SIZE as SPRITE_SIZE, WORKERS, Icon, Sprite, SpritePool
@@ -48,8 +49,10 @@ class PokemonPicker:
         self.level = t.field(value=str(self.value.get("level") or ""), hint=tr("pokemon.level_auto", "auto"), mono=True, width=90,
                              digits=True, limit=3,
                              on_change=self._level)
-        self.sprite = Sprite(app, int(self.value.get("species") or 0), bool(self.value.get("shiny")),
-                             form=int(self.value.get("options", {}).get("form") or 0))
+        species_id = int(self.value.get("species") or 0)
+        form_id = int(self.value.get("options", {}).get("form") or 0)
+        self.sprite = Sprite(app, species_id, bool(self.value.get("shiny")),
+                             form=display_form(self.game, species_id, form_id, self.version))
         self.shiny = t.switch(bool(self.value.get("shiny")), self._shiny)
         self.nickname = t.field(value=self.value.get("nickname", ""), hint=tr('pokemon.nickname_optional_7cbcb9', 'Nickname (optional)'), expand=True,
                                 limit=10 if game in GEN3 else 12,
@@ -190,8 +193,11 @@ class PokemonPicker:
         self.options.head.update()
 
     def show_sprite(self, update=True) -> None:
-        self.sprite.show(int(self.value.get("species") or 0), bool(self.value.get("shiny")),
-                         update=update, form=int(self.options.chosen.get("form") or 0),
+        species = int(self.value.get("species") or 0)
+        form = display_form(getattr(self, "game", ""), species, int(self.options.chosen.get("form") or 0),
+                            getattr(self, "version", ""))
+        self.sprite.show(species, bool(self.value.get("shiny")),
+                         update=update, form=form,
                          sweet=self.options.chosen.get("sweet"))
 
     def _pick(self, e) -> None:

@@ -20,6 +20,7 @@ from pokeldn.app.catalog import Field, Game, Tool, activities, activity_of
 from pokeldn.app.introspect import flags_of
 from pokeldn.app.paths import SESSION
 from pokeldn.app.settings import VERSIONS as VERSIONS_OF
+from pokeldn.app.sprite_forms import display_form
 from gui.views.settings import TRAINER_GAMES
 from gui.views.event_gifts import EventGiftPicker
 from gui.views.pokemon import NAME_LISTS, VERSIONS, LinkCodePicker, NamePicker, OfferQueue, PokemonPicker
@@ -552,9 +553,15 @@ class GamesView:
         why = command.locked(field, self.tool, self.values) if field.your_ot else ""
         return " ".join(part for part in (field.help, detail, translate(why)) if part)
 
+    def selected_version(self) -> str:
+        field = next((f for f in self.tool.fields if f.key == "--version"), None)
+        if field is not None:
+            return str(command.value_of(field, self.values) or "")
+        return self.app.settings.version(self.game.key) if self.app.settings.split(self.game.key) else ""
+
     def offer_queue(self, field: Field) -> OfferQueue:
         return OfferQueue(self.app, self.game.key, command.value_of(field, self.values), field.queue,
-                          lambda v: self.set_value(field, v), version=str(self.values.get("--version", "")))
+                          lambda v: self.set_value(field, v), version=self.selected_version())
 
     def input(self, field: Field, grouped: bool = False) -> ft.Control:
         value = command.value_of(field, self.values)
@@ -617,7 +624,7 @@ class GamesView:
             first = command.offers(value)
             return PokemonPicker(self.app, self.game.key, first[0] if first else {},
                                  lambda v: self.set_value(field, v),
-                                 version=str(self.values.get("--version", ""))).control
+                                 version=self.selected_version()).control
         if field.kind == "rewards":
             den = (lambda: command.reward_den(self.tool, self.values)) if self.tool.key in command.SWSH_RAID_HOSTS else None
             self.reward_picker = RewardPicker(self.app, self.game.key, value, lambda v: self.set_value(field, v), den=den)
@@ -1048,8 +1055,13 @@ class SessionPanel:
 
     def render_offering(self) -> None:
         entries = self.offered_entries()
+        games = getattr(self, "games", None)
+        game = games.game.key if getattr(games, "game", None) is not None else ""
+        version = games.selected_version() if hasattr(games, "selected_version") else ""
         shown = [(int(e.get("species") or 0), bool(e.get("shiny")), e.get("summary", ""),
-                  int(e.get("form_id", e.get("options", {}).get("form", 0)))) for e in entries]
+                  display_form(game, int(e.get("species") or 0),
+                               int(e.get("form_id", e.get("options", {}).get("form", 0))), version))
+                 for e in entries]
         traded = self.skip + self.traded
         if (shown, traded) == self.offered:
             return
