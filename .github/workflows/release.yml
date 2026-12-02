@@ -128,6 +128,12 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-15' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Select Xcode for the Icon Composer app icon
+        if: matrix.os == 'macos-15' && inputs.macos_runner != 'self-hosted'
+        run: |
+          xcode_dir=/Applications/Xcode_26.2.app/Contents/Developer
+          DEVELOPER_DIR="$xcode_dir" xcodebuild -version
+          echo "DEVELOPER_DIR=$xcode_dir" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
