@@ -1,4 +1,5 @@
 import os
+import sys
 import base64
 from pathlib import Path
 from types import SimpleNamespace
@@ -223,3 +224,10 @@ def test_settings_cleanup_requires_confirmation_and_rechecks_the_active_run(loca
     dialogs[-1].actions[1].on_click(None)
     assert not record.exists() and not dialogs and not app.busy
     assert view.clear_button.disabled and "Freed 6 B" in view.storage_result.value
+
+
+def test_the_suite_never_writes_the_players_data_folder():
+    """A test saving Settings() reset the player's real keys path on every suite run (conftest.py)."""
+    from pokeldn.app import paths, settings
+    home = {"win32": "AppData", "darwin": "Application Support"}.get(sys.platform, ".local")
+    assert home not in str(paths.DATA) and paths.DATA in settings.PATH.parents

@@ -1,7 +1,10 @@
 """Import paths for tests: bin/, the tools/ subdirectories and the repo root."""
 
+import atexit
 import os
+import shutil
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -13,8 +16,12 @@ for path in (os.path.join(ROOT, "tools", "frlg"), os.path.join(ROOT, "tools", "l
 # A live run's variables left in the shell send the host runtime down the board path (and hang it);
 # pokeldn.app.paths reads POKELDN_DATA at import, so they go before any test module loads.
 for name in ("POKELDN_RADIO", "POKELDN_ESP32_TRACE", "POKELDN_ESP32_BAUD", "POKELDN_ESP32_AP_FLAGS",
-             "POKELDN_ESP32_AP_FLAGS2", "POKELDN_L2", "POKELDN_MANAGED_RUN", "POKELDN_POPUPS", "POKELDN_DATA"):
+             "POKELDN_ESP32_AP_FLAGS2", "POKELDN_L2", "POKELDN_MANAGED_RUN", "POKELDN_POPUPS"):
     os.environ.pop(name, None)
+# Trap: without this a test that saves Settings() overwrote the player's real settings.json (keys path reset).
+_DATA = tempfile.mkdtemp(prefix="pokeldn-test-data-")
+os.environ["POKELDN_DATA"] = _DATA
+atexit.register(shutil.rmtree, _DATA, True)
 
 
 import pytest  # noqa: E402
