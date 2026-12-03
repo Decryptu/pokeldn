@@ -1,11 +1,12 @@
-# pokeldn 0.69.12
+# pokeldn 0.69.13
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- FireRed and LeafGreen trades show Deoxys in the selected version's form (Attack in FireRed, Defense in LeafGreen), use that version's base stats in the builder, and accept pasted `Deoxys-Attack` and `Deoxys-Defense` Showdown sets.
+- FireRed and LeafGreen Trade (Host) and Mystery Gift pick the game once, with Your game at the top: the Version field at the bottom is gone, so the Pokemon sent, its encounters and Deoxys's form always match the game picked.
+- Windows: a "Bad Image" error with status 0xc0e90002 comes from Smart App Control; the setup guide says how to turn it off.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
