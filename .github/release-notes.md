@@ -1,15 +1,12 @@
-# pokeldn 0.69.13
+# pokeldn 0.69.14
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- FireRed and LeafGreen Trade (Host) and Mystery Gift pick the game once, with Your game at the top: the Version field at the bottom is gone, so the Pokemon sent, its encounters and Deoxys's form always match the game picked.
-- PKHeX.Core 26.12.2: Legends Z-A's sixteen Spewpa patterns, the Poke Ball Vivillon, Shiny Xerneas and
-  Audino's birthday gift, and Scarlet/Violet's Fidough birthday gift, join the Simulated Mystery Gifts, and a
-  Spewpa or Vivillon event file from PKHeX now imports for a trade.
-- Windows: a "Bad Image" error with status 0xc0e90002 comes from Smart App Control; the setup guide says how to turn it off.
+- A Pokemon refused only for a name, such as a Pokemon GO Pokemon with "OT Name too long", is no longer refused: the name is cut until the game takes it (a too-long original trainer name, more than five digits, or a nickname the game refuses), and the app shows what changed. This covers a dropped file, the bank, a move through HOME and every trade.
+- A refused Pokemon's reasons read without PKHeX's "Invalid:" prefixes.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
