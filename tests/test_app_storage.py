@@ -229,5 +229,9 @@ def test_settings_cleanup_requires_confirmation_and_rechecks_the_active_run(loca
 def test_the_suite_never_writes_the_players_data_folder():
     """A test saving Settings() reset the player's real keys path on every suite run (conftest.py)."""
     from pokeldn.app import paths, settings
-    home = {"win32": "AppData", "darwin": "Application Support"}.get(sys.platform, ".local")
-    assert home not in str(paths.DATA) and paths.DATA in settings.PATH.parents
+    real = os.environ.pop("POKELDN_DATA")
+    try:
+        player = paths._data_dir()
+    finally:
+        os.environ["POKELDN_DATA"] = real
+    assert paths.DATA != player and player not in paths.DATA.parents and paths.DATA in settings.PATH.parents
