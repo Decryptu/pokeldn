@@ -51,6 +51,11 @@ RAID_CONTEXT = {"--raid-version": ("version", "violet"), "--raid-map": ("map_nam
 ADVANCED_NOTE = tr('games.the_tested_defaults_work_for_most_players_change_these__1815f2', 'Overrides the Basic tab.')
 
 
+def version_field(tool: Tool) -> Field | None:
+    """The launcher's --version; the "Your game" row at the top is its only picker."""
+    return next((f for f in tool.fields if f.key == "--version"), None)
+
+
 def tool_role(tool: Tool) -> str:
     """Who looks for whom, said from the console's side; a plugin's tool names its plugin."""
     if owner := plugins.owner(tool.key):
@@ -329,6 +334,7 @@ class GamesView:
         if tool is not self.tool:
             self.tab, self.search = "basic", ""
         self.game, self.tool = game, tool
+        self.sync_version()
         row = (game.key, activity_of(game, tool).key)
         self.last[row] = tool.key
         self.chosen.setdefault(row, {}).update(tool.variant)
@@ -401,12 +407,17 @@ class GamesView:
                              lambda option, a=name: self.select(self.game, activity.pick(
                                  self.chosen[(self.game.key, activity.key)], a, option)))
                 for name, axis, options in activity.axes(self.tool)]
-        settings = self.app.settings
-        if settings.split(self.game.key):     # two saves of one game: which one this run trades with
+        settings, field = self.app.settings, self.version_field()
+        # The version the launcher runs as, or with two saves of one game, the one this run trades with.
+        if field is not None:
+            choices = [(key, name, "gamepad") for key, name in field.choices]
+        elif settings.split(self.game.key):
             names = dict(TRAINER_GAMES)
-            rows.append(t.choice_row(tr('games.your_game', 'Your game'),
-                                     [(key, names[key], "gamepad") for key, _ in VERSIONS_OF[self.game.key]],
-                                     settings.version(self.game.key), self._played))
+            choices = [(key, names[key], "gamepad") for key, _ in VERSIONS_OF[self.game.key]]
+        else:
+            choices = []
+        if choices:
+            rows.append(t.choice_row(tr('games.your_game', 'Your game'), choices, self.selected_version(), self._played))
         # Side by side while they fit, one under another on a narrow window.
         self.variants.controls = [t.card_box(ft.Row(rows, spacing=24, run_spacing=12, wrap=True, alignment=ft.MainAxisAlignment.CENTER))] if rows else []
         self.variants.visible = bool(rows)
@@ -467,8 +478,9 @@ class GamesView:
     def basic_cards(self) -> list[ft.Control]:
         cards, groups = [], {}
         self.constrain_raid()
+        version = self.version_field()
         for field in self.tool.fields:
-            if field.hidden or not command.applies(field, self.tool, self.values):
+            if field.hidden or field is version or not command.applies(field, self.tool, self.values):
                 continue
             if field.group:
                 if field.group not in groups:
@@ -553,8 +565,18 @@ class GamesView:
         why = command.locked(field, self.tool, self.values) if field.your_ot else ""
         return " ".join(part for part in (field.help, detail, translate(why)) if part)
 
+    def version_field(self) -> Field | None:
+        return version_field(self.tool)
+
+    def sync_version(self) -> None:
+        """One game choice for every tool of a game: the row's pick becomes this tool's --version."""
+        field = self.version_field()
+        picked = self.app.settings.played.get(self.game.key)
+        if field is not None and picked in dict(field.choices):
+            self.values[field.key] = picked
+
     def selected_version(self) -> str:
-        field = next((f for f in self.tool.fields if f.key == "--version"), None)
+        field = self.version_field()
         if field is not None:
             return str(command.value_of(field, self.values) or "")
         return self.app.settings.version(self.game.key) if self.app.settings.split(self.game.key) else ""
@@ -686,6 +708,9 @@ class GamesView:
         hidden = {f.option: f for f in self.tool.fields if f.hidden}
         if any(f.kind == "builder" for f in self.tool.fields):   # the Gift card sets these
             owned = gift_builder.owned_flags(self.tool)
+            flags = [f for f in flags if f.option not in owned]
+        if (version := version_field(self.tool)) is not None:     # the "Your game" row sets it
+            owned = set(version.flag) if isinstance(version.flag, tuple) else {version.flag}
             flags = [f for f in flags if f.option not in owned]
         rows = []
         # The settings kept off the Basic tab come first.

@@ -215,7 +215,9 @@ edited one game at a time; the IDs are as that game shows them. A game never edi
 trainer. A game sold as two versions lists each version (FireRed and LeafGreen, Sword and Shield, and the
 rest), so two saves of one game keep their own trainers; a version never edited keeps its game's trainer.
 When the two versions differ, that game's tools show Your game beside Hosts and Joins, and a run uses the
-picked version's trainer. `settings.json` holds the switch as `per_game_trainer`, the values as
+picked version's trainer. A tool whose launcher takes `--version` (FireRed and LeafGreen Trade (Host) and
+Mystery Gift) always shows Your game, its only version picker: the pick is that launcher's `--version`, the
+builder's version and its encounters, and Deoxys's sprite, and it holds for every tool of the game. `settings.json` holds the switch as `per_game_trainer`, the values as
 `game_trainers`, game or version key to the fields that differ, and each game's picked version as `played`. `Settings.own(game)` is the trainer a game sees; `Settings.ids`,
 `Settings.name`, `Settings.trainer` and the launch tokens `{ot}`, `{tid}`, `{sid}`, `{language}`,
 `{gender}` read through it (`tests/test_gui_catalog.py`). Find mine on a game takes the newest trainer

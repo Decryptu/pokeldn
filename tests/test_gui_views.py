@@ -2532,6 +2532,44 @@ def test_the_games_page_builds_and_redraws_on_a_real_view(monkeypatch, tmp_path)
     view.render_body()
 
 
+def test_your_game_is_the_one_frlg_version_the_launcher_builder_and_sprite_take(monkeypatch):
+    """Trade (Host) kept its own Version field at the bottom, apart from Your game at the top: a player who
+    picked LeafGreen above built and sent with FireRed below, and saw Deoxys in its Attack Forme."""
+    from gui.app import BoardStatus
+    from pokeldn.app import command
+    from pokeldn.app.settings import Settings
+
+    class App(SimpleNamespace):
+        def __getattr__(self, name):
+            value = [] if name.endswith("listeners") else (lambda *a, **k: None)
+            setattr(self, name, value)
+            return value
+
+    def texts(control):
+        if isinstance(getattr(control, "value", None), str):
+            yield control.value
+        for child in [*(getattr(control, "controls", None) or []), getattr(control, "content", None)]:
+            if isinstance(child, ft.Control):
+                yield from texts(child)
+
+    monkeypatch.setattr(ft.BaseControl, "update", lambda self: None)
+    settings = Settings()
+    view = GamesView(App(settings=settings, page=None, process=None, board_busy=False,
+                         board_status=lambda *a, **k: BoardStatus("missing", "No board", "")))
+    frlg = next(g for g in view.catalog if g.key == "frlg")
+    host, gift = (next(t for t in frlg.tools if t.key == key) for key in ("frlg-trade-host", "frlg-gift"))
+    view.select(frlg, host)
+    assert "Your game" in texts(view.variants)
+    assert "Version" not in texts(view.cards)        # the top row is its only picker
+    view._played("leafgreen")
+    assert view.selected_version() == "leafgreen"
+    args = command.build(host, view.values, view.extra, settings, stamp="x")
+    assert args[args.index("--version") + 1] == "leafgreen"
+    view.select(frlg, gift)                           # one choice for every tool of the game
+    args = command.build(gift, view.values, view.extra, settings, stamp="x")
+    assert args[args.index("--version") + 1] == "leafgreen" and view.selected_version() == "leafgreen"
+
+
 def test_a_new_species_replaces_the_shown_options_with_their_skeleton(monkeypatch):
     """Picked while More options showed another species' form, the old form stayed on screen and the new one
     arrived in one patch: the window froze and no skeleton showed. Another species' form gives way at once."""
