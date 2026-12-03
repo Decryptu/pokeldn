@@ -28,7 +28,7 @@ the window and maximizes on double-click.
 | system | steps |
 |---|---|
 | macOS | unsigned: open once, close the warning, then System Settings, Privacy & Security, Open Anyway |
-| Windows | extract the zip and run `pokeldn.exe`, `_internal` beside it; SmartScreen: More info, Run anyway. No COM port: [Windows USB drivers](#windows-usb-drivers) |
+| Windows | extract the zip and run `pokeldn.exe`, `_internal` beside it; SmartScreen: More info, Run anyway. "Bad Image" naming a DLL, status `0xc0e90002`: Smart App Control refuses the build's unsigned files; it is all or nothing, so Windows Security, App & browser control, Smart App Control, Off. No COM port: [Windows USB drivers](#windows-usb-drivers) |
 | Linux | GTK 3 and libsecret; `sudo usermod -aG dialout $USER` (`uucp` on Arch), then log in again. See [Linux serial ports](#linux-serial-ports) |
 
 With no usable `prod.keys`, the app opens on a welcome that asks for one; Esc or Later closes it. Once
