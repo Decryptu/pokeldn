@@ -224,7 +224,9 @@ class Service:
         return self._ask({"cmd": "paste", "game": game, "text": text, "trainer": trainer,
                           "version": version})["sets"]
 
-    def check_bytes(self, game: str, data: bytes, *, fresh=False, fields=None) -> dict:
+    def check_bytes(self, game: str, data: bytes, *, fresh=False, fields=None, repair=False) -> dict:
+        """PKHeX's reading of `data`; `repair` cuts a name the game refuses (services/pkhex RepairNames) and lists
+        each change in "repaired"."""
         if not isinstance(game, str) or game not in RECORD_SIZES or len(data) > RECORD_LIMIT:
             raise BuilderError("This is not a Pokemon record of the selected game.")
         try:
@@ -234,7 +236,7 @@ class Service:
         if len(data) not in RECORD_SIZES[game]:
             raise BuilderError("This is not a Pokemon record of the selected game.")
         return self._ask({"cmd": "check", "game": game, "data": base64.b64encode(data).decode(),
-                          "fresh": fresh, "fields": fields or {}})
+                          "fresh": fresh, "fields": fields or {}, "repair": repair})
 
     def ribbons(self, game: str, path: str) -> list[dict]:
         """The ribbons the Pokemon at `path` can wear: id, name, icon and icon_set (PokeAPI), value (worn now), top,
@@ -265,12 +267,14 @@ class Service:
             moved = self._ask({"cmd": "convert", "game": game, "name": Path(path).name,
                                "trainer": receiver or trainer or {}, "data": base64.b64encode(data).decode()})
             reply = self.check_bytes(game, base64.b64decode(moved["data"]),
-                                     fields={"trainer": trainer} if trainer else None)
+                                     fields={"trainer": trainer} if trainer else None, repair=True)
+            reply["repaired"] = [*moved.get("notes", []), *reply.get("repaired", [])]   # what the way in changed too
             reply["converted_from"] = moved["from"]
         else:
-            reply = self.check(game, path, {"trainer": trainer} if trainer else None)
+            reply = self.check_bytes(game, Path(path).expanduser().read_bytes(),
+                                     fields={"trainer": trainer} if trainer else None, repair=True)
         if not reply["legal"] and not self.allow_illegal:
-            raise BuilderError(reply["report"])
+            raise BuilderError(reply.get("problems") or reply["report"])
         reply["file"] = self.keep(game, reply)
         return reply
 
@@ -281,11 +285,13 @@ class Service:
                           "data": base64.b64encode(data).decode(), "bank_illegal": self.bank_illegal})
 
     def prepare(self, game: str, data: bytes, *, fresh=False, fields=None) -> bytes:
-        reply = self.check_bytes(game, data, fresh=fresh, fields=fields)
+        reply = self.check_bytes(game, data, fresh=fresh, fields=fields, repair=not self.allow_illegal)
         if not reply["legal"] and not self.allow_illegal:
-            raise BuilderError(reply["report"])
+            raise BuilderError(reply.get("problems") or reply["report"])
         if reply.get("note"):
             print(f"[pokemon] the offer {reply['note']}", flush=True)
+        for change in reply.get("repaired", []):
+            print(f"[pokemon] {change}", flush=True)
         return base64.b64decode(reply["data"])
 
     def move(self, source: str, game: str, data: bytes, tracker: int, trainer: dict) -> dict:

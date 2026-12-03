@@ -344,6 +344,8 @@ class PokemonPicker:
         if info.get("converted_from"):
             self.value["note"] = " ".join(filter(None, [tr('pokemon.converted_note', 'Converted from {value0} as HOME would move it.',
                                                            value0=info["converted_from"]), self.value["note"]]))
+        if info.get("repaired"):
+            self.value["note"] = " ".join(filter(None, [self.value["note"], *info["repaired"]]))
         self.value.update(file=info["file"], summary=builder.summary(info), legal=info["legal"],
                           encounter=info.get("canonical", info)["encounter"], moves=info.get("canonical", info)["moves"],
                           place=info.get("encounter_place", ""),

@@ -378,6 +378,23 @@ sends `bank_illegal` with the helper's `import` request only. The import then ke
 flags, in its own format or after HOME's conversion, and the bank marks it Not legal. Moving it out of
 the bank or trading it still follows Allow non-legal Pokemon.
 
+### Names a game refuses
+
+A record whose only refusal is a name is cut until PKHeX accepts it (helper `RepairNames`), on a
+dropped file, a bank import, a move between games and a launcher's offer; each change is shown to the
+player and printed by the launcher.
+
+| refusal | repair |
+|---|---|
+| `OTLong`: the original trainer name is past `Legal.GetMaxLengthOT` | cut to the limit: 12 characters, 6 for a Japanese, Korean or Chinese language record |
+| `WordFilterTooManyNumbers_0` on the original trainer | digits after the fifth (fourth before Gen 6) dropped |
+| any nickname refusal | the nickname cleared to the species name |
+
+A Latin name of 7 to 12 characters on a Japanese-language record is `OTLong`; a player's Pokemon GO
+record was refused this way before the repair.
+The repair keeps the record unchanged when the cut name is still refused. A name typed in an editor
+is never cut. Under Allow non-legal Pokemon nothing is cut.
+
 ### The HOME tracker setting
 
 PKHeX flags a missing tracker (`TransferTrackerMissing`) on a Pokemon moved into another game and on
