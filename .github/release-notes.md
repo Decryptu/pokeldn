@@ -6,6 +6,9 @@ through an ESP32 radio connected by USB. Nothing is installed on the console.
 ## What is new
 
 - FireRed and LeafGreen Trade (Host) and Mystery Gift pick the game once, with Your game at the top: the Version field at the bottom is gone, so the Pokemon sent, its encounters and Deoxys's form always match the game picked.
+- PKHeX.Core 26.12.2: Legends Z-A's sixteen Spewpa patterns, the Poke Ball Vivillon, Shiny Xerneas and
+  Audino's birthday gift, and Scarlet/Violet's Fidough birthday gift, join the Simulated Mystery Gifts, and a
+  Spewpa or Vivillon event file from PKHeX now imports for a trade.
 - Windows: a "Bad Image" error with status 0xc0e90002 comes from Smart App Control; the setup guide says how to turn it off.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
