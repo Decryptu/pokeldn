@@ -253,9 +253,13 @@ jobs:
         run: python scripts/check_app.py dist/pokeldn/pokeldn.exe
       # SignPath Foundation signs pokeldn.exe, the PKHeX helper and Unicorn (.github/signpath/artifact-configuration.xml);
       # a fork without SIGNPATH_API_TOKEN ships unsigned. vars.SIGNPATH_POLICY switches to release-signing.
+      # SignPath refuses a run with any self-hosted job, so macos_runner=self-hosted ships Windows unsigned.
+      - name: Windows unsigned (self-hosted run)
+        if: runner.os == 'Windows' && inputs.macos_runner == 'self-hosted'
+        run: echo "::warning::macos_runner=self-hosted; SignPath accepts only GitHub-hosted runs, so this Windows build is unsigned."
       - name: Upload for signing (Windows)
         id: unsigned
-        if: runner.os == 'Windows' && env.SIGNPATH == 'true'
+        if: runner.os == 'Windows' && env.SIGNPATH == 'true' && inputs.macos_runner != 'self-hosted'
         env:
           SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         uses: actions/upload-artifact@v7

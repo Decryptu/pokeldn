@@ -53,12 +53,15 @@ def measure(root=ROOT, budgets=BUDGETS):
     return {"used": used, "free": shutil.disk_usage(root).free, "at": time.time()}
 
 
-def cached(root=ROOT, cache=CACHE, budgets=BUDGETS):
+def cached(root=ROOT, cache=CACHE, budgets=BUDGETS, min_free=MIN_FREE):
     """A measurement at most CACHE_SECONDS old: the Bash hook runs before every command."""
     try:
         state = json.loads(Path(cache).read_text())
         if time.time() - state["at"] < CACHE_SECONDS:
-            return state
+            # Free space is read live and a cached refusal is measured again: a cleanup counts at once.
+            state["free"] = shutil.disk_usage(root).free
+            if not problems(state, budgets, min_free):
+                return state
     except (OSError, ValueError, KeyError):
         pass
     state = measure(root, budgets)
