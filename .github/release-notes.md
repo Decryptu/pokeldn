@@ -1,11 +1,11 @@
-# pokeldn 0.69.16
+# pokeldn 0.69.17
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Updated libraries: flet 1.1.4, esptool 5.7.0.
+- Updated libraries: flet 1.1.4, esptool 5.7.0, certifi 2026.11.20.
 - The radio firmware's Pia decoder is zstd 1.6.0; boards on 1.12.0 need no update.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
