@@ -5,7 +5,8 @@
 
 Reads the pins where they live (requirements files, the phone builds, services/pkhex/pkhex.csproj,
 the workflows, vendor/*/UPSTREAM.md, the revisions and git dates of generated data) and asks NuGet,
-PyPI and GitHub for the newest. PKHeX.Core also lists upstream commits after its newest release:
+PyPI and GitHub for the newest. It also prints the newest commit of each source the app downloads
+at run time (EventsGallery raid events, PokeAPI sprites). PKHeX.Core also lists upstream commits after its newest release:
 legality data (Mystery Gift databases) lands there weeks before a NuGet package. A vendored copy
 counts from its UPSTREAM.md "Reviewed through" revision, so record one after reviewing upstream.
 
@@ -50,6 +51,10 @@ SNAPSHOTS = (
 VENDORED = (("vendor/LDN/UPSTREAM.md", "kinnay/LDN"),
             ("vendor/gblink-cards/UPSTREAM.md", "GB-Link/GB-Link-Switch-LDN"))
 SHOWN_COMMITS = 25
+# Fetched by the app at run time, never pinned here: (label, repo, path). Reported as info only.
+RUNTIME = (("SV raid events (app download)", "projectpokemon/EventsGallery", "Released/Gen 9/SV/Raid Events"),
+           ("SwSh raid events (app download)", "projectpokemon/EventsGallery", "Released/Gen 8/SwSh/Wild Area Events"),
+           ("PokeAPI sprites (app download)", "PokeAPI/sprites", "sprites/pokemon"))
 
 
 def token() -> str | None:
@@ -214,11 +219,18 @@ def check_snapshots(report: Report):
                    [f"rebuild with {generator}", *commit_lines(listed)] if listed else ())
 
 
+def check_runtime(report: Report):
+    for label, repo, path in RUNTIME:
+        c = gh(f"repos/{repo}/commits?per_page=1&path={urllib.parse.quote(path)}")[0]
+        report.row(label, "newest", c["commit"]["committer"]["date"][:10], False,
+                   [f"players fetch it from the app; {commit_lines([c])[0]}"], status="info")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--quiet", action="store_true", help="print only what is behind or worth reading")
     report = Report(parser.parse_args().quiet)
-    for check in (check_pkhex, check_pypi, check_workflows, check_vendored, check_snapshots):
+    for check in (check_pkhex, check_pypi, check_workflows, check_vendored, check_snapshots, check_runtime):
         try:
             check(report)
         except Exception as exc:                                   # noqa: BLE001
