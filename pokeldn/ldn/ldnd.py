@@ -534,6 +534,20 @@ class Factory(wlan.Factory):
             await self._wlan.request(nl80211.NL80211_CMD_SET_POWER_SAVE, {
                 nl80211.NL80211_ATTR_IFINDEX: index, nl80211.NL80211_ATTR_PS_STATE: NL80211_PS_DISABLED})
 
+    async def _get_wiphy_index(self, name: str) -> int:
+        """ldnd drives the one adapter it was started with, so any name that is not one of its kernel's
+        phys means that adapter: hosting asks for the radio's name ("ldnd"), joining for phy0."""
+        import netlink
+        from netlink import nl80211
+        messages = await self._wlan.request(nl80211.NL80211_CMD_GET_WIPHY, flags=netlink.NLM_F_DUMP)
+        phys = [m.attributes for m in messages if nl80211.NL80211_ATTR_WIPHY in m.attributes]
+        for phy in phys:
+            if phy.get(nl80211.NL80211_ATTR_WIPHY_NAME) == name:
+                return phy[nl80211.NL80211_ATTR_WIPHY]
+        if phys:
+            return phys[0][nl80211.NL80211_ATTR_WIPHY]
+        raise ValueError("ldnd has no Wi-Fi adapter open. Check the USB ID on the Plugins page and restart ldnd.")
+
     async def _interfaces(self, wiphy: int) -> list[dict]:
         import netlink
         from netlink import nl80211

@@ -265,6 +265,24 @@ def test_a_leftover_interface_of_the_same_name_and_type_is_reused_and_others_are
     assert made._in_use == set()
 
 
+def test_hosting_s_radio_name_means_the_adapter_ldnd_has_open():
+    made = factory([])
+
+    async def main():
+        assert await made._get_wiphy_index("ldnd") == 0       # transport.find_ap_phy names the radio
+        assert await made._get_wiphy_index("phy0") == 0
+        async with made._create_interface("ldnd", "ldn", nl80211.NL80211_IFTYPE_AP) as attributes:
+            assert attributes[nl80211.NL80211_ATTR_WIPHY] == 0
+
+    trio.run(main)
+
+    async def empty(cmd, attrs=None, flags=0):
+        return []
+    made._wlan.request = empty
+    with pytest.raises(ValueError, match="no Wi-Fi adapter open"):
+        trio.run(made._get_wiphy_index, "ldnd")
+
+
 def test_ldnrs_settings_and_environment_mean_ldnd(monkeypatch):
     monkeypatch.setenv("POKELDN_RADIO", "ldnrs:")
     assert radios.selected() == "ldnd"
