@@ -905,6 +905,8 @@ class SessionPanel:
         self.set_status(tr('games.ready_5fa7aa', 'Ready'), t.MUTED)
         self.board_screen.show(app.settings.board_screen)
         app.board_listeners.append(lambda: self.refresh() if games.visible else None)
+        if hasattr(app, "ldnd_listeners"):
+            app.ldnd_listeners.append(lambda: self.refresh() if games.visible and app.settings.radio == "ldnd" else None)
 
     def set_status(self, label: str, color: str) -> None:
         description = tr('games.idle_ab0171', 'Idle') if label == tr("games.ready_5fa7aa", "Ready") else label

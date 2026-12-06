@@ -1,3 +1,4 @@
+import atexit
 import errno
 import os
 import sys
@@ -80,14 +81,28 @@ class App:
         # with the app (pokeldn.ldn.ldnd_daemon).
         from pokeldn.ldn.ldnd_daemon import Daemon
         self.ldnd = Daemon(log_path=LOGS / "ldnd.log", on_line=self._ldnd_line)
+        atexit.register(self.ldnd.stop)
         self.ldnd_listeners: list = []     # called on the UI loop when ldnd.exe says something or stops
         self.ldnd_run_line = None          # a running session's log, which gets ldnd.exe's lines too
+        self._ldnd_pending = False
         threading.Thread(target=self._watch_controllers, daemon=True).start()
+
+    def _notify_ldnd(self) -> None:
+        if self._ldnd_pending:
+            return
+        self._ldnd_pending = True
+
+        def flush() -> None:
+            self._ldnd_pending = False
+            for listener in list(self.ldnd_listeners):
+                listener()
+
+        self.ui(flush)
 
     def _ldnd_line(self, line: str) -> None:
         if self.ldnd_run_line is not None:
             self.ldnd_run_line(f"[ldnd.exe] {line}")
-        self.ui(lambda: [listener() for listener in list(self.ldnd_listeners)])
+        self._notify_ldnd()
 
     def start_ldnd(self) -> tuple[dict, str]:
         """A session on the USB Wi-Fi adapter whose pipe is not open starts ldnd.exe first (Settings.ldnd_start),
@@ -98,7 +113,7 @@ class App:
             return {}, ""
         setup = ldnd_daemon.Setup.of(self.settings)
         self.ldnd.start(setup)
-        self.ui(lambda: [listener() for listener in list(self.ldnd_listeners)])
+        self._notify_ldnd()
         return ({ldnd.WAIT_ENV: str(ldnd_daemon.START_WAIT)},
                 tr('app.ldnd_started', 'Started ldnd.exe for the USB Wi-Fi adapter {usb}; the session waits for it to '
                    'open the adapter.', usb=setup.usb))

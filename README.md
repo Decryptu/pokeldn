@@ -99,7 +99,7 @@ by [MercuryEnigma](https://github.com/MercuryEnigma), itself a fork of
 
 Contributors to this repository (GitHub does not list contributors on a fork):
 
-- [Gr3nSkyDragon](https://github.com/Gr3nSkyDragon): ESP32-S3 firmware, the Windows executable, app updates
+- [Gr3nSkyDragon](https://github.com/Gr3nSkyDragon): ESP32-S3 firmware, the Windows executable, app updates, USB Wi-Fi adapter (ldnd)
 - [ismailhasannnnnn](https://github.com/ismailhasannnnnn): Scarlet/Violet Tera Raid hosting and joining, RaidPoint
 - [easyworld](https://github.com/easyworld): language packs, ESP32 serial reconnects
 - [capito27](https://github.com/capito27): Scarlet/Violet event raids, raid finder, Union Circle, Simulated Mystery Gifts, USB speed

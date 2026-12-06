@@ -1194,6 +1194,7 @@
 "ldnd.step_adapter" = "Pick the adapter below, then Start, or just start a session."
 "ldnd.step_folder" = "Put ldnd.exe in the ldnd folder, and unzip linux-firmware there so it holds a linux-firmware-... folder. Updates never touch it. Anywhere else works too: choose the paths below."
 "ldnd.step_zadig" = "In Zadig, choose Options, List All Devices, pick the adapter (unplug it to see which entry goes), then Replace Driver with WinUSB and replug the adapter. Windows cannot use it for Wi-Fi again until you restore its driver in Device Manager."
+"ldnd.still_opening" = "ldnd.exe has not opened the adapter yet; check its output below."
 "ldnd.still_packed" = "{name} is still zipped: unzip it in the ldnd folder."
 "ldnd.still_windows_driver" = "{name} still has its Windows driver ({driver}). Install WinUSB for it with Zadig first."
 "ldnd.stop" = "Stop"

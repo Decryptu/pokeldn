@@ -129,7 +129,8 @@ class LdndRadio:
     def _path_row(self, label: str, value: Path | None, found: bool, key: str, pick) -> ft.Control:
         chosen = bool(getattr(self.app.settings, key))
         field = t.field(label, str(value) if value else "", hint=tr('ldnd.in_folder_hint', 'in the ldnd folder'),
-                        mono=True, expand=True, on_blur=lambda e, k=key: self._typed_path(k, e))
+                        mono=True, expand=True, on_blur=lambda e, k=key: self._typed_path(k, e),
+                        on_submit=lambda e, k=key: self._typed_path(k, e))
         hint = (tr('ldnd.found_in_folder', 'Found in the ldnd folder') if found else
                 tr('ldnd.chosen', 'Chosen') if chosen else "")
         return ft.Column([
@@ -150,12 +151,12 @@ class LdndRadio:
                             disabled=not devices, hint_text=tr('ldnd.adapter_hint', 'Pick the adapter plugged in'),
                             hint_style=ft.TextStyle(size=13, color=t.FAINT))
         typed = t.field(tr('ldnd.usb_id_label', 'USB ID'), setup.usb or self.app.settings.ldnd_usb, hint="0BDA:B812",
-                        mono=True, width=150, on_blur=self._typed_usb)
+                        mono=True, width=150, on_blur=self._typed_usb, on_submit=self._typed_usb)
         rows: list[ft.Control] = [ft.Row([
             picker, typed,
             t.icon_button("refresh", self._look_again, tr('ldnd.look_again', 'Look again'), disabled=self.looking),
             *([ft.ProgressRing(width=16, height=16, stroke_width=2, color=t.BLUE)] if self.looking else []),
-        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        ], spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
         if self.devices is not None and not devices:
             rows.append(t.text(tr('ldnd.no_adapters', 'No adapter on WinUSB (or on its own Windows Wi-Fi driver) is plugged '
                                   'in. Plug it in and look again, or type its USB ID.'), 12, t.MUTED))
@@ -265,11 +266,24 @@ class LdndRadio:
 
         def wait() -> None:
             if self.app.ldnd.wait_ready():
-                self._say(tr('ldnd.ready', 'ldnd.exe is running: sessions on the adapter use it.'), t.GREEN)
-            elif not self.app.ldnd.running():
-                self._say(tr('ldnd.stopped_early', 'ldnd.exe stopped before opening the adapter: {last}',
-                             last=self.app.ldnd.last_words() or '-'), t.RED)
-            self.app.ui(self._changed)
+                msg, color = tr('ldnd.ready', 'ldnd.exe is running: sessions on the adapter use it.'), t.GREEN
+            elif self.app.ldnd.state() == "exited":
+                msg, color = tr('ldnd.stopped_early', 'ldnd.exe stopped before opening the adapter: {last}',
+                                last=self.app.ldnd.last_words() or '-'), t.RED
+            elif self.app.ldnd.running():
+                msg, color = tr('ldnd.still_opening', 'ldnd.exe has not opened the adapter yet; check its output below.'), t.AMBER
+            else:
+                return    # stopped by the user; keep "Stopped ldnd.exe."
+
+            def done() -> None:
+                self._say(msg, color)
+                notify = getattr(self.app, "_notify_ldnd", None)
+                if notify is not None:
+                    notify()
+                else:
+                    self._changed()
+
+            self.app.ui(done)
 
         threading.Thread(target=wait, daemon=True, name="ldnd-wait").start()
 

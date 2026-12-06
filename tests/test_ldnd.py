@@ -433,3 +433,58 @@ def test_back_on_the_board_the_page_offers_the_adapter_and_switching_works(tmp_p
         assert app.settings.radio == radio
         assert ("No board? Use a USB Wi-Fi adapter" in texts) == (radio == "")
         assert ("USB Wi-Fi adapter" in texts) == (radio == "ldnd")
+
+
+def test_a_pipe_read_error_wakes_waiters_with_its_own_message():
+    class BrokenStream:
+        async def receive_some(self, count):
+            raise OSError("pipe broken")
+
+        async def send_all(self, data):
+            pass
+
+        async def aclose(self):
+            pass
+
+    async def main():
+        async with ldnd.connect(stream=BrokenStream()) as daemon:
+            with pytest.raises(ConnectionError, match="ldnd's pipe failed: pipe broken"):
+                await daemon.request("bind()", ldnd.OP_BIND, 1)
+
+    trio.run(main)
+
+
+def test_monitor_closes_its_base_socket_and_setup_unwraps_chosen_firmware(tmp_path):
+    import gc
+
+    async def make():
+        monitor = ldnd.Monitor(None, FakeWlan([]), FakeRouter(), "ldn-mon", 3, wlan.MACAddress("02:00:00:00:00:01"))
+        assert monitor._socket is None
+
+    trio.run(make)
+    gc.collect()
+    outer = tmp_path / "linux-firmware-20260810"
+    inner = outer / "linux-firmware-20260810"
+    inner.mkdir(parents=True)
+    (inner / "WHENCE").write_text("")
+    chosen = SimpleNamespace(ldnd_exe="", ldnd_firmware=str(outer), ldnd_usb="0bda:b812")
+    assert ldnd_daemon.Setup.of(chosen, tmp_path).firmware == inner
+
+
+def test_stopping_while_starting_does_not_overwrite_stopped_message(tmp_path, monkeypatch):
+    from gui.views import plugins as view
+    app = _app(tmp_path, monkeypatch, ldnd_usb="0BDA:B812")
+    page = view.PluginsView(app)
+    _wait_for_lookup()
+    stop_called = []
+    monkeypatch.setattr(app.ldnd, "start", lambda setup: None)
+    monkeypatch.setattr(app.ldnd, "stop", lambda: stop_called.append(True))
+    monkeypatch.setattr(app.ldnd, "wait_ready", lambda: (page.ldnd._stop(None), False)[1])
+    monkeypatch.setattr(app.ldnd, "state", lambda: "off")
+    monkeypatch.setattr(app.ldnd, "running", lambda: False)
+    page.ldnd._start(None)
+    import threading
+    for thread in threading.enumerate():
+        if thread.name == "ldnd-wait":
+            thread.join(5)
+    assert stop_called and page.ldnd.message == "Stopped ldnd.exe."

@@ -119,7 +119,7 @@ class Setup:
     def of(cls, settings, where: Path | None = None) -> "Setup":
         where = folder() if where is None else where
         exe = Path(settings.ldnd_exe) if settings.ldnd_exe else find_exe(where)
-        firmware = Path(settings.ldnd_firmware) if settings.ldnd_firmware else find_firmware(where)
+        firmware = firmware_root(Path(settings.ldnd_firmware)) if settings.ldnd_firmware else find_firmware(where)
         return cls(exe, firmware, normal_usb_id(settings.ldnd_usb),
                    exe_from_folder=not settings.ldnd_exe and exe is not None,
                    firmware_from_folder=not settings.ldnd_firmware and firmware is not None)
@@ -172,7 +172,8 @@ class UsbDevice:
     def wifi(self) -> bool:
         """Looks like a Wi-Fi adapter: Windows calls it one, or its name or chip maker says so."""
         name = self.name.lower()
-        return self.network or any(word in name for word in WIFI_WORDS) or             (self.usb_id[:4] in WIFI_VENDORS and not any(word in name for word in ("led", "aura", "audio", "bluetooth")))
+        return (self.network or any(word in name for word in WIFI_WORDS) or
+                (self.usb_id[:4] in WIFI_VENDORS and not any(word in name for word in ("led", "aura", "audio", "bluetooth"))))
 
 
 def likely_adapter(devices: list[UsbDevice]) -> UsbDevice | None:
@@ -254,6 +255,22 @@ def usb_devices() -> list[UsbDevice]:
 _job = None
 
 
+def _job_limits_struct():
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION layout (144 bytes on 64-bit Windows)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD), ("IoCounters", ctypes.c_uint64 * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    return Limits
+
+
 def _end_with_us(proc: subprocess.Popen) -> None:
     """Puts ldnd.exe in a job Windows closes with this process, so it never outlives pokeldn (a crash or an
     update's restart included) holding the adapter. Best effort: without it, stop() still ends it."""
@@ -262,30 +279,26 @@ def _end_with_us(proc: subprocess.Popen) -> None:
         return
     import ctypes
     from ctypes import wintypes
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    if _job is None:
-
-        class Limits(ctypes.Structure):     # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
-                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
-                        ("SchedulingClass", wintypes.DWORD), ("IoCounters", ctypes.c_uint64 * 6),
-                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
-                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-        job = kernel.CreateJobObjectW(None, None)
-        if not job:
-            return
-        limits = Limits(LimitFlags=0x2000)       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-            kernel.CloseHandle(job)
-            return
-        _job = job
-    kernel.AssignProcessToJobObject(_job, int(proc._handle))
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        if _job is None:
+            job = kernel.CreateJobObjectW(None, None)
+            if not job:
+                return
+            limits = _job_limits_struct()(LimitFlags=0x2000)       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+                kernel.CloseHandle(job)
+                return
+            _job = job
+        kernel.AssignProcessToJobObject(_job, int(proc._handle))
+    except OSError:
+        return
 
 class Daemon:
     """ldnd.exe as a child of the app, kept running across runs (it serves one connection after another) and
@@ -325,8 +338,6 @@ class Daemon:
                 if args == self.args:
                     return
                 self._stop_locked()
-            self.lines.clear()
-            self.args, self.pipe, self.exit_code = args, setup.pipe, None
             log = None
             if self.log_path is not None:
                 try:
@@ -334,9 +345,16 @@ class Daemon:
                     log = self.log_path.open("w", encoding="utf-8")
                 except OSError:
                     log = None
-            self.proc = proc = subprocess.Popen(args, cwd=setup.cwd(), stdin=subprocess.DEVNULL,
-                                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                                encoding="utf-8", errors="replace", bufsize=1, **NO_WINDOW)
+            try:
+                proc = subprocess.Popen(args, cwd=setup.cwd(), stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                        encoding="utf-8", errors="replace", bufsize=1, **NO_WINDOW)
+            except BaseException:
+                if log is not None:
+                    log.close()
+                raise
+            self.lines.clear()
+            self.args, self.pipe, self.exit_code, self.proc = args, setup.pipe, None, proc
         _end_with_us(proc)
         self._take(f"$ {subprocess.list2cmdline(args)}", log)
         threading.Thread(target=self._pump, args=(proc, log), daemon=True, name="ldnd").start()
@@ -360,6 +378,12 @@ class Daemon:
                     self._take(line, log)
         except (OSError, ValueError):
             pass
+        finally:
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
         code = proc.wait()
         if proc is self.proc:
             self.exit_code = code

@@ -93,12 +93,11 @@ class Pipe:
     async def open(cls, path: str) -> "Pipe":
         if sys.platform != "win32":
             raise RuntimeError("The USB Wi-Fi adapter radio (ldnd) needs Windows")
-        if not path.startswith(PIPE_PREFIX):
+        if not path.lower().startswith(PIPE_PREFIX):
             raise ValueError(f"ldnd's pipe must be a local Windows named pipe, not {path}")
-        wait = float(os.environ.get(WAIT_ENV) or 0)
+        wait = max(0.0, float(os.environ.get(WAIT_ENV) or 0))
         deadline = time.monotonic() + wait
-        while not pipe_exists(path) and time.monotonic() < deadline:
-            await trio.sleep(0.2)
+        busy_deadline = time.monotonic() + max(wait, 2.0)
         import ctypes
         from ctypes import wintypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -107,9 +106,19 @@ class Pipe:
         kernel.CreateFileW.restype = wintypes.HANDLE
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.CloseHandle.restype = wintypes.BOOL
-        handle = kernel.CreateFileW(path, 0xC0000000, 0, None, 3, 0x40000000, None)
-        if handle in (None, ctypes.c_void_p(-1).value):
-            raise OSError(ctypes.get_last_error(),
+        invalid = ctypes.c_void_p(-1).value
+        while True:
+            while not pipe_exists(path) and time.monotonic() < deadline:
+                await trio.sleep(0.2)
+            handle = kernel.CreateFileW(path, 0xC0000000, 0, None, 3, 0x40000000, None)
+            if handle not in (None, invalid):
+                break
+            error = ctypes.get_last_error()
+            now = time.monotonic()
+            if (error == 231 and now < busy_deadline) or (error == 2 and now < deadline):
+                await trio.sleep(0.2)
+                continue
+            raise OSError(error,
                           "Cannot connect to ldnd. Start ldnd.exe for the USB Wi-Fi adapter, or let pokeldn start it "
                           "(Plugins, Radio).")
         pipe = cls()
@@ -138,7 +147,9 @@ class Pipe:
         return bytes(data[:size])
 
     async def aclose(self) -> None:
-        self.kernel.CloseHandle(self.handle)
+        handle, self.handle = self.handle, None
+        if handle is not None:
+            self.kernel.CloseHandle(handle)
 
 
 class Daemon:
@@ -186,7 +197,7 @@ class Daemon:
                         with contextlib.suppress(trio.WouldBlock, trio.BrokenResourceError, trio.ClosedResourceError):
                             channel.send_nowait(blob)
         except OSError as error:
-            raise ConnectionError(f"ldnd's pipe failed: {error}") from error
+            self.shutdown(ConnectionError(f"ldnd's pipe failed: {error}"))
         finally:
             self.shutdown(ConnectionError("ldnd closed the connection"))
 
@@ -226,8 +237,17 @@ class Daemon:
 
     async def request(self, name: str, op: int, sid: int, a0: int = 0, a1: int = 0, a2: int = 0,
                       blob: bytes = b"") -> bytes:
-        event, result = self.expect(sid)
-        self.send(op, sid, a0, a1, a2, blob)
+        if self.closed is not None:
+            raise self.closed
+        waiter = self.expect(sid)
+        try:
+            self.send(op, sid, a0, a1, a2, blob)
+        except BaseException:
+            waiters = self.pending.get(sid)
+            if waiters and waiter in waiters:
+                waiters.remove(waiter)
+            raise
+        event, result = waiter
         await event.wait()
         if not result:
             raise self.closed or ConnectionError("ldnd closed the connection")
@@ -291,11 +311,14 @@ class Channel:
 
     def close(self) -> None:
         sender = self.daemon.data.pop(self.sid, None)
+        for event, _ in self.daemon.pending.pop(self.sid, ()):
+            event.set()
         if sender is None:
             return
         sender.close()
         if self.daemon.closed is None:
-            self.daemon.send(OP_CLOSE, self.sid)
+            with contextlib.suppress(ConnectionError):
+                self.daemon.send(OP_CLOSE, self.sid)
 
 
 @contextlib.asynccontextmanager
@@ -386,6 +409,8 @@ class Monitor(_NoProc, wlan.Monitor):
 
     def __init__(self, daemon: Daemon, wlan_, router, name, index, address):
         wlan.Interface.__init__(self, wlan_, router, name, index, address)
+        if self._socket is not None:
+            self._socket.close()
         self._daemon = daemon
         self._socket = None
         self._filter = None
@@ -499,8 +524,10 @@ class Factory(wlan.Factory):
                     try:
                         async with trio.open_nursery() as nursery:
                             nursery.start_soon(bridge, port, packets, address)
-                            yield station
-                            nursery.cancel_scope.cancel()
+                            try:
+                                yield station
+                            finally:
+                                nursery.cancel_scope.cancel()
                     finally:
                         packets.close()
 
@@ -561,8 +588,9 @@ class Factory(wlan.Factory):
         await self._wlan.request(nl80211.NL80211_CMD_DEL_INTERFACE, {nl80211.NL80211_ATTR_IFINDEX: index})
 
     @contextlib.asynccontextmanager
-    async def _create_interface(self, phyname: str, ifname: str, type: int, extra: dict = {}):
+    async def _create_interface(self, phyname: str, ifname: str, type: int, extra: dict | None = None):
         from netlink import nl80211
+        extra = extra or {}
         wiphy = await self._get_wiphy_index(phyname)
         attributes = None
         for found in await self._interfaces(wiphy):
