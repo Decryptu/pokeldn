@@ -31,6 +31,11 @@ class Settings:
     received: str = str(RECEIVED)
     radio_port: str = ""
     radio: str = ""         # external radio scheme (pokeldn.ldn.radios); empty: the board
+    # The USB Wi-Fi adapter (radio "ldnd"): ldnd.exe, started by the app (pokeldn.ldn.ldnd_daemon)
+    ldnd_exe: str = ""        # ldnd.exe; "" is the one in the data folder's ldnd folder
+    ldnd_firmware: str = ""   # the unpacked linux-firmware folder; "" is the newest in the ldnd folder
+    ldnd_usb: str = ""        # the adapter's USB id, VID:PID as Zadig shows it
+    ldnd_start: bool = True   # start ldnd.exe for a session when its pipe is not open yet
     plugins: list = field(default_factory=list)   # plugin ids turned on
     app_language: str = ""   # language-pack plugin id; empty selects English
     baud: int = 921600
@@ -73,6 +78,8 @@ class Settings:
     bank_view: dict = field(default_factory=dict)     # the Bank's "sort", "only" and "dex_only" choices
 
     def __post_init__(self) -> None:
+        if self.radio == "ldnrs":     # ldnd replaced ldnrs as the USB Wi-Fi adapter's program
+            self.radio = "ldnd"
         if self.switch_tid is None or self.switch_sid is None:
             self.switch_sid, self.switch_tid = divmod(self.sid << 16 | self.tid, SWITCH_TID_LIMIT)
 

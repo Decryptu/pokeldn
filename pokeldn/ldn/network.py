@@ -1,6 +1,6 @@
 """An LDN network joined or hosted for a plugin, with the radio's userspace IPv4 stack: the stable
 surface docs/plugins.md names under "LDN networks (1.7)". It needs a radio with no kernel interface
-(the ESP32 board, ldnrs); the transports behind it may change, this module's names do not.
+(the ESP32 board, the USB Wi-Fi adapter through ldnd); the transports behind it may change, this module's names do not.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class Network:
         self._stack = userspace_ip.lookup(link.iface)
         if self._stack is None:
             link.stop()
-            raise RuntimeError("an LDN network for a plugin needs the ESP32 board or ldnrs "
+            raise RuntimeError("an LDN network for a plugin needs the ESP32 board or the USB Wi-Fi adapter "
                                "(POKELDN_RADIO); a kernel interface has no userspace stack")
 
     @property

@@ -272,7 +272,7 @@ command line the argument follows the colon.
 
 ### LDN networks (1.7)
 
-`pokeldn.ldn.network` joins or hosts a network with the radio's IPv4 stack (ESP32 board or ldnrs).
+`pokeldn.ldn.network` joins or hosts a network with the radio's IPv4 stack (ESP32 board or the USB Wi-Fi adapter through ldnd).
 
 ```python
 with network.join(COMM_ID, keys=args.keys, password=PASSPHRASE, name="My game") as net:

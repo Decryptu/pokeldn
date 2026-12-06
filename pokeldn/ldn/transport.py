@@ -869,14 +869,14 @@ class HostTransport:
                        else "LDN software")
             rx_mode = ("driver-decrypted retained-CCMP normalization"
                        if self.accept_decrypted_ccmp else "standard CCMP")
-            if radios.selected() == "ldnrs":
-                self.info("USB Wi-Fi through ldnrs; the daemon manages wireless encryption.")
+            if radios.selected() == "ldnd":
+                self.info(f"USB Wi-Fi adapter through ldnd; Wi-Fi compatibility: TX={tx_mode}; RX={rx_mode}.")
             else:
                 self.info(f"Wi-Fi compatibility active: TX={tx_mode}; RX={rx_mode}.")
             self.info("Creating the LDN network (hosting)...")
             async with ldn.create_network(param) as network:
                 self._network = network
-                if self.tracer is not None and radios.selected() != "ldnrs":
+                if self.tracer is not None:
                     from pokeldn.ldn import ldntrace
                     ldntrace.attach(network, self.tracer, self.log)
                 info = network.info()

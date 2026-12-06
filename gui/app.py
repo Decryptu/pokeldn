@@ -1,3 +1,4 @@
+import atexit
 import errno
 import os
 import sys
@@ -13,7 +14,7 @@ from gui import board, theme
 from gui.popups import Dialogs
 from pokeldn import plugins, pokemon, popup
 from pokeldn.app import android, ios, popups, settings, update
-from pokeldn.app.paths import SESSION
+from pokeldn.app.paths import LOGS, SESSION
 from gui.views.widgets import on_ui
 from pokeldn.app.i18n import t as tr
 
@@ -76,7 +77,46 @@ class App:
         self.popups = popups.Manager(Dialogs(page), call=self.ui)
         answers = ThreadPoolExecutor(1, thread_name_prefix="popup")
         popup.attach(self.popups.program("", lambda reply: answers.submit(popup.answered, reply)).take)
+        # ldnd.exe for the USB Wi-Fi adapter, started by a session that needs it or from Plugins, Radio; it ends
+        # with the app (pokeldn.ldn.ldnd_daemon).
+        from pokeldn.ldn.ldnd_daemon import Daemon
+        self.ldnd = Daemon(log_path=LOGS / "ldnd.log", on_line=self._ldnd_line)
+        atexit.register(self.ldnd.stop)
+        self.ldnd_listeners: list = []     # called on the UI loop when ldnd.exe says something or stops
+        self.ldnd_run_line = None          # a running session's log, which gets ldnd.exe's lines too
+        self._ldnd_pending = False
         threading.Thread(target=self._watch_controllers, daemon=True).start()
+
+    def _notify_ldnd(self) -> None:
+        if self._ldnd_pending:
+            return
+        self._ldnd_pending = True
+
+        def flush() -> None:
+            self._ldnd_pending = False
+            for listener in list(self.ldnd_listeners):
+                listener()
+
+        self.ui(flush)
+
+    def _ldnd_line(self, line: str) -> None:
+        if self.ldnd_run_line is not None:
+            self.ldnd_run_line(f"[ldnd.exe] {line}")
+        self._notify_ldnd()
+
+    def start_ldnd(self) -> tuple[dict, str]:
+        """A session on the USB Wi-Fi adapter whose pipe is not open starts ldnd.exe first (Settings.ldnd_start),
+        and the session waits for the pipe. -> (the session's extra environment, a line for its log); raises
+        OSError or ValueError when ldnd.exe cannot be started."""
+        from pokeldn.ldn import ldnd, ldnd_daemon
+        if self.settings.radio != "ldnd" or not self.settings.ldnd_start or ldnd.pipe_exists():
+            return {}, ""
+        setup = ldnd_daemon.Setup.of(self.settings)
+        self.ldnd.start(setup)
+        self._notify_ldnd()
+        return ({ldnd.WAIT_ENV: str(ldnd_daemon.START_WAIT)},
+                tr('app.ldnd_started', 'Started ldnd.exe for the USB Wi-Fi adapter {usb}; the session waits for it to '
+                   'open the adapter.', usb=setup.usb))
 
     def ui(self, fn) -> None:
         on_ui(self.page, fn)

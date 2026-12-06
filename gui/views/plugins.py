@@ -11,6 +11,7 @@ import flet as ft
 
 from gui import drop
 from gui import theme as t
+from gui.views.ldnd_radio import LdndRadio
 from gui.views.widgets import open_folder
 from gui.localization import translate
 from pokeldn import plugins
@@ -19,6 +20,11 @@ from pokeldn.app import plugin_sources as sources
 from pokeldn.app import library
 from pokeldn.app import plugin_store as store
 from pokeldn.app.paths import SESSION
+
+def radio_label(radio) -> str:
+    """A radio's name for the player; the built-in USB Wi-Fi adapter's is translated."""
+    return tr('plugins.ldnd_radio', 'USB Wi-Fi adapter (Windows)') if radio.scheme == "ldnd" else radio.label
+
 
 ACTIONS = {"install": tr('plugins.install_569ca4', 'Install'), "update": tr('plugins.update_c1c100', 'Update'), "reinstall": tr('plugins.reinstall_c630a7', 'Reinstall'), "downgrade": tr('plugins.install_older_version_02704a', 'Install older version')}
 RISKS = (
@@ -78,6 +84,7 @@ class PluginsView:
         self.source_field = t.field(hint=tr('plugins.source_hint', 'OWNER/REPO or https://...'), mono=True,
                                     expand=True, on_submit=lambda e: self._add_source())
         self.adding = False
+        self.ldnd = LdndRadio(self)
         app.plugin_update_listeners.append(lambda: self.render(update=self.column.page is not None))
         self.render()
 
@@ -249,21 +256,27 @@ class PluginsView:
 
     def _radio_card(self) -> list[ft.Control]:
         s = self.app.settings
-        choices = [("", tr('plugins.the_board_default_e0fd57', 'The board (default)'))] + [(r.scheme, tr('plugins.ldnrs_radio', 'USB Wi-Fi (Windows, ldnrs)') if r.scheme == 'ldnrs' else r.label) for r in radios.choices()]
+        choices = [("", tr('plugins.the_board_default_e0fd57', 'The board (default)'))] + [(r.scheme, radio_label(r)) for r in radios.choices()]
         if s.radio and s.radio not in {c[0] for c in choices}:
             choices.append((s.radio, tr('plugins.its_plugin_is_off_dc8701', '{value0} (its plugin is off)', value0=s.radio)))
         if len(choices) == 1:
             return []
-        help_controls = [t.text(tr('plugins.the_games_page_shows_the_radio_in_use_before_you_start_87e986', 'The Games page shows the radio in use before you start.'), 12, t.MUTED)]
-        if any(key == "ldnrs" for key, label in choices):
-            help_controls += [
-                t.text(tr('plugins.for_usb_wi_fi_on_windows_install_ldnrs_0_0_3_complete_i_a1a117', "For USB Wi-Fi on Windows, install ldnrs 0.0.3, complete its adapter wizard and keep its daemon running. Its setup replaces the adapter's Wi-Fi driver with WinUSB; restore the original driver in Device Manager to use that adapter for ordinary Wi-Fi again."), 12, t.MUTED),
-                t.link_button(tr('plugins.ldnrs_setup_and_download_ba2dbf', 'ldnrs setup and download'), lambda e: self.app.page.run_task(
-                    self.app.open_url, "https://github.com/unlimitedcoder2/ldnrs/releases/tag/0.0.3"))]
-        return [t.section(tr('plugins.radio_2a7dfe', 'Radio'), t.card(
+        picker = t.card(
             tr('plugins.what_carries_the_wireless_messages_dad79a', 'What carries the wireless messages'),
             ft.Column([ft.Row([t.dropdown(choices, s.radio, on_select=lambda e: self._set_radio(e.control.value or ""))]),
-                       *help_controls], spacing=8, tight=True)))]
+                       t.text(tr('plugins.the_games_page_shows_the_radio_in_use_before_you_start_87e986', 'The Games page shows the radio in use before you start.'), 12, t.MUTED)],
+                      spacing=8, tight=True))
+        cards = [picker]
+        if s.radio == "ldnd":
+            cards.append(self.ldnd.control())
+        elif any(key == "ldnd" for key, _ in choices):
+            cards.append(t.card_box(t.text_row(
+                t.pixel_icon("wifi", size=24, color=t.BLUE),
+                [t.text(tr('plugins.usb_adapter_teaser_title', 'No board? Use a USB Wi-Fi adapter'), 13, weight=ft.FontWeight.W_600),
+                 t.text(tr('plugins.usb_adapter_teaser', 'A Wi-Fi adapter with a Linux driver can join and host through ldnd.exe, '
+                           'which pokeldn sets up and starts for you.'), 12, t.MUTED)],
+                [t.secondary_button(tr('plugins.set_it_up', 'Set it up'), lambda e: self._set_radio("ldnd"), "wifi")])))
+        return [t.section(tr('plugins.radio_2a7dfe', 'Radio'), ft.Column(cards, spacing=t.GAP, tight=True))]
 
     def _first_tool(self, state: plugins.Plugin):
         for game in state.games:
@@ -490,7 +503,7 @@ class PluginsView:
         self.app.settings.radio = scheme
         self.app.settings.save()
         radio = radios.radio(scheme)
-        label = tr('plugins.ldnrs_radio', 'USB Wi-Fi (Windows, ldnrs)') if scheme == 'ldnrs' else radio.label if radio else ''
+        label = radio_label(radio) if radio else ''
         self.say(tr('plugins.sessions_use_radio', 'Sessions now use {name}.', name=label) if radio else tr('plugins.sessions_use_board', 'Sessions now use the board.'), t.BLUE, "cpu")
         self.render(update=True)
 

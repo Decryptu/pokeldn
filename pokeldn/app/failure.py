@@ -47,9 +47,14 @@ def _join():
                       "close to the console and start again."), retry=True)
 
 
-def _ldnrs():
-    return Failure(tr('failure.ldnrs_not_running', "The radio is set to USB Wi-Fi (ldnrs), but its program is not "
-                      "running. With an ESP32 board, pick The board under Plugins, Radio."), "plugins")
+def _ldnd():
+    return Failure(tr('failure.ldnd_not_running', "The radio is set to the USB Wi-Fi adapter, but ldnd.exe is not "
+                      "running. Set it up under Plugins, Radio, or pick The board there for an ESP32 board."), "plugins")
+
+
+def _ldnd_lost():
+    return Failure(tr('failure.ldnd_lost', "ldnd.exe stopped during the session. Check the adapter is still "
+                      "plugged in; its output is under Plugins, Radio."), "plugins", retry=True)
 
 
 # (pattern, cause): the first line of a run that matches names the cause; later matches never replace it.
@@ -62,7 +67,8 @@ CAUSES = (
      lambda line: _no_answer()),
     (re.compile(r"prod\.keys has no "), _keys),
     (re.compile(r"the board could not join"), lambda line: _join()),
-    (re.compile(r"Cannot connect to ldnrs"), lambda line: _ldnrs()),
+    (re.compile(r"Cannot connect to ldnd"), lambda line: _ldnd()),
+    (re.compile(r"ldnd closed the connection|ldnd's pipe failed"), lambda line: _ldnd_lost()),
 )
 
 

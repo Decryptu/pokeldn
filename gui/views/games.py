@@ -11,7 +11,7 @@ import flet as ft
 from gui.app import keys_problem
 from pokeldn import console_trainer, panel, progress
 from pokeldn.app import bank, command, failure, panels, events_gallery, gift_builder, online, received, runner
-from pokeldn.ldn import LINK_PREFIX, ldnrs
+from pokeldn.ldn import LINK_PREFIX, ldnd, ldnd_daemon
 from pokeldn.swsh import raid_event as swsh_raid_event
 from pokeldn.sv import raid_event as raid_events
 from gui import board, theme as t
@@ -905,6 +905,8 @@ class SessionPanel:
         self.set_status(tr('games.ready_5fa7aa', 'Ready'), t.MUTED)
         self.board_screen.show(app.settings.board_screen)
         app.board_listeners.append(lambda: self.refresh() if games.visible else None)
+        if hasattr(app, "ldnd_listeners"):
+            app.ldnd_listeners.append(lambda: self.refresh() if games.visible and app.settings.radio == "ldnd" else None)
 
     def set_status(self, label: str, color: str) -> None:
         description = tr('games.idle_ab0171', 'Idle') if label == tr("games.ready_5fa7aa", "Ready") else label
@@ -958,12 +960,8 @@ class SessionPanel:
             items = [("ok", tr('games.no_board_needed_lan', 'No board needed: this computer\'s network'), "", "")]
         elif self.app.settings.radio:
             radio = self.app.plugin_radio()
-            if radio and self.app.settings.radio == "ldnrs" and not ldnrs.daemon_running():
-                board_in = bool(board.ports())
-                items.append(("block", tr('games.ldnrs_not_running', 'The radio is set to USB Wi-Fi (ldnrs), which is not running'),
-                              tr('games.ldnrs_board_plugged', 'A board is plugged in: use it instead.') if board_in else
-                              tr('games.ldnrs_start_or_board', 'Start the ldnrs daemon after its adapter wizard, or use an ESP32 board.'),
-                              "use_board"))
+            if radio and radio.scheme == "ldnd":
+                items.append(self.ldnd_check())
             else:
                 items.append(("ok", tr('games.radio_78fa73', 'Radio: {value0}', value0=radio.label), "", "") if radio else
                              ("block", tr('games.radio_plugin_not_loaded_199762', 'Radio plugin not loaded'), tr('games.turn_its_plugin_on_or_pick_the_board_d49846', 'Turn its plugin on, or pick the board.'),
@@ -979,6 +977,24 @@ class SessionPanel:
         items += [("block", tr('games.check_the_options_c715a0', 'Check the options'), translate(problem), "") for problem in
                   command.problems(self.tool, self.games.values)]
         return items
+
+    def ldnd_check(self) -> tuple[str, str, str, str]:
+        """The USB Wi-Fi adapter's line: ready when ldnd.exe's pipe is open, or when Start can start it."""
+        s = self.app.settings
+        if ldnd.pipe_exists():
+            return "ok", tr('games.ldnd_running', 'Radio: USB Wi-Fi adapter (ldnd.exe running)'), "", ""
+        if self.app.ldnd.state() == "starting":
+            return "wait", tr('games.ldnd_starting', 'ldnd.exe is opening the USB Wi-Fi adapter'), "", ""
+        problems = ldnd_daemon.Setup.of(s).problems()
+        if s.ldnd_start and not problems:
+            return "ok", tr('games.ldnd_will_start', 'Radio: USB Wi-Fi adapter (Start opens ldnd.exe)'), "", ""
+        board_in = bool(board.ports())
+        how = (tr('games.ldnd_finish_setup', 'Finish its setup under Plugins, Radio.') if problems else
+               tr('games.ldnd_start_it', 'Start ldnd.exe under Plugins, Radio.'))
+        if board_in:
+            how += " " + tr('games.ldnd_board_plugged', 'A board is plugged in: you can use it instead.')
+        page = "use_board" if board_in else "plugins"
+        return "block", tr('games.ldnd_not_running', 'The USB Wi-Fi adapter is not ready'), how, page
 
     def render_checklist(self, items) -> ft.Control:
         if all(state == "ok" for state, *_ in items):
@@ -1331,6 +1347,18 @@ class SessionPanel:
         env = runner.base_env(s, port, trace)
         if not tool.radio:
             env.pop("POKELDN_RADIO", None)     # the run opens no board
+        elif radio is not None and radio.scheme == "ldnd":
+            try:
+                extra, started = self.app.start_ldnd()
+            except (OSError, ValueError) as error:
+                self.log.add(f'[app] {tr("games.ldnd_did_not_start", "ldnd.exe did not start: {error}", error=error)}')
+                self.set_status(tr('games.not_started_ba35f0', 'Not started'), t.RED)
+                self.refresh()
+                return
+            env.update(extra)
+            if started:
+                self.log.add(f'[app] {started}')
+            self.app.ldnd_run_line = self._line
         self.app.process = runner.Process(["--run", tool.script, *args], str(SESSION),
                                           env, self._line, self._exited,
                                           popups=self.app.popups, label=tool.name)
@@ -1475,6 +1503,7 @@ class SessionPanel:
         self.app.process.stop()
 
     def _exited(self, code: int) -> None:
+        self.app.ldnd_run_line = None
         def done():
             self.failure = self.watch.verdict(code, self.stopping) if self.watch else None
             if self.failure is not None or (code and not self.stopping):
