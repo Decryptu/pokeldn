@@ -105,8 +105,15 @@ def test_a_damaged_settings_file_is_kept_and_its_good_fields_survive(tmp_path, m
     assert settings.damaged is not None
 
 
-def test_an_ldnrs_radio_with_no_daemon_sends_the_player_to_the_radio_picker():
-    """The message pokeldn.ldn.ldnrs.Pipe.open raises when the daemon's pipe is absent."""
-    lines = lines_of(FileNotFoundError(2, "Cannot connect to ldnrs. Start its daemon after completing the adapter wizard."))
+def test_an_ldnd_radio_with_no_pipe_sends_the_player_to_the_radio_setup():
+    """The message pokeldn.ldn.ldnd.Pipe.open raises when ldnd's pipe is absent."""
+    lines = lines_of(FileNotFoundError(2, "Cannot connect to ldnd. Start ldnd.exe for the USB Wi-Fi adapter, or let "
+                                          "pokeldn start it (Plugins, Radio)."))
     verdict = watched(lines).verdict(1, stopped=False)
-    assert verdict is not None and verdict.action == "plugins" and "ldnrs" in verdict.text
+    assert verdict is not None and verdict.action == "plugins" and "ldnd.exe" in verdict.text
+
+
+def test_ldnd_ending_mid_session_points_at_the_adapter():
+    lines = lines_of(ConnectionError("ldnd closed the connection"))
+    verdict = watched(lines).verdict(1, stopped=False)
+    assert verdict is not None and verdict.action == "plugins" and verdict.retry

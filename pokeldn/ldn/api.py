@@ -1,11 +1,7 @@
-"""LDN calls selected by the radio; constants and parameter types come from the bundled library."""
+"""LDN calls for the selected radio. Every radio, ldnd's included, sits under the bundled library's
+`ldn.wlan.create_factory` (pokeldn.ldn.radios.use_from_environment), so these are the library's own."""
 import ldn
-
-from pokeldn.ldn import radios
 
 
 def __getattr__(name):
-    if name in ("scan", "connect", "create_network") and radios.selected() == "ldnrs":
-        from pokeldn.ldn import ldnrs
-        return getattr(ldnrs, name)
     return getattr(ldn, name)

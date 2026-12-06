@@ -15,41 +15,57 @@ A Linux host can drive an AP-capable Wi-Fi card directly, as root, in place of t
 | a silent host | `accept_decrypted_ccmp` unset |
 | `failed to get tx report from firmware` in `dmesg` | the host's own teardown |
 
-## Windows USB Wi-Fi through ldnrs
+## Windows USB Wi-Fi through ldnd
 
-Windows can use an external USB Wi-Fi adapter through
-[ldnrs 0.0.3](https://github.com/unlimitedcoder2/ldnrs/releases/tag/0.0.3). Install ldnrs separately,
-complete its adapter wizard, and keep its daemon running. In pokeldn, open **Plugins**, then select
-**USB Wi-Fi (Windows, ldnrs)** under **Radio**. Switch keys still come from pokeldn's Settings.
+Windows can join and host through an external USB Wi-Fi adapter with
+[ldnd 0.0.5](https://gist.github.com/unlimitedcoder2/af2f09694563c6a6cd3d3e9ec45750bd) by unlimitedcoder2.
+ldnd runs the adapter's Linux driver inside the Linux kernel library and lends pokeldn that kernel's
+sockets over the named pipe `\\.\pipe\ldnd`, so the bundled LDN library scans, joins and hosts
+through it as it does on a Linux card. Switch keys still come from pokeldn's Settings.
 
-The ldnrs wizard binds the adapter to WinUSB and downloads the Linux driver firmware it needs; the
-adapter then provides no Windows Wi-Fi until its original driver is restored in Device Manager.
-Compatibility depends on ldnrs; the Linux card results below say nothing about Windows.
+In the app, open **Plugins** and pick **USB Wi-Fi adapter (Windows)** under **Radio**. Its card
+walks through the setup:
 
-From PowerShell, select the backend before running any game's usual launcher:
+1. Download ldnd.exe, [Zadig](https://zadig.akeo.ie/) and a
+   [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware/-/tags) release. Put ldnd.exe in
+   the `ldnd` folder of pokeldn's data folder (`%APPDATA%\pokeldn\ldnd`; **Open the ldnd folder**
+   opens it) and unzip linux-firmware there. Updates never touch that folder. Any other place works:
+   choose ldnd.exe and the firmware folder on the card instead.
+2. In Zadig, choose **Options, List All Devices**, pick the adapter and **Replace Driver** with WinUSB,
+   then replug the adapter. Windows then has no Wi-Fi from that adapter until its original driver is
+   restored in Device Manager.
+3. Pick the adapter on the card. pokeldn lists the USB devices on WinUSB, and network adapters
+   still on their Windows driver (marked as such); its USB ID (`VID:PID`, as Zadig shows it) can also
+   be typed.
+
+With **Start ldnd.exe for me when a session needs it** on, pressing Start on a session starts
+`ldnd.exe --usb VID:PID --firmware DIR` when its pipe is not open, and the session waits up to 30
+seconds for ldnd to open the adapter. **Start ldnd.exe** on the card does the same by hand, and
+**Show its output** shows what ldnd printed; the output is also kept in `logs\ldnd.log` and goes
+into a running session's log. ldnd.exe keeps running between sessions and ends with pokeldn. An
+ldnd started outside pokeldn is used as it is.
+
+From PowerShell, start ldnd yourself and select it before running any game's usual launcher:
 
 ```powershell
-$env:POKELDN_RADIO = 'ldnrs:'
+ldnd.exe --usb 0BDA:B812 --firmware linux-firmware-20260810
+$env:POKELDN_RADIO = 'ldnd:'
 python bin/swsh_gift_host.py --keys C:\Switch\prod.keys --species 25 --level 25
 ```
 
-An empty argument selects the local pipe `\\.\pipe\ldnd`; another pipe name can follow the colon.
-The daemon receives the keys over that pipe. It owns the radio, LDN
-association and encryption; pokeldn carries Ethernet frames through its existing userspace IPv4
-stack. Scan, join, host and advertisement updates use
-[daemon protocol 7](https://github.com/unlimitedcoder2/ldnrs/blob/0.0.3/docs/daemon-protocol.md).
-A missing daemon, an unready adapter or a different protocol version fails with an error.
+An empty argument selects `\\.\pipe\ldnd`; another pipe name can follow the colon (ldnd's
+`--socket`). `POKELDN_LDND_WAIT` is how many seconds a run waits for the pipe to appear.
 
-Association allows 70 seconds in the daemon and at least 90 seconds in the launchers: upstream's
-[RTL8822BU measurement](https://github.com/unlimitedcoder2/ldnrs/blob/0.0.3/clients/python/ldnd/compat.py)
-places two driver reconfigurations at about 14.5 seconds each. The game handshake begins after
-association. One daemon carries one session at a time. pokeldn closes its raw channel and network
-when the session ends; it leaves the external daemon running. Packet captures retain the game UDP
-traffic; the ESP32 counters and the bundled library's Wi-Fi management hooks do not apply.
+ldnd serves one connection at a time and keeps the interfaces a run made: the next run reuses or
+replaces them, and removes any others an earlier run left on the adapter. A joining station's IP
+traffic goes through pokeldn's userspace IPv4 stack, bridged to the station interface's packet
+socket; pokeldn turns the station's 802.11 power save off through nl80211, as `iw` does on a Linux
+card. Hosting uses the same AP, monitor and `ldn-tap` arrangement as a Linux card, so the
+[host modes](#host-modes) below apply to the same drivers under ldnd. Association allows at least 90
+seconds in the launchers, as a USB driver can take about 30 seconds to set up first.
 
-The offline tests compare scan, join and host requests against vectors from ldnrs 0.0.3's Python
-client and exchange UDP with a scripted daemon. A Windows adapter with a retail console is untested
-on this backend.
+The offline tests drive a scripted ldnd over its wire format. A Windows adapter with a retail
+console is untested on this backend.
 
 ## Tested cards
 
