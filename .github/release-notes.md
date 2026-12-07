@@ -1,13 +1,11 @@
-# pokeldn 0.69.18
+# pokeldn 0.69.19
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Windows USB Wi-Fi adapters now use `ldnd` 0.0.5 in place of `ldnrs`, supporting both joining and hosting (including Mystery Gifts) over `\\.\pipe\ldnd`.
-- **Plugins, Radio** now includes a USB Wi-Fi adapter setup card with download links, folder and WinUSB adapter detection, live output, and automatic `ldnd.exe` start and shutdown with the app.
-- Settings saved for `ldnrs` migrate to `ldnd` automatically.
+- FireRed and LeafGreen trades offer every Unown letter, A to Z, ! and ?, in place of A alone.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
