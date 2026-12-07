@@ -643,12 +643,15 @@ def test_gen3_evs_past_the_vitamin_cap_build_at_the_level_met(service):
     assert built["legal"] and tuple(record[0x38:0x3E]) == (252, 252, 0, 4, 0, 0)   # PK3 EVs, decrypted, Spe fourth
 
 
-@pytest.mark.parametrize("letter", [5, 27])
-def test_a_gen3_unown_is_built_with_the_letter_chosen(service, letter):
+@pytest.mark.parametrize("letter, shiny", [(5, False), (27, False), (0, True), (5, True)])
+def test_a_gen3_unown_is_built_with_the_letter_chosen(service, letter, shiny):
     # Gen 3 keeps the letter in the PID, so PKHeX's personal table lists one form; the picker offers all 28.
     assert len(service.options("frlg", 201, TRAINER, "LG")["forms"]) == 28
-    built = service.make("frlg", 201, TRAINER, level=25, version="LG", options={"form": letter})
-    pid = int.from_bytes(base64.b64decode(built["data"])[:4], "little")
+    built = service.make("frlg", 201, TRAINER, level=25, shiny=shiny, version="LG", options={"form": letter})
+    record = base64.b64decode(built["data"])
+    pid, ids = int.from_bytes(record[:4], "little"), int.from_bytes(record[4:8], "little")
+    # PKHeX's Unown roll ignores Shiny; a PID shone afterwards breaks the Method H frame and is refused.
+    assert not shiny or ((pid ^ ids) >> 16 ^ (pid ^ ids) & 0xFFFF) < 8
     shifts = (24, 16, 8, 0)    # [pokefirered GetUnownLetterByPersonality]
     assert built["legal"] and sum(((pid >> s) & 3) << (6 - 2 * i) for i, s in enumerate(shifts)) % 28 == letter
 

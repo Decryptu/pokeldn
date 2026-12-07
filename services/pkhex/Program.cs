@@ -592,6 +592,10 @@ static partial class Program
                     for (int roll = 0, tries = 0; roll < 8 && tries < 64 && built is null; tries++)
                     {
                         var rolled = convertible.ConvertToPKM(trainer, criteria);
+                        // PKHeX's Unown roll ignores Shiny; shining it after breaks the Method H frame [GenerateMethodH.SetRandomUnown].
+                        if (shiny && rolled is PK3 { IsShiny: false } unown && convertible is EncounterSlot3 { Species: (ushort)PKHeX.Core.Species.Unown } tanoby)
+                            for (var n = 0; n < 1 << 20 && !unown.IsShiny; n++)
+                                tanoby.SetRandomUnown(unown, criteria, Util.Rand32());
                         if (level != 0 && rolled.CurrentLevel > level && rolled.GetType() == blank.GetType())
                             continue;
                         roll++;
