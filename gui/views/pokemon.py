@@ -1073,7 +1073,9 @@ class OfferOptions:
             second.append(t.labeled_control(tr('pokemon.gigantamax', 'Gigantamax'), self._yes_no("gigantamax"), expand=True))
         if found.get("dynamax"):
             second.append(t.labeled_control(tr('pokemon.dynamax_level', 'Dynamax level (0-10)'),
-                                            self._number("dynamax_level", 10), width=130))
+                                            self._number("dynamax_level", 10, hint="0-10"), expand=True,
+                                            trailing=t.pill_button(tr('pokemon.max_pill', 'Max'),
+                                                                   lambda e: self._max_number("dynamax_level", 10))))
         if found.get("size"):
             size = self._number("size", 255, hint="0-255")
             second.append(t.labeled_control(tr('pokemon.size', 'Size'), size, expand=True,
