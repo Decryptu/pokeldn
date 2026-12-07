@@ -1,11 +1,11 @@
-# pokeldn 0.69.20
+# pokeldn 0.69.21
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- The Dynamax level field on Sword and Shield Pokemon has a Max button, like Friendship and Size.
+- FireRed and LeafGreen trades build a legal shiny Unown of any letter; before, every shiny Unown was refused.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 
