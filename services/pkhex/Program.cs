@@ -188,7 +188,7 @@ static partial class Program
         {
             var species = checked((ushort)(int)request["species"]!);
             var form = checked((byte)((int?)request["form"] ?? 0));
-            if (!game.Table.IsPresentInGame(species, form))
+            if (!game.Present(species, form))
                 form = FirstForm(game, species) ?? 0;
             return new JsonObject { ["ratio"] = (int)game.Table.GetFormEntry(species, form).Gender };
         }
@@ -299,7 +299,7 @@ static partial class Program
             var species = checked((ushort)(int)request["species"]!);
             var first = FirstForm(game, species) ?? throw new ArgumentException("This species is absent from the selected game.");
             var form = checked((byte)((int?)request["form"] ?? first));
-            if (!game.Table.IsPresentInGame(species, form))
+            if (!game.Present(species, form))
                 form = first;
             var (versions, trainer) = Trainer(game, request);
             var detail = PersonalFor(game, versions[0]).GetFormEntry(species, form);
@@ -372,8 +372,8 @@ static partial class Program
             };
             var forms = new JsonArray();
             var formNames = FormConverter.GetFormList(species, strings.types, strings.forms, game.Context);
-            for (byte f = 0; f < game.Table[species].FormCount; f++)
-                if (game.Table.IsPresentInGame(species, f))
+            for (byte f = 0; f < game.FormCount(species); f++)
+                if (game.Present(species, f))
                     forms.Add((JsonNode?)new JsonObject { ["id"] = f, ["name"] = f < formNames.Length && formNames[f].Length > 0 ? formNames[f] : $"Form {f}" });
             var teras = new JsonArray();
             if (blank is ITeraType && TeraTypeUtil.CanChangeTeraType(species))
@@ -434,7 +434,7 @@ static partial class Program
             var species = checked((ushort)(int)request["species"]!);
             var first = FirstForm(game, species) ?? throw new ArgumentException("This species is absent from the selected game.");
             var form = checked((byte)((int?)request["form"] ?? first));
-            if (!game.Table.IsPresentInGame(species, form))
+            if (!game.Present(species, form))
                 form = first;
             var (versions, trainer) = Trainer(game, request);
             var blank = game.Blank();
@@ -538,7 +538,7 @@ static partial class Program
                 return Make(game, forged);
             }
             var form = wish.Form.Value;
-            if (!game.Table.IsPresentInGame(species, form))
+            if (!game.Present(species, form))
                 throw new ArgumentException("This form is absent from the selected game.");
             // SetNickname cuts a longer name without saying so; the record would not carry what was asked.
             if (nickname.Length > game.Blank().MaxStringLengthNickname)
@@ -1211,7 +1211,7 @@ static partial class Program
         JsonObject Check(Game game, byte[] data, JsonObject request)
         {
             var pk = Parse(game, data);
-            if (!game.Table.IsPresentInGame(pk.Species, pk.Form))
+            if (!game.Present(pk.Species, pk.Form))
                 throw new InvalidDataException("This species or form is absent from the selected game.");
             if (!pk.ChecksumValid)
                 throw new InvalidDataException("The Pokemon checksum is invalid.");
@@ -1605,7 +1605,7 @@ static partial class Program
                 // Gen 3 PK3 has no form byte for Deoxys; its form follows the cartridge (FR/LG/E/RS).
                 if (game.Context == EntityContext.Gen3 && species == (ushort)PKHeX.Core.Species.Deoxys && form <= 3)
                     form = 0;
-                if (!game.Table.IsPresentInGame(species, form))
+                if (!game.Present(species, form))
                 {
                     errors.Add((JsonNode?)(FirstForm(game, species) is not null
                         ? $"{name} has no {set.FormName} form in this game."
@@ -2783,4 +2783,12 @@ record Wish(Nature? Nature, int? Ability, Gender? Gender, int[] IVs, int[] Effor
 }
 
 record Game(GameVersion[] Versions, IPersonalTable Table, EntityContext Context, Func<PKM> Blank,
-            Func<PKM, byte[]> Write);
+            Func<PKM, byte[]> Write)
+{
+    // Gen 3 keeps Unown's letter in its PID; the personal table lists one form [EntityPID.GetUnownForm3].
+    public int FormCount(ushort species) => Context == EntityContext.Gen3 && species == (ushort)Species.Unown
+        ? 28 : Table[species].FormCount;
+
+    public bool Present(ushort species, byte form) => Context == EntityContext.Gen3 && species == (ushort)Species.Unown
+        ? form < 28 : Table.IsPresentInGame(species, form);
+}
