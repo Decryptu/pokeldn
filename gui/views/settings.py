@@ -28,6 +28,8 @@ LANGUAGES = (("2", tr("settings.language_english", "English")),
              ("8", tr("settings.language_korean", "Korean")),
              ("9", tr("settings.language_simplified_chinese", "Simplified Chinese")),
              ("10", tr("settings.language_traditional_chinese", "Traditional Chinese")))
+# Legends Z-A alone has Latin American Spanish, LanguageID 11 (docs/za.md); no earlier title accepts it.
+LANGUAGES_ZA = LANGUAGES + (("11", tr("settings.language_latin_american_spanish", "Latin American Spanish")),)
 
 # The games a trainer per game names, in the app's order, a game sold as two versions as each version (VERSIONS);
 # Ruby, Sapphire and Emerald only where they show.
@@ -281,7 +283,7 @@ class SettingsView:
                 [("0", tr('settings.male_03f8c1', 'Male')), ("1", tr('settings.female_e8cca8', 'Female'))], str(shown["gender"]),
                 on_select=lambda e: store("gender", int(e.control.value)))),
             column(tr('settings.language_a4fe65', 'Language'), t.dropdown(
-                list(LANGUAGES), str(shown["language"]), on_select=lambda e: store("language", int(e.control.value)))),
+                list(LANGUAGES_ZA if game == "za" else LANGUAGES), str(shown["language"]), on_select=lambda e: store("language", int(e.control.value)))),
         ], spacing=10, intrinsic_height=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH))
         if game:
             rows.append(ids("gba" if VERSION_GAME.get(game, game) in GEN3 else "switch", "tid", "sid", tr('settings.id_c5d6a4', 'ID'),

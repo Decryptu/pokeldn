@@ -1,12 +1,11 @@
-# pokeldn 0.69.22
+# pokeldn 0.69.23
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- FireRed and LeafGreen trades build a legal Unown !, so all 28 letters build in both versions.
-- Every run's log ends with a radio report: what the board sent, what the console answered, and a tip to move the board when the Wi-Fi link cannot keep up.
+- Legends Z-A trainers can choose Latin American Spanish as their language in Settings.
 
 The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
 

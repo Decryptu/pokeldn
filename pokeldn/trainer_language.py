@@ -3,7 +3,7 @@ in its language's font, and a Japanese name under an English record comes out in
 glyphs (docs/switch_re.md, Trainer names). Ids are the games' LanguageID, as PKHeX numbers them.
 """
 
-JAPANESE, ENGLISH, FRENCH, ITALIAN, GERMAN, SPANISH, KOREAN, CHINESE_S, CHINESE_T = 1, 2, 3, 4, 5, 7, 8, 9, 10
+JAPANESE, ENGLISH, FRENCH, ITALIAN, GERMAN, SPANISH, KOREAN, CHINESE_S, CHINESE_T, SPANISH_LATAM = 1, 2, 3, 4, 5, 7, 8, 9, 10, 11
 _CJK = (JAPANESE, CHINESE_S, CHINESE_T)
 
 
