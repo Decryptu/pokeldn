@@ -1918,3 +1918,22 @@ def test_the_radio_test_hears_a_switch_and_shows_a_network_a_census_receives():
         stop.set()
         for radio in radios:
             radio.close()
+
+
+# A STATUS line in firmware 1.12.0's own format; the slow one is a board whose every ETH_TX met a
+# full driver queue (99 ms per command in a player's log), the healthy one a measured trade.
+SLOW = ("mode=1 rx_mgmt=3 rx_eth=1217 tx_eth=600 tx_eth_failed=4 tx_raw=0 tx_raw_failed=0 wire_dropped=0 "
+        "heap=150000 tx_acked=420 tx_unacked=180 tx_eth_retried=596 tx_eth_last_err=0x3007 "
+        "tx_eth_max_us=99000 tx_eth_total_us=59000000 tx_eth_slow=596")
+HEALTHY = ("mode=1 rx_eth=1300 tx_eth=600 tx_eth_failed=0 tx_acked=598 tx_unacked=2 tx_eth_retried=0 "
+           "tx_eth_last_err=0 tx_eth_max_us=2100 tx_eth_total_us=90000 tx_eth_slow=0")
+
+
+@pytest.mark.parametrize("status, warns", [(SLOW, True), (HEALTHY, False), ("mode=3 simulated", None)])
+def test_link_report_flags_a_board_that_cannot_send(status, warns):
+    lines = esp32.link_report(status)
+    if warns is None:
+        assert lines == []
+        return
+    assert "600 frames sent" in lines[0]
+    assert (len(lines) == 2) is warns

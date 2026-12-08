@@ -179,6 +179,24 @@ def decode_frame(encoded: bytes) -> tuple[int, bytes]:
     return body[0], body[1:-4]
 
 
+def link_report(status: str) -> list[str]:
+    """The run's radio health from a STATUS reply, for a player's log. docs/hardware_esp32.md, Radio report."""
+    f = {k: int(v, 0) for k, v in (w.split("=", 1) for w in status.split() if "=" in w) if v[:1].isdigit()}
+    sent, acked, unacked = f.get("tx_eth", 0), f.get("tx_acked", 0), f.get("tx_unacked", 0)
+    if not sent:
+        return []
+    retried, failed = f.get("tx_eth_retried", 0), f.get("tx_eth_failed", 0)
+    lines = [f"[esp32] radio report: {sent} frames sent, {failed} dropped, {retried} waited on a full queue, "
+             f"average {f.get('tx_eth_total_us', 0) // sent / 1000:.1f} ms, worst {f.get('tx_eth_max_us', 0) / 1000:.0f} ms; "
+             f"over the air {acked} answered, {unacked} unanswered"]
+    lost = unacked / (acked + unacked) if acked + unacked else 0.0
+    if retried * 10 > sent or failed or lost > 0.2:
+        lines.append("[esp32] the board could not get its packets to the console fast enough. The Wi-Fi link is "
+                     "weak or the channel is crowded: move the board next to the console, away from routers "
+                     "and the computer, on a short cable or a USB extension, and plug it straight into the computer.")
+    return lines
+
+
 class FrameReader:
     """Accumulates bytes and yields whole frames; noise and boot text before a 0x00 are dropped."""
 
@@ -474,6 +492,12 @@ class Radio:
                 return
 
     def close(self) -> None:
+        if self._log and self.info is not None and not self._closed and self.lost is None:
+            try:
+                for line in link_report(self.request(CMD_STATUS, b"", MSG_STATUS, timeout=1.0).decode(errors="replace")):
+                    self._log(line)
+            except Exception:
+                pass
         with self._state_lock:
             self._closed = True
         with self._out_cv:

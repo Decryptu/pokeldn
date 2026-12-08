@@ -785,6 +785,17 @@ With no power chosen (Settings, Automatic), the host picks it (`pokeldn.ldn.esp3
 
 Settings, Full (20 dBm) restores the maximum on a C3.
 
+### Radio report
+
+A launcher closing a board it reached logs one `[esp32] radio report` line from the board's
+STATUS counters (`pokeldn.ldn.esp32.link_report`): ETH_TX frames sent and dropped, those that met a
+full driver queue, the average and worst send time, and the frames the peer acknowledged over the air
+(`tx_acked`, `tx_unacked`). A second line tells the player to move the board when a tenth of the
+sends met a full queue, any was dropped, or more than a fifth went unacknowledged. A board whose
+every ETH_TX meets a full queue spends 99 ms in each (100 one-tick retries, `radio.c` `CMD_ETH_TX`) and
+logs `slow command 0x08: 99 ms`; the console's snapshot then takes tens of seconds and the console
+leaves.
+
 ### The radio test
 
 The desktop app's Board page, Test the radio (`pokeldn.ldn.esp32_radio_test`), checks a board's two
