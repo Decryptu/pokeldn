@@ -114,6 +114,42 @@ static partial class Program
             return new JsonObject { ["species"] = list };
         }
 
+        // PKHeX's Unown roll ignores Shiny, and its data gives Viapois Chamber's 1% slot as Z where the game gives !
+        // [pokefirered wild_encounter.c:62]; its legality check accepts that !. Rolled here as GenerateWildMon does.
+        static void Tanoby(PK3 pk, EncounterSlot3 slot, byte letter, bool shiny, EncounterCriteria criteria)
+        {
+            const byte Exclamation = 26, Viapois = 194;
+            if (letter == Exclamation && slot.Form == 25 && slot.Location == Viapois)
+            {
+                var (min, max) = SlotMethodH.GetRangeGrass(11);
+                while (true)
+                {
+                    var seed = Util.Rand32();
+                    var esv = LCRNG.Next16(ref seed) % 100;
+                    if (esv < min || esv > max)
+                        continue;
+                    seed = LCRNG.Next(seed);
+                    uint pid;
+                    do
+                        pid = LCRNG.Next16(ref seed) << 16 | LCRNG.Next16(ref seed);
+                    while (EntityPID.GetUnownForm3(pid) != Exclamation);
+                    var iv32 = ClassicEraRNG.GetSequentialIVs(ref seed);
+                    if (shiny && !ShinyUtil.GetIsShiny3(pk.ID32, pid))
+                        continue;
+                    if (criteria.IsSpecifiedIVs(2) && !criteria.IsSatisfiedIVs(iv32))
+                        continue;
+                    pk.PID = pid;
+                    pk.IV32 = iv32;
+                    pk.RefreshAbility((int)(pid & 1));
+                    return;
+                }
+            }
+            if (letter != slot.Form)
+                return;
+            for (var n = 0; shiny && !pk.IsShiny && n < 1 << 20; n++)
+                slot.SetRandomUnown(pk, criteria, Util.Rand32());
+        }
+
         // Legends Arceus holds 16 species only in their Hisuian form (Growlithe, Zorua, Decidueye...): form 0 is absent.
         byte? FirstForm(Game game, ushort species)
         {
@@ -592,10 +628,8 @@ static partial class Program
                     for (int roll = 0, tries = 0; roll < 8 && tries < 64 && built is null; tries++)
                     {
                         var rolled = convertible.ConvertToPKM(trainer, criteria);
-                        // PKHeX's Unown roll ignores Shiny; shining it after breaks the Method H frame [GenerateMethodH.SetRandomUnown].
-                        if (shiny && rolled is PK3 { IsShiny: false } unown && convertible is EncounterSlot3 { Species: (ushort)PKHeX.Core.Species.Unown } tanoby)
-                            for (var n = 0; n < 1 << 20 && !unown.IsShiny; n++)
-                                tanoby.SetRandomUnown(unown, criteria, Util.Rand32());
+                        if (rolled is PK3 unown && convertible is EncounterSlot3 { Species: (ushort)PKHeX.Core.Species.Unown } tanoby)
+                            Tanoby(unown, tanoby, form, shiny, criteria);
                         if (level != 0 && rolled.CurrentLevel > level && rolled.GetType() == blank.GetType())
                             continue;
                         roll++;

@@ -643,9 +643,10 @@ def test_gen3_evs_past_the_vitamin_cap_build_at_the_level_met(service):
     assert built["legal"] and tuple(record[0x38:0x3E]) == (252, 252, 0, 4, 0, 0)   # PK3 EVs, decrypted, Spe fourth
 
 
-@pytest.mark.parametrize("letter, shiny", [(5, False), (27, False), (0, True), (5, True)])
+@pytest.mark.parametrize("letter, shiny", [(5, False), (26, False), (27, False), (0, True), (26, True)])
 def test_a_gen3_unown_is_built_with_the_letter_chosen(service, letter, shiny):
     # Gen 3 keeps the letter in the PID, so PKHeX's personal table lists one form; the picker offers all 28.
+    # ! comes only from the Viapois slot PKHeX's data calls Z [pokefirered wild_encounter.c:62].
     assert len(service.options("frlg", 201, TRAINER, "LG")["forms"]) == 28
     built = service.make("frlg", 201, TRAINER, level=25, shiny=shiny, version="LG", options={"form": letter})
     record = base64.b64decode(built["data"])

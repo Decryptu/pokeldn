@@ -91,6 +91,12 @@ GO encounter (wild, raid, research and the rest) over every dated window PKHeX l
 An evolved Pokemon below its evolution level is tested at level 100, then a bisection finds the lowest
 legal level. Hydrapple in Scarlet/Violet is legal only at scattered levels.
 
+A FireRed/LeafGreen Unown's letter is its PID (`EntityPID.GetUnownForm3`), so PKHeX's Gen 3 personal table
+lists one form and the builder counts 28. The Tanoby slot roll is the builder's own: PKHeX's Method H Unown
+generator ignores a shiny request, and PKHeX's data gives Viapois Chamber's 1% slot as Z where the game
+gives ! ([wild_encounter.c:62](https://github.com/pret/pokefirered/blob/master/src/wild_encounter.c)). PKHeX's
+legality check accepts that !.
+
 A save clears the handler of a Pokemon it receives whose original trainer's name, IDs and gender are its
 own ([What the trade writes into a received record](za.md#what-the-trade-writes-into-a-received-record)).
 A build PKHeX takes only with a handler (a HOME gift such as Magearna) and whose original trainer is the
