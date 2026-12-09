@@ -40,8 +40,9 @@ BOOTLOADERS = {
     (2, b"pokeldn-radio esp32 version=2.0.0 idf=v6.1", "2.0.0", False, False, "radio"),
     # What a XIAO ESP32C6 running the Bluetooth build answered over USB.
     (1, b"pokeldn-radio esp32c6 version=1.6.2 idf=v6.1-dirty link=ble", "1.6.2", True, True, "radio_ble"),
-    # radio.c send_info in a POKELDN_DISPLAY=E32R40T and a POKELDN_DISPLAY=SZPI build.
+    # radio.c send_info in a POKELDN_DISPLAY=E32R40T, IDEASPARK19 and SZPI build.
     (1, b"pokeldn-radio esp32 version=1.7.0 idf=v6.1 display=e32r40t", "1.7.0", True, False, "radio_e32r40t"),
+    (1, b"pokeldn-radio esp32 version=1.7.0 idf=v6.1 display=ideaspark19", "1.7.0", True, False, "radio_ideaspark19"),
     (1, b"pokeldn-radio esp32s3 version=1.7.0 idf=v6.1 display=szpi", "1.7.0", True, False, "radio_szpi"),
 ])
 def test_identify_preserves_release_and_protocol_across_serial(monkeypatch, protocol, text, release, compatible, ble,

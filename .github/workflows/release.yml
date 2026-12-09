@@ -54,6 +54,9 @@ jobs:
           - target: esp32
             file: pokeldn-radio-e32r40t.bin
             display: E32R40T
+          - target: esp32
+            file: pokeldn-radio-ideaspark19.bin
+            display: IDEASPARK19
           - target: esp32s3
             file: pokeldn-radio-szpi.bin
             display: SZPI
@@ -180,6 +183,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: firmware-esp32-E32R40T
+          path: gui/firmware
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware-esp32-IDEASPARK19
           path: gui/firmware
       - uses: actions/download-artifact@v8
         with:

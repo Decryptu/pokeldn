@@ -112,6 +112,7 @@ Contributors to this repository (GitHub does not list contributors on a fork):
 - [cerealcommas](https://github.com/cerealcommas): the ESP32-S2 radio, the FireRed/LeafGreen joiner's trade evolution
 - [Matcore962](https://github.com/Matcore962): Bank imports
 - [gfaraujosousa](https://github.com/gfaraujosousa): ROM-loader flashing, receiver-owned trades, GameCube and Box event gifts
+- [SJ1133](https://github.com/SJ1133): the ideaspark 1.9-inch screen build
 
 Built on:
 
