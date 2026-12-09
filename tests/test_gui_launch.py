@@ -73,6 +73,11 @@ for box in built:
             if getattr(child, "expand", None):
                 name = getattr(child, "hint_text", None) or getattr(child, "label", None)
                 print("expand in wrap", type(box).__name__, type(child).__name__, name, file=sys.stderr)
+# A page's daemon loader still printing at interpreter shutdown aborts the process (seen on Windows).
+import threading
+for th in threading.enumerate():
+    if "(_load" in th.name:
+        th.join(60)
 '''
 
 
