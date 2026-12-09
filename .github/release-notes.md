@@ -1,13 +1,14 @@
-# pokeldn 0.69.23
+# pokeldn 0.69.24
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Legends Z-A trainers can choose Latin American Spanish as their language in Settings.
+- The ideaspark ESP32 board with a 1.9-inch screen gets its own radio firmware: the Board page offers it as
+  "Wireless, 1.9-inch screen", and the release carries it as `pokeldn-radio-ideaspark19.bin`.
 
-The radio firmware stays at 1.12.0; the controller firmware stays at 1.3.0.
+The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 
 pokeldn is an unofficial fan project, not affiliated with Nintendo or The Pokemon Company. It is not
 meant for commercial or promotional use; see the License section of the README.
