@@ -546,6 +546,20 @@ the release carries it as `pokeldn-radio-e32r40t.bin`.
 The panel shows the 128x64 frame at 3x (384x192) at 40 MHz SPI. GPIO2 is the panel's DC, so the
 board's LED is the blue one on GPIO17.
 
+### The ideaspark board
+
+The ideaspark ESP32 board with a 1.9-inch screen (an ESP-WROOM-32 and a 170x320 ST7789 on SPI) is a
+classic ESP32. Its firmware is a separate build, `POKELDN_DISPLAY=IDEASPARK19` in the environment of
+`idf.py`.
+
+| signal | GPIO |
+|---|---|
+| CS, DC, SCK, MOSI, RST | 15, 2, 18, 23, 4 |
+| backlight, lit while high | 32 |
+
+The panel is turned to landscape (320x170) and shows the 128x64 frame at 2x (256x128) at 40 MHz SPI, 35
+rows into the controller's RAM. GPIO2 is the panel's DC, so this build has no LED.
+
 ### The szpi board
 
 The LCKFB szpi ESP32-S3 board (立创·实战派, the xiaozhi `lichuang-dev` board) is an ESP32-S3-WROOM-1
