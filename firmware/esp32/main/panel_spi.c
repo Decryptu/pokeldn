@@ -44,8 +44,36 @@
 #define LCD_H 240
 #define SCALE 2
 #define MADCTL 0x60             /* swap_xy (MV) and mirror_x (MX), RGB */
+#elif defined(POKELDN_DISPLAY_IDEASPARK19)
+/* 170x320 ST7789 on the ideaspark ESP32 board's 1.9-inch screen, in landscape: its 170 rows sit 35 into
+   the controller's 240. It stays black unless CS rises after every command. GPIO2 is its DC: no LED. */
+#define LCD_HOST SPI3_HOST
+#define LCD_CS 15
+#define LCD_DC 2
+#define LCD_SCK 18
+#define LCD_MOSI 23
+#define LCD_RST 4
+#define LCD_MODE 0
+#define LCD_BACKLIGHT 32
+#define BACKLIGHT_INVERT 0      /* lit while high */
+#define LCD_W 320
+#define LCD_H 170
+#define LCD_Y_OFFSET 35
+#define LCD_CS_PER_COMMAND 1
+#define SCALE 2
+#define MADCTL 0x60             /* swap_xy (MV) and mirror_x (MX), RGB */
 #else
-#error "panel_spi.c needs POKELDN_DISPLAY=E32R40T or SZPI"
+#error "panel_spi.c needs POKELDN_DISPLAY=E32R40T, IDEASPARK19 or SZPI"
+#endif
+
+#ifndef LCD_RST
+#define LCD_RST -1              /* no reset line: the software reset alone */
+#endif
+#ifndef LCD_Y_OFFSET
+#define LCD_Y_OFFSET 0          /* the panel's first row in the controller's RAM */
+#endif
+#ifndef LCD_CS_PER_COMMAND
+#define LCD_CS_PER_COMMAND 0    /* CS low from select_panel(true) to select_panel(false) */
 #endif
 
 #define LEFT ((LCD_W - SCREEN_W * SCALE) / 2)
@@ -76,17 +104,22 @@ static bool send(const void *data, size_t length)
     return spi_device_transmit(s_spi, &t) == ESP_OK;
 }
 
+/* CS is held across a command and its data: one transaction each, the controller latches DC per byte.
+   With LCD_CS_PER_COMMAND it rises after each command, except 0x2c (memory write), whose pixels follow. */
 static bool command(uint8_t op, const uint8_t *args, size_t length)
 {
+    if (LCD_CS_PER_COMMAND) select_panel(true);
     gpio_set_level(LCD_DC, 0);
-    if (!send(&op, 1)) return false;
+    bool ok = send(&op, 1);
     gpio_set_level(LCD_DC, 1);
-    return !length || send(args, length);
+    ok = ok && (!length || send(args, length));
+    if (LCD_CS_PER_COMMAND && (op != 0x2c || !ok)) select_panel(false);
+    return ok;
 }
 
-/* CS is held across a command and its data: one transaction each, the controller latches DC per byte. */
 static bool window(int x, int y, int w, int h)
 {
+    y += LCD_Y_OFFSET;
     const uint8_t cols[] = {x >> 8, x & 0xff, (x + w - 1) >> 8, (x + w - 1) & 0xff};
     const uint8_t rows[] = {y >> 8, y & 0xff, (y + h - 1) >> 8, (y + h - 1) & 0xff};
     return command(0x2a, cols, 4) && command(0x2b, rows, 4) && command(0x2c, NULL, 0);
@@ -117,7 +150,8 @@ bool panel_init(void)
     if (!board_szpi_start()) return false;
 #endif
     const gpio_config_t io = {
-        .pin_bit_mask = (LCD_CS >= 0 ? 1ULL << LCD_CS : 0) | 1ULL << LCD_DC, .mode = GPIO_MODE_OUTPUT,
+        .pin_bit_mask = (LCD_CS >= 0 ? 1ULL << LCD_CS : 0) | (LCD_RST >= 0 ? 1ULL << LCD_RST : 0) |
+                        1ULL << LCD_DC, .mode = GPIO_MODE_OUTPUT,
     };
     if (gpio_config(&io) != ESP_OK || !backlight_start()) return false;
     select_panel(false);
@@ -131,6 +165,12 @@ bool panel_init(void)
     if (spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK ||
         spi_bus_add_device(LCD_HOST, &device, &s_spi) != ESP_OK) return false;
 
+    if (LCD_RST >= 0) {
+        gpio_set_level(LCD_RST, 0);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        gpio_set_level(LCD_RST, 1);
+        vTaskDelay(pdMS_TO_TICKS(120));
+    }
     select_panel(true);
     const uint8_t rgb565 = 0x55, madctl = MADCTL;
     bool ok = command(0x01, NULL, 0);                     /* software reset */
@@ -145,6 +185,7 @@ bool panel_init(void)
         ok = send(s_rows, n * 2);
         left -= n;
     }
+    if (LCD_CS_PER_COMMAND) select_panel(false);          /* end the memory write before 0x29 */
     ok = ok && command(0x29, NULL, 0);                    /* display on */
     select_panel(false);
     return ok && panel_power(SCENE_ON);

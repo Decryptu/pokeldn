@@ -10,8 +10,9 @@ else()
 endif()
 
 # The screen's panel, POKELDN_DISPLAY in the environment of idf.py: OLED (the default, an SSD1306 on
-# I2C, probed), E32R40T (that board's ST7796S, classic ESP32) or SZPI (the LCKFB szpi board's ST7789 and
-# its ES8311 speaker, ESP32-S3). docs/hardware_esp32.md, The screen.
+# I2C, probed), E32R40T (that board's ST7796S, classic ESP32), IDEASPARK19 (the ideaspark board's ST7789,
+# classic ESP32) or SZPI (the LCKFB szpi board's ST7789 and its ES8311 speaker, ESP32-S3).
+# docs/hardware_esp32.md, The screen.
 set(POKELDN_DISPLAY "$ENV{POKELDN_DISPLAY}")
 if(idf_target STREQUAL "esp32s2" AND NOT POKELDN_DISPLAY)
     set(POKELDN_DISPLAY NONE)
@@ -19,6 +20,9 @@ elseif(NOT POKELDN_DISPLAY)
     set(POKELDN_DISPLAY OLED)
 endif()
 if(POKELDN_DISPLAY STREQUAL "E32R40T" AND idf_target STREQUAL "esp32")
+    set(panel_source "panel_spi.c")
+    set(panel_driver esp_driver_spi)
+elseif(POKELDN_DISPLAY STREQUAL "IDEASPARK19" AND idf_target STREQUAL "esp32")
     set(panel_source "panel_spi.c")
     set(panel_driver esp_driver_spi)
 elseif(POKELDN_DISPLAY STREQUAL "SZPI" AND idf_target STREQUAL "esp32s3")
@@ -31,7 +35,7 @@ elseif(POKELDN_DISPLAY STREQUAL "OLED" AND NOT idf_target STREQUAL "esp32s2")
     set(panel_source "panel_oled.c")
     set(panel_driver esp_driver_i2c)
 else()
-    message(FATAL_ERROR "POKELDN_DISPLAY=${POKELDN_DISPLAY}: OLED, E32R40T on the esp32 target, SZPI on esp32s3, or NONE on esp32s2")
+    message(FATAL_ERROR "POKELDN_DISPLAY=${POKELDN_DISPLAY}: OLED, E32R40T or IDEASPARK19 on the esp32 target, SZPI on esp32s3, or NONE on esp32s2")
 endif()
 
 if(DEFINED ENV{POKELDN_BLE})

@@ -58,6 +58,7 @@ FIRMWARE_PAD_ESP32 = os.path.join(ROOT, "gui", "firmware", "pokeldn-pad.bin")
 # A colour screen board's radio build (docs/hardware_esp32.md, The screen): INFO says display=NAME and
 # the kind is radio_NAME.
 FIRMWARE_SCREEN = {"radio_e32r40t": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-e32r40t.bin"),
+                   "radio_ideaspark19": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-ideaspark19.bin"),
                    "radio_szpi": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-szpi.bin")}
 
 
@@ -78,6 +79,7 @@ FIRMWARES = (
     Firmware("radio", tr('board.wireless_da1d2f', 'Wireless'), tr('board.the_board_is_the_radio_for_trades_mystery_gift_and_ever_9d0251', 'The board is the radio for trades, Mystery Gift and every tool on the Games page.'), "globe", ("ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C6"), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_ble", tr('board.bluetooth_wireless', 'Bluetooth wireless'), tr('board.bluetooth_wireless_summary', 'The radio for the iPhone app: the phone reaches the board over Bluetooth, and a computer still reaches it over USB.'), "radio", ("ESP32", "ESP32-C6"), tr('board.the_radio_for_the_iphone_app', 'the radio for the iPhone app')),
     Firmware("radio_e32r40t", tr('board.wireless_e32r40t', 'Wireless, 4-inch screen'), tr('board.wireless_e32r40t_summary', 'The radio for the E32R40T board, its 4-inch screen showing each trade and Mystery Gift.'), "monitor", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
+    Firmware("radio_ideaspark19", tr('board.wireless_ideaspark19', 'Wireless, 1.9-inch screen'), tr('board.wireless_ideaspark19_summary', 'The radio for the ideaspark ESP32 board, its 1.9-inch screen showing each trade and Mystery Gift.'), "monitor", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_szpi", tr('board.wireless_szpi', 'Wireless, 2-inch screen and speaker'), tr('board.wireless_szpi_summary', 'The radio for the LCKFB szpi ESP32-S3 board, its 2-inch screen showing each trade and Mystery Gift, with sounds.'), "monitor", ("ESP32-S3",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("pad", tr('board.controller_31df66', 'Controller'), tr('board.the_board_is_a_controller_for_the_switch_this_computer__6feaec', 'The board is a controller for the Switch: this computer presses its buttons and plays macros from the Control page.'), "joystick", ("ESP32-S3", "ESP32"),
              tr('board.a_controller_for_the_switch_889ffc', 'a controller for the Switch')),

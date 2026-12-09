@@ -26,6 +26,7 @@ FIRMWARE_PAD_ESP32 = ROOT / "gui" / "firmware" / "pokeldn-pad.bin"
 FIRMWARE_BLE = ROOT / "gui" / "firmware" / "pokeldn-radio-ble.bin"
 FIRMWARE_BLE_C6 = ROOT / "gui" / "firmware" / "pokeldn-radio-ble-c6.bin"
 FIRMWARE_SCREEN = (ROOT / "gui" / "firmware" / "pokeldn-radio-e32r40t.bin",
+                   ROOT / "gui" / "firmware" / "pokeldn-radio-ideaspark19.bin",
                    ROOT / "gui" / "firmware" / "pokeldn-radio-szpi.bin")
 APP_ID = "io.github.decryptu.pokeldn"
 UNICORN = ROOT / "gui" / "unicorn"
