@@ -144,16 +144,24 @@ def test_raid_rewards_reach_the_host_as_rows_in_their_order():
     assert parsed.raid_reward == [(1125, 3), (50, 10), (1125, 1)] and parsed.raid_seed == 0xF34C3
 
 
+@pytest.mark.parametrize("tool", [t for t in TOOLS if any(f.key == "--fresh-pid" for f in t.fields)],
+                         ids=lambda t: t.key)
+def test_trade_identity_rerolls_require_opt_in(tool):
+    values = {f.key: {"file": "offer.bin"} for f in tool.fields if f.kind == "pokemon"}
+    assert "--fresh-pid" not in build(tool, values, {}, Settings())
+    assert "--fresh-pid" in build(tool, {**values, "--fresh-pid": True}, {}, Settings())
+
+
 def test_a_setting_kept_off_the_basic_tab_still_reaches_the_entry_point():
-    """New PID and the time limit live on Advanced; their defaults must still be passed."""
+    """New PID and the time limit live on Advanced."""
     tool = next(t for game in GAMES for t in game.tools if t.key == "za-host")
     args = build(tool, {"--trade-offer": {"file": "/tmp/offer.pa9"}}, {}, Settings())
     parsed = parser_of(tool.script).parse_args(args)
-    assert parsed.fresh_pid and parsed.seconds == 900
-    args = build(tool, {"--trade-offer": {"file": "/tmp/offer.pa9"}, "--fresh-pid": False,
+    assert not parsed.fresh_pid and parsed.seconds == 900
+    args = build(tool, {"--trade-offer": {"file": "/tmp/offer.pa9"}, "--fresh-pid": True,
                         "--seconds": "1800"}, {}, Settings())
     parsed = parser_of(tool.script).parse_args(args)
-    assert not parsed.fresh_pid and parsed.seconds == 1800
+    assert parsed.fresh_pid and parsed.seconds == 1800
 
 
 SAVING = [(game, tool) for game in GAMES for tool in game.tools
@@ -260,7 +268,7 @@ def test_the_simulated_mystery_gift_trades_its_event_pokemon_as_the_trade_host_d
     assert (gift.script, gift.fixed) == (host.script, host.fixed)
     args = build(gift, {"--trade-offer": {"file": "/tmp/palafin.pk9", "event": "0503-964-0-10"}}, {}, Settings(),
                  stamp="fixed")
-    assert args[args.index("--trade-offer") + 1] == "/tmp/palafin.pk9" and "--fresh-pid" in args
+    assert args[args.index("--trade-offer") + 1] == "/tmp/palafin.pk9" and "--fresh-pid" not in args
     assert args[args.index("--gift-event") + 1] == "0503-964-0-10" and "--for-receiver" in args
     off = build(gift, {"--trade-offer": {"file": "/tmp/palafin.pk9", "event": "0503-964-0-10"},
                        "--for-receiver": False}, {}, Settings(), stamp="fixed")

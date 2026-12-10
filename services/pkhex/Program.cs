@@ -1300,7 +1300,11 @@ static partial class Program
                 }
             pk.RefreshChecksum();
             var repaired = (bool?)request["repair"] == true ? RepairNames(pk, new LegalityAnalysis(pk)) : [];
-            if ((bool?)request["fresh"] == true)
+            if ((bool?)request["fresh"] == true && pk is IHomeTrack { HasTracker: true })
+            {
+                note = "kept its original PID and encryption constant because it has a HOME tracker";
+            }
+            else if ((bool?)request["fresh"] == true)
             {
                 var (pid, ec) = (pk.PID, pk.EncryptionConstant);
                 var legal = Accepted(pk, new LegalityAnalysis(pk));
@@ -1308,11 +1312,11 @@ static partial class Program
                 var high = (uint)Random.Shared.Next(0x10000);
                 pk.PID = (high << 16) | (high ^ xor);
                 pk.EncryptionConstant = (uint)Random.Shared.NextInt64(1, 1L << 32);
-                // An event Pokemon's PID is part of the event: a new one makes it illegal.
+                // Some encounters tie their PID or encryption constant to other fields.
                 if (legal && !Accepted(pk, new LegalityAnalysis(pk)))
                 {
                     (pk.PID, pk.EncryptionConstant) = (pid, ec);
-                    note = "kept its own PID: this event Pokemon is legal only with it";
+                    note = "kept its original PID and encryption constant to preserve encounter legality";
                 }
             }
             pk.ResetPartyStats();

@@ -201,8 +201,10 @@ A Ninjask (291) and Shedinja (292) pair is never a duplicate. A BDSP Pokemon at 
 with any hyper-training bit set is also flagged.
 
 Never offer a BDSP record whose encryption constant, PID, trainer id, nature and IVs all match a
-Pokemon in the receiving save. `bin/bdsp_host.py --fresh-pid` draws a new encryption constant and
-PID, shiny state kept.
+Pokemon in the receiving save. When repeating an offer from a file, enable **New PID each run**
+under **All options** or pass `--fresh-pid` to the launcher. This draws a new encryption constant
+and PID and keeps the shiny state. Use a different Pokémon for a repeat if the record is banked,
+has a HOME tracker, or needs its original values for encounter legality.
 
 ## The disconnect penalty
 

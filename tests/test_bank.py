@@ -118,7 +118,7 @@ def test_a_banked_offer_keeps_its_pid_and_the_launcher_still_parses_the_line(tmp
     from pokeldn.app.introspect import parser_of
     tool = TOOLS["swsh-host"]
     settings = Settings(keys=str(tmp_path / "prod.keys"), received=str(tmp_path))
-    built = command.build(tool, {"--offer-file": [{"file": "built.pk8"}]}, {}, settings)
+    built = command.build(tool, {"--offer-file": [{"file": "built.pk8"}], "--fresh-pid": True}, {}, settings)
     banked = command.build(tool, {"--offer-file": banked_queue(settings, "X")}, {"--fresh-pid": True}, settings)
     assert "--fresh-pid" in built and "--fresh-pid" not in banked
     parser_of(tool.script).parse_args(banked)

@@ -359,6 +359,12 @@ record with a long Latin trainer name and Japanese language was one case that ne
 Names entered in an editor are kept as typed. The repair is skipped when **Allow non-legal Pokémon**
 is enabled.
 
+### Trade identity
+
+Trades preserve the offered Pokémon's PID and Encryption Constant by default. For repeat trades
+that need fresh values, enable **New PID each run** under **All options**. Banked Pokémon and
+records with a HOME tracker keep their original values, as do records whose legality depends on them.
+
 ### The HOME tracker setting
 
 PKHeX flags a missing tracker (`TransferTrackerMissing`) on a Pokemon moved into another game and on

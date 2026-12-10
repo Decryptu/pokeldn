@@ -341,6 +341,30 @@ def test_the_gba_link_player_makes_the_party_its_own_in_both_roles(service, vers
         assert not engine.owned
 
 
+def test_sword_offer_preserves_identity_by_default_and_protects_tracked_records(service, capsys):
+    egg = next(entry for entry in service.encounters("swsh", 706, TRAINER) if entry["egg"])
+    built = service.make("swsh", 706, TRAINER, options={"encounter": egg["key"]})
+    data = base64.b64decode(built["data"])
+    fields = ("pid", "encryption_constant", "tracker")
+
+    def identity(info):
+        return tuple(info[field] for field in fields)
+
+    def offer(record, fresh=False):
+        return service.check_bytes("swsh", pokemon.prepare_offer("swsh", record, fresh=fresh))
+
+    assert identity(offer(data)) == identity(built)
+    assert identity(offer(data, fresh=True)) != identity(built)
+
+    tracked = bytearray(gen8.load(data))
+    tracked[0x135:0x13D] = (123456789).to_bytes(8, "little")  # PKHeX PK8.Tracker
+    tracked = gen8.encrypt(tracked)
+    original = service.check_bytes("swsh", tracked)
+    assert original["tracker"] == "123456789"
+    assert identity(offer(tracked, fresh=True)) == identity(original)
+    assert "because it has a HOME tracker" in capsys.readouterr().out
+
+
 def test_an_event_pokemon_offered_under_a_new_pid_keeps_its_own(service, capsys):
     """Melmetal reaches Sword only as an event; its PID is part of the event."""
     built = service.make("swsh", 809, TRAINER)
@@ -348,7 +372,7 @@ def test_an_event_pokemon_offered_under_a_new_pid_keeps_its_own(service, capsys)
     offer = Path(pokemon.prepare_file("swsh", built["file"], fresh=True)).read_bytes()
     assert service.check_bytes("swsh", offer)["legal"]
     assert offer[:4] == base64.b64decode(built["data"])[:4]   # the encryption constant
-    assert "kept its own PID" in capsys.readouterr().out
+    assert "to preserve encounter legality" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("mode", ["empty", "made"])

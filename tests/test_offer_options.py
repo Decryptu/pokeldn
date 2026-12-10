@@ -41,7 +41,7 @@ def _made(service, game, settings, options=OPTIONS):
 def _argv(key, settings, file):
     tool = TOOLS[key]
     field = next(f for f in tool.fields if f.kind == "pokemon")
-    return build(tool, {field.key: {"file": file, "legal": True}}, {}, settings, stamp="t")
+    return build(tool, {field.key: {"file": file, "legal": True}, "--fresh-pid": True}, {}, settings, stamp="t")
 
 
 def _check_options(read, level_of):
