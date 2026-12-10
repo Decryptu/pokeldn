@@ -1,12 +1,14 @@
-# pokeldn 0.69.24
+# pokeldn 0.69.25
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- The ideaspark ESP32 board with a 1.9-inch screen gets its own radio firmware: the Board page offers it as
-  "Wireless, 1.9-inch screen", and the release carries it as `pokeldn-radio-ideaspark19.bin`.
+- Simulated Mystery Gifts: the search finds a gift by its card ID or its trainer's ID, with or without
+  leading zeros (`502`, `0502`, `190801`), and hovering a gift shows both IDs, which tell apart gifts
+  with the same title and trainer such as the two Giovanni Mewtwo. Gifts of one day, and gifts with no
+  date, now list in card order. Thanks to cerealcommas.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 
