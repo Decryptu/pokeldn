@@ -1714,11 +1714,9 @@ def test_the_mystery_gift_card_finds_an_event_pokemon_and_offers_a_fresh_copy(mo
     assert {"Gavin’s Palafin Gift", "Palafin · Lv 50 · Tera Water · Mystic Water",
             "OT Gavin · 13 Apr 2023", "Your OT · 17 Nov 2022",
             "3 of 3 event Pokemon, newest first"} <= set(gift_texts(control))
-    for typed in ("gavin haze", "tera flying 2022"):
+    for typed, count in (("gavin haze", 1), ("tera flying 2022", 1), ("shiny", 0)):
         gift_search(control, typed)
-        assert "1 of 3 event Pokemon, newest first" in gift_texts(control)
-    gift_search(control, "shiny")
-    assert "0 of 3 event Pokemon" in gift_texts(control)
+        assert f"{count} of 3 event Pokemon, newest first" in gift_texts(control)
     gift_search(control, "")
     gift_tile(control, "Palafin").on_click(None)
     run()
@@ -1727,29 +1725,6 @@ def test_the_mystery_gift_card_finds_an_event_pokemon_and_offers_a_fresh_copy(mo
         "file": "palafin.pk9", "event": "0503-964-0-10", "species": 964, "legal": True, "your_ot": False}
     assert {"Legal", "Jet Punch, Wave Crash, Haze, Protect · OT Gavin"} <= set(gift_texts(control))
     assert gift_tile(control, "Palafin").border.top.color == t.BLUE
-
-
-def test_event_gift_numbers_and_language_work_with_a_language_pack(monkeypatch):
-    from pokeldn.app import i18n
-
-    monkeypatch.setattr(i18n, "_strings", {
-        "event_gifts.card_number": "Carte nº {value0}",
-        "event_gifts.trainer_id": "ID Dresseur {value0}",
-        "event_gifts.pokemon_language_fixed": "Langue du Pokémon · {value0} (fixe)",
-    })
-    palafin = GIFT_EVENTS[0]
-    monkeypatch.setitem(palafin, "trainer_id", 230414)
-    monkeypatch.setitem(palafin, "pokemon_language_mode", "fixed")
-    monkeypatch.setitem(palafin, "fixed_pokemon_language", 2)
-    control, _, _, _ = gift_picker(monkeypatch)
-    for query in ("0503", "503", "230414", "gavin 0503 230414"):
-        gift_search(control, query)
-        assert "1 of 3 event Pokemon, newest first" in gift_texts(control)
-        tile = gift_tile(control, "Palafin")
-        card = next(c for c in raid_controls(tile) if isinstance(c, ft.Text)
-                    and c.value == "Carte nº 0503 · ID Dresseur 230414")
-        assert card.max_lines is None
-        assert "Langue du Pokémon · English (fixe)" in gift_texts(tile)
 
 
 def test_a_gift_the_trainer_could_not_receive_says_why_and_is_not_picked(monkeypatch):

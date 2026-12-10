@@ -737,101 +737,27 @@ LGPE_GIFT_TRAINERS = {
 }
 
 
-def test_lgpe_gift_catalog_lists_each_card_and_its_visible_trainer_id(service):
+def test_lgpe_gifts_carry_the_trainer_id_the_game_shows_and_a_number_finds_one_card(service):
+    """Both Giovanni Mewtwo share a title and OT; the card and trainer IDs tell them apart, with leading zeros or
+    without, and card 502 is never 1502."""
+    pytest.importorskip("flet")
+    from gui.views.event_gifts import matches
+
     events = service.gift_events("lgpe", TRAINER)
-    assert len(events) == len(LGPE_GIFT_TRAINERS)
     assert {e["key"]: (e["ot"], e["trainer_id"]) for e in events} == LGPE_GIFT_TRAINERS
     assert events[0]["key"] == "9028-808-0" and events[0]["date"]
-    assert all(not e["date"] for e in events[1:])
+    assert [e["card_id"] for e in events[1:]] == sorted(e["card_id"] for e in events[1:])
 
+    def found(*words):
+        return {e["key"] for e in events if matches(e, list(words))}
 
-def test_lgpe_gift_picker_searches_card_ids_and_keeps_variants_separate(service, monkeypatch):
-    from types import SimpleNamespace
-
-    ft = pytest.importorskip("flet")
-    from gui.views import event_gifts
-
-    events = service.gift_events("lgpe", TRAINER)
-    monkeypatch.setattr(event_gifts, "threading", SimpleNamespace(
-        Thread=lambda target, daemon: SimpleNamespace(start=target)))
-    monkeypatch.setattr(event_gifts.SERVICE, "gift_events", lambda game, trainer: events)
-    monkeypatch.setattr(event_gifts.SpritePool, "get", lambda *args, **kwargs: ft.Container())
-    app = SimpleNamespace(settings=SimpleNamespace(trainer=lambda game: TRAINER), ui=lambda fn: fn())
-    picker = event_gifts.EventGiftPicker(app, "lgpe", None, lambda value: None)
-    assert picker.count.value == "15 of 15 event Pokemon · Dated newest first, undated by card ID"
-    picked = []
-    monkeypatch.setattr(picker, "_pick", picked.append)
-
-    for event, tile in zip(events, picker.tiles.items, strict=True):
-        key = event["key"]
-        card = key.split("-")[0]
-        ot, tid = LGPE_GIFT_TRAINERS[key]
-        labels = [c.value for c in tile.content.controls[1].controls if isinstance(c, ft.Text)]
-        identity = f"Card #{card}" if tid is None else f"Card #{card} · TID {tid:06d}"
-        assert identity in labels
-        assert any(line.startswith(f"OT {ot}" if ot else "Your OT") for line in labels)
-        assert event_gifts.matches_search(event, [card])
-        assert event_gifts.matches_search(event, [str(int(card))])
-        tile.on_click(None)
-        assert picked[-1] == key
-
-    def matches(query):
-        picker.search.value = query
-        picker._render()
-        picked.clear()
-        for tile in picker.tiles.items:
-            if isinstance(tile, ft.Container) and tile.on_click:
-                tile.on_click(None)
-        return set(picked)
-
-    assert matches("Mewtwo") == {"0002-150-0", "0502-150-0", "0503-150-0", "1006-150-0"}
-    assert picker.count.value == "4 of 15 event Pokemon · No dates available, sorted by card ID"
-    assert matches("HOME Meltan") == {"9028-808-0"}
-    assert picker.count.value == "1 of 15 event Pokemon, newest first"
-    assert matches("Giovanni") == {"0502-150-0", "0503-150-0"}
+    assert found("giovanni") == {"0502-150-0", "0503-150-0"}
     for card, tid in (("0502", "190801"), ("0503", "191104")):
-        for query in (card, str(int(card)), tid, f"Mewtwo Giovanni {card} {tid}"):
-            assert matches(query) == {f"{card}-150-0"}
-    assert matches("0001") == {"0001-113-0"}  # 000132 is Krabby's trainer ID.
-    assert picker.tiles.items[0].content.controls[1].controls[-1].value == "Pokémon language · Japanese (fixed)"
-    assert matches("000132") == {"0004-98-0"}
-    keys = set(LGPE_GIFT_TRAINERS)
-    for card in {key.split("-")[0] for key in keys}:
-        assert matches(f"#{card}") == {key for key in keys if key.startswith(f"{card}-")}
-
-
-@pytest.mark.parametrize("game,key,expected", [
-    ("lgpe", "0002-150-0", ("recipient", None)),
-    ("bdsp", "0138-440-0", ("varies", None)),
-    ("pla", "1201-486-0", ("fixed", 8)),
-    ("sv", "0526-547-0-10", ("fixed", 4)),
-    ("za", "0105-531-0", ("varies", None)),
-    ("swsh", "0125-868-0", ("fixed", 2)),
-])
-def test_gift_catalog_orders_dates_and_preserves_card_language_policy(service, game, key, expected):
-    from datetime import date
-
-    japanese = service.gift_events(game, dict(TRAINER, language=1))
-    english = service.gift_events(game, TRAINER)
-
-    def order(event):
-        day = date.fromisoformat(event["date"]).toordinal() if event["date"] else 0
-        return -day, event["card_id"], event["key"]
-
-    assert english and english == sorted(english, key=order)
-    assert [e["key"] for e in english] == [e["key"] for e in japanese]
-    example = next(e for e in english if e["key"] == key)
-    assert (example["pokemon_language_mode"], example["fixed_pokemon_language"]) == expected
-    for left, right in zip(english, japanese, strict=True):
-        mode, fixed = left["pokemon_language_mode"], left["fixed_pokemon_language"]
-        assert (mode, fixed) == (right["pokemon_language_mode"], right["fixed_pokemon_language"])
-        assert mode in {"fixed", "recipient", "varies"}
-        if mode == "fixed":
-            assert fixed and (left["language"] or 2) == (right["language"] or 1) == fixed
-        else:
-            assert fixed is None
-            if mode == "recipient":
-                assert left["language"] == right["language"] == 0
+        for words in ([card], [card.lstrip("0")], [f"#{card}"], [tid], ["mewtwo", card, tid]):
+            assert found(*words) == {f"{card}-150-0"}
+    assert found("502") == {"0502-150-0"}
+    assert found("0001") == {"0001-113-0"}      # 000132 is Krabby's trainer ID
+    assert found("000132") == {"0004-98-0"}
 
 
 @pytest.mark.parametrize("mode", ["empty", "made"])

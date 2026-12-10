@@ -23,8 +23,8 @@ Each tool is its game's Trade (Host) with up to six event Pokemon in trade order
 
 PKHeX.Core embeds every distribution its legality check knows, one table per game; nothing is
 downloaded. The PKHeX service's `gift_events` lists a table's Pokemon cards (eggs and item cards left
-out), newest first by `EncounterServerDate.GetDistributionWindow`. Undated cards come last in card ID
-order, and card ID also breaks ties on the same day. PKHeX.Core
+out), newest first by `EncounterServerDate.GetDistributionWindow`, undated cards last, card ID ordering
+cards of one day and the undated ones. PKHeX.Core
 26.12.2 holds:
 
 | game | table | gift Pokemon | opened | HOME's | Your OT |
@@ -38,11 +38,10 @@ order, and card ID also breaks ties on the same day. PKHeX.Core
 A gift's key is `card-species-form`, plus the Tera type on Scarlet/Violet (`0503-964-0-10` is
 Gavin's Palafin). Scarlet/Violet's card 1521 holds eighteen Mew, one per Tera type.
 
-The tool shows each card ID, the gift's own OT and visible trainer ID or Your OT, and whether the
-Pokemon's language is fixed or depends on the recipient. It also shows level, Tera type, shininess,
-held item and the opening day when PKHeX has one
-([Mystery Gift - Simulated](gui.md#mystery-gift---simulated)). A Your OT card that never reached saves
-in the Settings trainer's language is listed as illegal.
+The tool lists each gift as the Settings trainer would receive it (PKHeX's `ConvertToPKM`): the card's
+OT and language where the card fixes them, otherwise Your OT, with level, Tera type, shininess, held
+item and opening day ([Mystery Gift - Simulated](gui.md#mystery-gift---simulated)). A Your OT card
+that never reached saves in the Settings trainer's language is listed as illegal.
 
 ### Saves a card reached
 

@@ -109,7 +109,7 @@ Contributors to this repository (GitHub does not list contributors on a fork):
 - [MarcJa420](https://github.com/MarcJa420): the E32R40T screen build and raid lobbies on the board's screen
 - [axechaso](https://github.com/axechaso): the FireRed/LeafGreen Shiny Mewtwo boost and RNG plugin API
 - [FrozenGEE](https://github.com/FrozenGEE): the szpi board build, board sounds, backup and restore, phone layout
-- [cerealcommas](https://github.com/cerealcommas): the ESP32-S2 radio, the FireRed/LeafGreen joiner's trade evolution
+- [cerealcommas](https://github.com/cerealcommas): the ESP32-S2 radio, the FireRed/LeafGreen joiner's trade evolution, card and trainer ID search in Simulated Mystery Gifts
 - [Matcore962](https://github.com/Matcore962): Bank imports
 - [gfaraujosousa](https://github.com/gfaraujosousa): ROM-loader flashing, receiver-owned trades, GameCube and Box event gifts
 - [SJ1133](https://github.com/SJ1133): the ideaspark 1.9-inch screen build
