@@ -11,37 +11,15 @@ piecewise-constant ROM offset. Every payload works on it unchanged; ROM addresse
 
 ## The measured addresses
 
-| symbol | LeafGreen | FireRed |
-|---|---|---|
-| `gDecompressionBuffer` | 0x0201C000 | same |
-| Mystery Gift call site | 0x08148C50 | 0x08148C74 |
-| `Random` | 0x080486B0 | same |
-| `SeedRng` | 0x080486D0 | same |
-| `gRngValue` | 0x03004220 | same |
-| `gPlayerParty` | 0x02024280 | same |
-| `gPlayerPartyCount` | 0x02024025 | same |
-| `gEnemyParty` | 0x02024028 | same |
-| `gSpeciesInfo` | 0x0824CDD8 | 0x0824CDFC |
-| `CreateMon` | 0x08041150 | same |
-| `sEasyChatGroups` | 0x083E353C | 0x083E3700 |
-| `gSpecialVar_0x8000` | 0x020370B4 | same |
-| `gSpecialVars` | 0x08163984 | 0x081639A8 |
-| `gSaveBlock1Ptr` | 0x03004228 | same |
-| `gSaveBlock2Ptr` | 0x0300422C | same |
-
-`rom_map.LEAFGREEN` holds these with their evidence; `rom_map.leafgreen(symbol)` raises for a symbol
-not in the table. Every IWRAM and EWRAM address is identical; every ROM address above 0x080486C8
-differs. Measure a new ROM symbol; never predict it.
+[The ROM map](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/frlg/rom/rom_map.py)
+records each measured symbol and its evidence. IWRAM and EWRAM addresses match
+between the French builds. Measure a new ROM symbol before using it.
 
 ## The delta by region
 
-The FireRed-to-LeafGreen offset is piecewise constant and not monotonic:
-
-    +0x0   -0x2C   -0x28   -0x24   -0x20   -0x1C4   -0x124C   -0x1240   -0x12D8
-
-`rom_map.leafgreen_guess(firered_address)` answers inside a measured segment and refuses the gaps.
-`pokeldn/frlg/rom/leafgreen_twins.py` holds 738 measured pairs (about 200 named functions);
-`leafgreen_twins.leafgreen(address)` answers exactly where it has a pair and falls back to the guess.
+The FireRed-to-LeafGreen offset is piecewise constant and not monotonic.
+`rom_map.leafgreen_guess` refuses gaps between measured segments, and
+`leafgreen_twins.leafgreen` prefers measured pairs where available.
 
 ### The divergent spans
 

@@ -416,19 +416,11 @@ messages):
     POKELDN_RADIO=esp32:auto ./.venv/bin/python -u bin/swsh_connect.py --keys PROD_KEYS \
         --preset trade --save-offered offered.pk8 --capture trade.jsonl
 
-The snapshot sent back is the console's own from the same session (`--send-snapshot live`, the
-preset's default): the three 0x84 fragments are reassembled, the trainer name, TID and SID are rewritten
-to `--snapshot-name/-tid/-sid`, and it goes out once the console's has been reassembled.
-`--send-snapshot FILE` sends a saved 3456-byte payload instead (`--preset capture`, then
-`tools/switch/swsh_snapshot.py`, writes one).
-
-`--offer-file FILE` puts a `.pk8` in the offered party slot. Repeated, it queues one record per trade
-on the session; the last serves every later trade, under a new PID with `--fresh-pid`, and trade N
-writes `--save-offered` with `-N` once its ladder finishes; an offer the console withdraws writes
-nothing. A trade the console has offered and whose ladder has not finished
-holds the session up to `--grace` seconds (300) past `--hold`. `--hold-after-trade SECONDS` on either
-launcher ends the run that long after the last queued trade ([Leaving](swsh_session.md#leaving)). A
-stored-format record with no party stats trades; the console computes the level from the experience.
+For a saved snapshot, use `--preset capture` and extract it with
+`tools/switch/swsh_snapshot.py`, then pass the result to `--send-snapshot`.
+Use `--offer-file` for a planned trade and `--save-offered` to keep what the
+console sent. A stored-format record without party stats traded successfully.
+The console computed its level from experience.
 
 ## The penalty, and ending a run cleanly
 

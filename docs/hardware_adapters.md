@@ -56,13 +56,9 @@ python bin/swsh_gift_host.py --keys C:\Switch\prod.keys --species 25 --level 25
 An empty argument selects `\\.\pipe\ldnd`; another pipe name can follow the colon (ldnd's
 `--socket`). `POKELDN_LDND_WAIT` is how many seconds a run waits for the pipe to appear.
 
-ldnd serves one connection at a time and keeps the interfaces a run made: the next run reuses or
-replaces them, and removes any others an earlier run left on the adapter. A joining station's IP
-traffic goes through pokeldn's userspace IPv4 stack, bridged to the station interface's packet
-socket; pokeldn turns the station's 802.11 power save off through nl80211, as `iw` does on a Linux
-card. Hosting uses the same AP, monitor and `ldn-tap` arrangement as a Linux card, so the
-[host modes](#host-modes) below apply to the same drivers under ldnd. Association allows at least 90
-seconds in the launchers, as a USB driver can take about 30 seconds to set up first.
+The tool reuses or replaces interfaces left by an earlier ldnd run. Hosting follows
+the same [host modes](#host-modes) as the Linux driver. A USB driver can take about
+30 seconds to set up before association.
 
 The offline tests drive a scripted ldnd over its wire format. A Windows adapter with a retail
 console is untested on this backend.

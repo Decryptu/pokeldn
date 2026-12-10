@@ -39,25 +39,6 @@ The console's client boots with `{CLI_RECV, MG_LINKID_CLIENT_SCRIPT}, {CLI_COPY_
 - Stalls while the console sends follow
   [the mirror rule](frlg_link.md#row-one-of-the-parents-table-is-the-consoles-own-command-mirrored-back).
 
-### Modules
-
-Under `pokeldn/frlg/gift/` unless stated:
-
-| file | role |
-|---|---|
-| `mg_link.py` | framing: 6-byte `{ident, crc, size}` header block + ≤252-byte chunks |
-| `mg_script.py` | client-script assembler, the decomp's canned scripts, `MysteryGiftLinkGameData` reader |
-| `mg_server.py` | server-script interpreter (`SVR_*`) |
-| `host_mystery_gift.py` | leader engine: `tick()` → parent gSendCmd, `feed_child_slot()` ← child row |
-| `host_mg_app.py` | application hooks over the host runtime |
-| `wonder_card.py` | byte-exact Celebi and legendary-beast card/RAM-script builders |
-| `stamp_rally.py` | Stamp Rally card, stamps, activation wrappers, delivery script |
-| `gift_composer.py` | action definitions, cursor-state validation, RAM-script compiler |
-| `gift_registry.py` | the catalog |
-| `gift_to_bin.py` | `.bin` exporter for external Gen-3 Mystery Gift tools |
-| `pokeldn/frlg/save/save_inject.py` | save gift writing with card, RAM-script and sector checksums |
-| `bin/frlg_mg_host.py` | the CLI |
-
 ## Running it
 
     (them) Mystery Gift -> Wonder Cards (Recevoir) -> Friend (Ami), wait on the search screen
@@ -446,39 +427,9 @@ MEWTWO_GIFT = WonderGift(
 )
 ```
 
-`WonderGift.delivery` uses `delivery`; `StampSlot.delivery` and `StampRallySpec.completion` use
-`pre_stages` and `post_stages`. The compiler resumes stages from `VAR_MYSTERY_GIFT_1` and on success
-sets `FLAG_MYSTERY_GIFT_DONE` and the receipt flag; `GiftSpec(repeatable=True)` resets the cursor.
-
-### Stages and conditions
-
-Each `DeliveryStage` is one checkpoint; never put two fallible rewards (`GiveItem`, `GivePokemon`,
-`GiveEgg`) in one stage. A move-bearing `GiveEgg` needs a party slot. `GiveRandomEgg(eggs)` picks one
-through a jump table (fifteen four-move eggs fit in 944 bytes). `condition=` (`VarEquals`, `FlagSet`,
-`Not`, `AllOf`, `AnyOf`) skips a stage but advances the cursor; `RequireSpecialResult(...)` stops on
-failure without advancing.
-
-```python
-DeliveryStage(ShowSprite(142, RelativeToPlayer(dx=1)),
-              condition=VarEquals(0x4031, 0))  # VAR_STARTER_MON == Bulbasaur
-DeliveryStage(RequireSpecialResult(SPECIAL_HAS_ALL_KANTO_MONS, 1, "Finish the KANTO POKEDEX first."),
-              GivePokemon(251, level=50))
-```
-
-`SetVar` (`setvar` 0x16) and `AddVar` (`addvar` 0x17) accept saved vars 0x4000..0x40FF and special vars
-0x8000..0x8011.
-
-### Battles
-
-`BattleLegendary` emits `setwildbattle`, `special StartLegendaryBattle`, `end` with no `waitstate`
-([a RAM script may not come back from a battle](frlg_rng.md#a-ram-script-may-not-come-back-from-a-battle));
-`BattlePokemon` emits `dowildbattle`. Either ends its stage. Battles are refused in a stamp-slot
-path except as conditional terminal alternatives.
-
-### Sharing
-
-`GiftSpec.shareable` sets the card's `sendType`: `"never"`, `"once"` (the receiver's copy becomes
-unshareable) or `"always"`.
+The compiler checkpoints each completed stage. Use separate stages for rewards that can
+fail, such as a Pokémon and an item. A full party or bag can then stop delivery without
+giving a reward twice. Conditional stages can be skipped.
 
 ### Fateful-encounter marking
 
@@ -501,10 +452,6 @@ effect needs its own `SetVar` or condition.
 from pokeldn.frlg.gift.gift_registry import GIFT_REGISTRY
 GIFT_REGISTRY.register_definition(MEWTWO_GIFT)
 ```
-
-Registration validates and compiles: card text and flags, plan structure, action ranges, cursor
-bounds, unique stamps, battle placement, pointers and the 995-byte RAM-script limit, with errors
-naming the path (`example-rally.event.slots[1].delivery.post_stages[0].actions[1]: ...`).
 
 ## Static tools
 

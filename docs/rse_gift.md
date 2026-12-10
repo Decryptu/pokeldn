@@ -59,7 +59,7 @@ script.
 | Altering Cave rumor | 1003 | the next of the cave's nine wild tables |
 
     POKELDN_RADIO=esp32:auto ./.venv/bin/python -u bin/frlg_mg_host.py --live --version emerald \
-        --gift-file old-sea-map.pokegift --keys "$HOME/Documents/Switch/23.0.0 keys/prod.keys"
+        --gift-file old-sea-map.pokegift --keys PROD_KEYS
 
 The other presets are the Wonder Cards and event Pokemon FireRed offers
 ([FireRed's gifts](frlg_gift.md#cards-every-gba-title-shares)), compiled under `EMERALD_RULES`:
@@ -78,7 +78,7 @@ the end, so `pokeldn.rse.gifts.composed` refuses flagIds 1000, 1001, 1002 and 10
 one `emerald` variant serves every Emerald cartridge.
 
     POKELDN_RADIO=esp32:auto ./.venv/bin/python -u bin/frlg_mg_host.py --live --version emerald \
-        --gift event-pokemon --event-pokemon "WISHMKR Jirachi" --keys "$HOME/Documents/Switch/23.0.0 keys/prod.keys"
+        --gift event-pokemon --event-pokemon "WISHMKR Jirachi" --keys PROD_KEYS
 
 A compiled preset becomes a file with `pokeldn.gifts.save(PATH, pokeldn.rse.gift_builder.compile(PRESET[key].state))`;
 an event preset exports with `--export-gift PATH`. An Emerald gift file has one variant, `emerald`

@@ -33,7 +33,7 @@ def test_a_shipped_message_names_only_an_emulated_player(path):
 
 
 def test_no_file_in_the_repository_names_an_emulator():
-    """CLAUDE.md hard rule 16, in text, UTF-16 and hex. The names are rot13 so this file passes."""
+    """Scan text, UTF-16 and hex. The names are rot13 so this file passes."""
     if not os.path.exists(os.path.join(ROOT, "..", ".git")):
         pytest.skip("not a checkout")
     names = [codecs.encode(n, "rot13").encode() for n in ("Elhwvak", "Elhovat", "ElhCynlre")]

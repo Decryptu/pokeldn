@@ -671,37 +671,13 @@ connection request every 500 ms (`--no-net-probe` holds it back).
 
 ## Joining a console's network
 
-`pokeldn.pla.joiner` answers a hosting console:
-
-| the host sends | the joiner answers |
-|---|---|
-| Net 0x11 | Net 0x12 echoing the sequence, flags `0x11`, header destination 0; the first time, the Session join request, flags `0x01`, destination 0 |
-| Net 0x50 | Net 0x51 echoing the sequence, destination 0 |
-| Session type 7 naming the joiner | type 8 |
-| Session type 5 | type 6 |
-| the first type 5 | the 0x81 stream open on port 0, `0f00000b 0001 0001 01 00000001 0000000000008000000000` |
-| its 0x81 record on port 0 | the ack, its own record on port 1 (flags `0x1f`, sequence 1, bitmap `0x01`), then the key-zero open on 0x7c port 1 |
-| the 0x7c port-0 open `0000000000000000 0100` | the same back, sequence 1 |
-| a showing or an offer | its own, same selector and counter |
-| selectors 5 and 7 | the same; after 7, the phase key open |
-| the phase key open | phases 3, 6, 11, 14 (selector 1), each after the host's answer, then the key closed |
-| RTT kind 0 | kind 1, timestamp echoed, the requester's variable id last |
+The joiner has scripted-host and simulated-radio coverage in `tests/test_pla_joiner.py`
+and `tests/test_esp32.py`.
 
 A retail joiner sends its 0x12 to destination 0 (108 of 108); addressed to the host's variable id
 the reader gate drops it. A retail console hosting answers each phase with selector 2, 0.02 to 0.04 s
 after the joiner's. Never close the phase key on the console's own `01 0e`: the `02 0e` never comes,
-the console shows 2-AW7KA-0007 on leaving and holds the restriction. `bin/pla_join.py` closes it on the
-`02 0e`, keeps the seat until the player backs out or `--hold` ends (`--hold-after-trade N` leaves N
-seconds after the last queued trade), and forgets answered steps after each trade. It repeats its 0x81
-acknowledgement on ports 0 and 1 about once a second:
-
-    0000002c ffff 0002 01 00000001       header: size 0x2c, lowest pending 2, bitmap 1
-    00 02                                type 0 the first time, then 1; two entries
-    00 0002 0001 00*16                   the host's stream
-    00 0001 0001 00*16                   its own stream
-
-`tests/test_pla_joiner.py` plays a scripted host; `tests/test_esp32.py` runs it across two simulated
-boards.
+the console shows 2-AW7KA-0007 on leaving and holds the restriction. The console's selector 2 is the point at which the joiner closes the phase key.
 
 ## Reaching local trade on the console
 

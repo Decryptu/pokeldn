@@ -74,19 +74,9 @@ cd ~/pokeldn
 ./scripts/run_mystery_gift.sh
 ```
 
-Preflight is read-only. It checks Python and the vendored LDN package, loads `config/host.toml` and
-the optional `config/host.local.toml`, checks the TP-Link USB id and `rtw88_8822bu`, AP and monitor
-support, the NetworkManager exclusion and that the key file is mode `0600`. It rejects a TP-Link
-invocation that disables `skip_encryption` or `accept_decrypted_ccmp`, arguments passed through
-`run_mystery_gift.sh` included. It adds Debian's `sbin` paths itself, so it behaves the same in a
-shell and through a one-line SSH command.
-
-`run_mystery_gift.sh` runs preflight once, then supervises short-lived root host processes, each with
-a random TID/SID, restarted after a delivery, a failed attempt, or five minutes with no Switch join or
-Pia/RFU traffic. Ctrl-C once stops it. It always passes `--end-on-success` (end after the
-post-delivery close) and `--idle-timeout 300` (end after that many seconds without Switch traffic)
-and owns `--id`, so a saved `--id` cannot reuse an old identity. Every other `bin/frlg_mg_host.py`
-option is forwarded; `--help` and `--print-effective-config` need neither preflight nor root.
+Preflight is read-only and can run over SSH. The launcher checks the setup, then restarts the gift
+host after each attempt or after five minutes without Switch traffic. Press Ctrl-C to stop it.
+Use `--help` or `--print-effective-config` to inspect the options without root.
 
 Each joined attempt is appended to the ignored daily ledger `logs/mystery-gift-attempts-YYYY-MM-DD.csv`
 with columns `attempt`, `received_result` (`true` only when a Wonder Card or Stamp was sent), `time`,
@@ -94,7 +84,7 @@ with columns `attempt`, `received_result` (`true` only when a Wonder Card or Sta
 blank if the attempt failed before it). `bin/frlg_mg_host.py --attempt-log-dir logs` writes the same
 ledger.
 
-Event controls: `--gift`, `--flag-id`, `--verbose`, `--capture`, `--ot`, `--version`, `--id`.
+Event controls: `--gift`, `--flag-id`, `--capture`, `--ot`, `--version`, `--id`.
 `--client-ready-idle-frames N` is a timing diagnostic for hardware tests; leave it unset otherwise.
 `--make-artifact` writes a deterministic `.ram.lst` listing under `artifacts/` (`--artifact-dir DIR`
 redirects it): the compiled RAM script bytes, decoded instructions, checksums, branch and message

@@ -47,7 +47,6 @@ CANCEL, YES.
 | `--capture FILE` | JSONL diagnostic capture |
 | `--config` / `--local-config` / `--no-local-config` | replace or disable a config layer |
 | `--ot NAME`, `--version firered\|leafgreen`, `--id TID[:SID]` | per-run trainer overrides (0..65535 each; the LinkPlayer ID is `(SID << 16) \| TID`) |
-| `--verbose` | per-packet output; with `--replay` only, it stalls a live link |
 
 `DEFAULT_TRAINER` in [`pokeldn/config.py`](../pokeldn/config.py) holds the other defaults. Protocol:
 [The link protocol](frlg_link.md).

@@ -2,7 +2,10 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
+from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -114,6 +117,53 @@ def test_every_relative_link_in_the_docs_resolves():
             target = link.split("#")[0]
             if target and not (DOCS / target).exists() and not Path(target).exists():
                 broken.append(f"{path.name} -> {link}")
+    assert not broken, broken
+
+
+def _heading_ids(text):
+    counts = Counter()
+    fence = None
+    for line in text.splitlines():
+        if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
+            marker, suffix = match.groups()
+            if fence is None:
+                fence = marker
+            elif marker.startswith(fence) and not suffix.strip():
+                fence = None
+            continue
+        if fence or not (match := re.match(r"^ {0,3}#{1,6}\s+(.+?)\s*#*$", line)):
+            continue
+        title = match[1].lower().replace(" ", "-")
+        slug = "".join(c for c in title if c in "-_" or unicodedata.category(c)[0] in "LN")
+        count = counts[slug]
+        yield f"{slug}-{count}" if count else slug
+        counts[slug] += 1
+
+
+def test_links_to_documentation_headings_resolve():
+    pages = {path: path.read_text(encoding="utf-8") for path in DOCS.glob("*.md")}
+    headings = {path.resolve(): set(_heading_ids(text)) for path, text in pages.items()}
+    readme = Path("README.md")
+    pages[readme] = readme.read_text(encoding="utf-8")
+    broken = []
+    for path, text in pages.items():
+        for file, fragment in re.findall(r"\]\(([^)#\s]*)#([^)\s]+)\)", text):
+            target = (path.parent / unquote(file)).resolve() if file else path.resolve()
+            if target in headings and unquote(fragment) not in headings[target]:
+                broken.append(f"{path} -> {file}#{fragment}")
+    assert not broken, broken
+
+
+def test_documented_repository_paths_exist():
+    launcher = re.compile(r"(?<![./\w])((?:bin|tools|scripts)/[\w/.-]+\.(?:py|sh))\b")
+    source_link = re.compile(r"https://github\.com/Decryptu/pokeldn/(?:blob|tree)/main/([^#)\s]+)")
+    broken = []
+    for path in [Path("README.md"), *sorted(DOCS.glob("*.md"))]:
+        for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            references = set(launcher.findall(text)) | set(source_link.findall(text))
+            for reference in sorted(references):
+                if not Path(unquote(reference)).exists():
+                    broken.append(f"{path}:{line} -> {reference}")
     assert not broken, broken
 
 

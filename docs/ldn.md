@@ -14,11 +14,6 @@ above it.
 The LDN passphrase (16-64 bytes, used verbatim) authenticates the 802.11 association. The 16-byte
 Pia game key derives the session key for every datagram.
 
-| title | LDN passphrase | Pia game key |
-|---|---|---|
-| Brilliant Diamond / Shining Pearl | `WirelessStrongCryptoKey2021` (27 bytes) | from `cryptoKeyDataSeed` ([BDSP](bdsp_session.md)) |
-| Sword / Shield, Scarlet / Violet, Legends Arceus | `W3GoSMEn7RIIUQ89rzqBHGhGferRNb7K18ZBq2aNuj8Us9RO9Q9JYyGOZlLy8MYL` (64 bytes) | `p1frXqxmeCZWFv0X` |
-
 ## Discovery
 
 `tools/ldn/ldn_scan.py` reads any advertisement with `prod.keys` alone. A title sees only
@@ -64,25 +59,9 @@ The password's IV is `key[1] key[8] key[7] key[2]` (Arceus 1.1.1 `0x6fac70`,
 
 ## Hosting for an emulator
 
-An emulator in ldn_mitm mode associates over port 11452 and runs Pia over the LAN, with no radio
-and no `prod.keys`. `pokeldn/ldn/ldn_mitm.py` joins; `ldn_mitm_host.py` hosts through
-`IpHostTransport` (`NEEDS_RADIO = False`).
-
-    UDP  console -> host:11452   Scan          header only
-    UDP  host    -> console      ScanResp      NetworkInfo, 0x480
-    TCP  console -> host:11452   Connect       NodeInfo, 0x40
-    TCP  host    -> console      SyncNetwork   NetworkInfo with the console seated, held open
-
-`nn::ldn::NetworkInfo`, 0x480 bytes:
-
-    +0x000  NetworkId          IntentId 0x10 (u64 localCommunicationId, u16, u16 sceneId, u32) then SessionId 0x10
-    +0x020  CommonNetworkInfo  MAC 6, Ssid 0x22 (length byte then 0x21), s16 channel, u8 linkLevel, u8 networkType, u32
-    +0x050  LdnNetworkInfo     SecurityParameter 0x10, u16 securityMode, u8 acceptPolicy, ...
-    +0x066                     u8 nodeCountMax, u8 nodeCount
-    +0x068                     NodeInfo[8], 0x40 each: u32 IPv4 LE, MAC 6, u8 nodeId,
-                               u8 isConnected, 0x20 name at 0x0C, u16 localCommunicationVersion at 0x2E
-    +0x26A                     u16 advertiseDataSize, then 0x180 bytes of advertise data
-    +0x478                     u64 authenticationId
+The IP backend uses UDP discovery and TCP association on port 11452. The
+[`ldn_mitm` codec](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/ldn/ldn_mitm.py)
+defines the wire layout. This backend needs neither a board nor Switch keys.
 
 Node 0's address must be a reachable LAN address: the console sends Pia there. A node's MAC derives
 from its address (`02:00:ac:10:56:01` for 172.16.86.1). The game's node carries 88 at +0x2E.

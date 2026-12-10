@@ -19,12 +19,6 @@ shown in two rows: Pikachu, Eevee, Bulbasaur, Charmander, Squirtle; Pidgey, Cate
 Jigglypuff, Diglett. The code sets the advertisement's scene id
 ([the session page](lgpe_session.md#the-link-code)); hosting and joining both work under any code.
 
-## Pages
-
-| page | contents |
-|---|---|
-| [The Let's Go cartridge and session](lgpe_session.md) | what the title is built from, the LDN passphrase and Pia game key, Pia header version 3, the session key, the station and clone protocols as a real session runs them, the gate that starts the game's own messages, and the four game messages of a trade |
-
 ## What works
 
 `bin/lgpe_join.py` joins a console's session and `bin/lgpe_host.py` hosts one the console joins. A

@@ -84,7 +84,7 @@ Platform notes: [first launch](docs/gui.md#first-launch), [Windows USB drivers](
 | Running and building the desktop app from source | [Desktop builds](docs/gui.md#run-from-source) |
 | Building the Android app | [Android app](examples/android/README.md) |
 | Building the iOS app (Bluetooth radio, AltStore) | [iOS app](examples/ios/README.md) |
-| Code layout, Pokémon legality and tests | [Code organization](docs/architecture.md) |
+| Code layout, trade behavior and tests | [Code organization](docs/architecture.md) |
 | Wireless protocols and reverse engineering | [Documentation index](docs/index.md) |
 
 The docs are also published at [decryptu.github.io/pokeldn](https://decryptu.github.io/pokeldn/).

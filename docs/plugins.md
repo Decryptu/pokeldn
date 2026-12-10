@@ -7,9 +7,8 @@ A plugin adds tools, games, radios and battle servers to pokeldn, and can join o
 of its own. It is a folder of Python files with a `plugin.toml`, shipped as one `.pokeplugin` file.
 Third-party plugins are not distributed, reviewed or supported by pokeldn.
 
-Code: `pokeldn/plugins.py` (loader and API), `pokeldn/app/plugin_store.py` (packages),
-`pokeldn/ldn/radios.py` (radio lookup), `gui/views/plugins.py` (the page). Examples:
-`examples/plugins/hello` (one tool) and `examples/plugins/test_kit` (every part of the API).
+Start with the [hello plugin](https://github.com/Decryptu/pokeldn/blob/main/examples/plugins/hello/plugin.toml) or the
+[Plugin Test Kit](#the-plugin-test-kit).
 
 ## Installing a plugin
 
@@ -57,45 +56,14 @@ An entry already listed at a higher version is kept.
 
 ### Guardrails
 
-Two checks stop obvious harm; neither is a sandbox. The install screen lists what the Python files do:
-network, other programs, deleting files, native code (`ctypes`, `cffi`), runtime code (`exec`, `eval`,
-`compile`, `marshal`), naming `prod.keys`, or compiled files it cannot read. While a plugin's code is
-on the call stack, an audit hook (`pokeldn/plugin_guard.py`) raises `PermissionError` on:
-
-| refused | allowed |
-|---|---|
-| deleting, emptying, moving or overwriting a file outside the plugin's folders | the same in its folder, data folder, library, the session, logs and temporary folders |
-| starting `rm`, `del`, `rd`, `Remove-Item`, `shred`, `dd`, `format`, `mkfs`, `diskutil`, `diskpart`, `sudo`, `su` and similar, directly or in a shell, or any command with `-delete` or `--no-preserve-root` | any other program; creating a file anywhere |
-
-pokeldn code a plugin calls is checked; code with no plugin on the stack never is.
+The install screen flags potentially destructive or sensitive operations. The runtime
+audit hook blocks common destructive operations. Install only plugins you trust. Both
+checks run in the same process as the plugin.
 
 ## Making a plugin
 
-    my-plugin/
-        plugin.toml        what the plugin is
-        plugin.py          register(api): what it adds
-        hello.py           a tool's script
-        icon.png           optional, square, 96 x 96
-        mylib_common.py    optional shared module (the folder is on sys.path: use a unique name)
-
-```toml
-id = "my-plugin"            # required: lowercase letters, digits, dots, dashes, underscores
-name = "My plugin"
-version = "1.0.0"           # compared on update
-author = "Your name"
-description = "Shown on the install screen and the card."
-homepage = "https://example.org/my-plugin"   # optional
-updates = "https://github.com/you/my-plugin" # optional, see Updates
-api = "1.1"                 # required: lowest API needed; 1 means 1.0
-icon = "icon.png"           # optional
-library = "My files"        # optional (1.7), see A library
-library_sort = "name"       # optional (1.8)
-module = "plugin"           # optional; the module holding register()
-exclude = ["tests"]         # optional; left out by pack_plugin.py
-```
-
-A `plugin.toml` or language pack file nested deeper than 64 arrays or tables is refused unparsed
-(`pokeldn.plugins.toml_loads`); brackets inside strings and comments do not count.
+Copy the [hello example](https://github.com/Decryptu/pokeldn/blob/main/examples/plugins/hello/plugin.toml) and give it a unique ID.
+The module that defines `register(api)` is `plugin.py` by default.
 
 `register(api)` runs when the plugin is on, in the app and in every run it starts:
 
@@ -352,15 +320,11 @@ POKELDN_PLUGINS=~/my-plugin python -m pokeldn my-hello -- --name Blue
 POKELDN_PLUGINS=~/my-plugin python gui/main.py
 ```
 
-`pack_plugin.py` writes `my-plugin-1.0.0.pokeplugin` and checks it as the app does; hidden files and
-`exclude` stay out. Any zip works with `plugin.toml` at its top or in one top folder, no escaping path
-and no symlink. `POKELDN_PLUGINS` turns a folder on for that process and its runs. A plugin that
-raises in `register`, needs another API or reuses a key adds nothing and its card shows why. A Python
-package can also register through the `pokeldn.plugins` entry point group.
+Install the generated `.pokeplugin` in the app. Use `POKELDN_PLUGINS` to try the source folder
+for one process. A Python package can register through the `pokeldn.plugins` entry-point group.
 
-`--key` signs with an Ed25519 key (created on first use) and prints its fingerprint
-(`ABCD-EFGH-IJKL-MNOP`). `plugin.sig` holds the public key and a signature over the id, version and
-every file's SHA-256. Keep the key private and backed up, and publish the fingerprint.
+`--key` signs the package and prints its fingerprint, creating a key on first use. Keep the key
+private and backed up, and publish the fingerprint.
 
 | the app sees | it |
 |---|---|
@@ -485,7 +449,7 @@ major still served is listed in `DEPRECATED` with its last release; one dropped 
 | `api.add_battle_server(game, name, factory, label="")` | a raid battle server (1.6) |
 | `api.add_offer_edit(game, edit, label="")` | an edit to every offer of a built-in launcher, before PKHeX's check (1.10, [Offer edits](#offer-edits-110)) |
 | `api.folder` | the plugin's folder, or None for a package |
-| `api.version`, `api.level` | the app's API, `1` and `13` |
+| `api.version`, `api.level` | the API major and level served by this installation |
 | `api.data` | the kept data folder (1.1) |
 | `pokeldn.plugins.data_folder(plugin_id)` | the same from a script (1.1) |
 | `api.library`, `pokeldn.plugins.library_folder(plugin_id)` | the library folder (1.7, [A library](#a-library-17)) |
@@ -551,14 +515,6 @@ Stop a launcher run with SIGINT to its PID, then SIGTERM after 15 s; never `pkil
 
 An external frontend uses `pokeldn.app.bank` and owns its own queue and processes; conversion needs
 the PKHeX helper (`dotnet build -c Release services/pkhex` from source).
-
-| type | fields |
-|---|---|
-| `Entry` | `id`, `path` (native record), `game`, `species_id`, `shiny`, `summary`, `legal`, `tracker`, `created` (Unix s), `origin`, `home_tracker` (`empty`, `made` or `""`, [The HOME tracker setting](gui.md#the-home-tracker-setting)) |
-| `Imported` | `name`, `save`, `pokemon` |
-| `ImportedPokemon` | `where`, `species`, `species_id`, `shiny`, `state` (`banked`, `already`, `refused`), `game`, `detail` |
-| `destinations` value | per game: `ok`, `reason`, `home_tracker` |
-| `offer` value | `file`, `summary`, `species`, `shiny`, `legal`, `encounter`, `moves`, `report`, `home_tracker`, `bank` (source id) |
 
 `trainers` maps game keys to `{ot, tid, sid, language, gender}`. Imports remember every record ever
 imported. An offer leaves the Bank record in place; pass its `file` as the launcher's `--offer-file`

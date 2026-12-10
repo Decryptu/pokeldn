@@ -221,23 +221,7 @@ them). `--raid-boss` takes any PK8 through `raid.boss_record`. The host's snapsh
 guest's. `--raid-reward ITEM:COUNT` fills Rewards and `--raid-seed` BattleSeed; the host refuses a
 row the advertised den slot does not give at its rank and prints what the slot gives.
 
-The app's Max Raid (Host) tool runs these flags with a boss (or a Wild Area Event boss a base den
-holds, `raid_event.hostable`), the player's Pokemon and up to 15 reward rows; without rows the host
-gives the den slot's own rewards. Its reward editor offers only the items of the den slot the boss is
-advertised from (`raid.boss_den`, `pokeldn.app.raid_rewards.swsh_den`) and fixes a bonus item's count.
-
-With `--raid-console-serves` the joined console serves the battle and the host answers as client 1
-(`raid_battle.Master`):
-
-| step | the host |
-|---|---|
-| BattleStart | lists the console first, so the console's client id is 0 |
-| 0x7C port 0 | sends ping; answers the console's ping and pingSynced |
-| framework objects | publishes object 0 = its own ServerVersion record, object 1 = the console's |
-| 0x7C port 0 | sends its own ServerVersion (client id 1) |
-| base 20000 | publishes the counter and its own body, 0000 / 00000100, then 0100 / 01000100, 01000200, 0200 / 02000200, each once the console mirrors the last body |
-| object 8 | the console publishes it (24 bytes, a seed); the host answers EmptyCommand (10000 field 1) |
-| battle commands | answered as a guest answers them, the action naming the host's Pokemon's first move |
+The desktop **Max Raid (Host)** tool filters the rewards to those of the selected den slot.
 
 A retail Sword served a whole raid this way, won it and received the host's Rewards, then sent the
 mesh leave request.

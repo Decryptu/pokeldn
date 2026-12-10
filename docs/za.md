@@ -751,16 +751,7 @@ A searching console also scans, and joins a network carrying the title's adverti
 code. `bin/za_host.py` hosts one; `pokeldn.za.host` is pinned byte for byte against an emulated
 pair's trade.
 
-| from the seat | what the host sends |
-|---|---|
-| 0 s, every 0.46 s until answered | Net connection status 0x11: sequence 2, four slots, host and joiner on 12345 |
-| on the Session join | join response (type 2, 37 bytes) to the joiner's id, update session (type 5, sequence 0) to 0x0001 |
-| with it | the identity on protocol 10 under INIT; the identity and `1403b9018269fb308f` bundled on protocol 11, prefix `00000002` |
-| with it | Net update property 0x50, every 0.5 s until 0x51 |
-| from 0.2 s | RTT requests to 0x0001, about three a second; a response to each of the joiner's |
-| 1.15 s after update 0 is acknowledged | update session sequence 1 |
-| once update 1 is acknowledged | the 1211-byte selection record twice, 60 ms apart |
-| 2.7 s later | the preview `0101` |
+The byte and timing expectations from the emulated pair are in `tests/test_za_host.py`.
 
 Unlike the GBA application's host:
 

@@ -108,93 +108,26 @@ dropped (0x9c6). `esp_wifi_80211_tx` refuses association responses
 
 ## Serial protocol
 
-A frame is `COBS(type | payload | crc32-le(type | payload))` then `0x00`; the CRC is CRC-32/ISO-HDLC
-(`zlib.crc32`). The classic ESP32 boots at 115200 baud; `BAUD` switches both ends, and the board keeps
-the rate until it resets. On S3,
-`BAUD` is acknowledged without changing the USB transfer rate. Anything before a `0x00`,
-the ROM's boot text included, fails the checksum and is discarded.
-
-| type | direction | payload |
-|---|---|---|
-| `0x01` HELLO | host | none; answered by CREDIT 0, then INFO. The host sends a `0x00` first to end any partial frame |
-| `0x02` BAUD | host | u32 baud; RESULT at the old rate, then the switch after the UART drains (up to 3 s); `open_serial` retries the first HELLO at the new rate |
-| `0x03` CHANNEL | host | u8 channel; idle only |
-| `0x04` STA_JOIN | host | u8 channel, 6 BSSID, 32 SSID (the LDN SSID's hex text), 16 key, 6 station MAC (zero = random); optional: u8 fixed data rate (the AP_START bits 3..5 table), u8 maximum TX power in 0.25 dBm (`esp_wifi_set_max_tx_power`, 8 to 84, the driver caps it at 61), u8 flags: 1 RTS before every frame, 2 no RTS before a retry (`esp_wifi_internal_set_rts`) |
-| `0x05` STOP | host | none; back to idle, keys cleared |
-| `0x06` AP_START | host | u8 channel, 6 BSSID, 32 SSID, 16 key, u8 max stations, u8 flags: 1 the stock association and 4-way handshake, 2 no QoS for the station, 4 no 40-byte copy of each station data frame, bits 3..5 a fixed data rate, `0x40` a beacon every 1000 TU, `0x80` no promiscuous receive; optional second flag byte: 1 the driver's noise-floor check off, 2 its interval 250, 4 the receive time in each 40-byte copy's head, 8 retry limits 7 and 4, `0x10` RX_CENSUS for every frame except its stations' good data frames; then an optional maximum TX power in 0.25 dBm |
-| `0x07` AP_KICK | host | 6 MAC, u16 reason; deauthenticates |
-| `0x08` ETH_TX | host | an Ethernet frame, encrypted by the driver with the station's or the group key. A full driver queue is retried every 1 ms for up to 100 ms; a frame to a departed station fails with `0x3015`. A station's Ethernet source must be the MAC in LINK or the frame is never acknowledged |
-| `0x09` RAW_TX | host | an 802.11 frame without FCS (`esp_wifi_80211_tx`); advertisements |
-| `0x0A` SNIFF | host | u8 channel, 6 MAC; every management and data frame to or from it and every action frame on the channel (an LDN advertisement keys the network a console moves to), whole, as RX_SNIFF; MAC ff:ff:ff:ff:ff:ff sends every frame on the channel as RX_CENSUS |
-| `0x0B` STATUS | host | none; answered by STATUS |
-| `0x0C` BENCH | host | u32 bytes, u16 message size (8 to 1600); RESULT, then BENCH messages as fast as the UART takes them |
-| `0x0D` LED | host | u8 pattern, u8 peak brightness, u16 period ms (0: the pattern's default), u16 duration ms (0: until the next LED); RESULT |
-| `0x0E` DISPLAY | host | a screen command ([The screen](#the-screen)); RESULT `0x105` without a screen |
-| `0x0F` ALIVE | host | none, no reply; arms [the host watchdog](#the-host-watchdog); sent only to firmware 1.4.0 and later |
-| `0x10` BEACON | host | u8 op: 0 WRITE u32 offset and bytes into the staging buffer, 1 COMMIT u16 length (checks and stores the staged image), 2 ERASE, 3 START, 4 QUERY (answered by BEACON); RESULT for the others. Firmware 1.8.0 and later ([Portable beacon](#portable-beacon)) |
-| `0x81` INFO | board | u8 protocol version (1), 6 station MAC, 6 AP MAC, u8 chip revision, text |
-| `0x82` RESULT | board | u8 command, i32 `esp_err_t` |
-| `0x83` LOG | board | text |
-| `0x84` RX_MGMT | board | u8 channel, i8 RSSI, a frame without FCS: an LDN action frame; while hosting also a management frame to the board's BSSID, the first 40 bytes of a data frame to it, and a station's no-DS broadcast whole |
-| `0x85` RX_ETH | board | an Ethernet frame the driver decrypted |
-| `0x86` LINK | board | u8 up, u16 reason, 6 MAC; reason `0xFFFF` no association in 15 s, `0xFFFE` keys refused |
-| `0x87` STA_JOINED | board | 6 MAC, u8 AID, i8 key install result, u8 port opened |
-| `0x88` STA_LEFT | board | 6 MAC, u16 reason |
-| `0x89` STATUS | board | text counters (below); sent unasked every 2 s while hosting, polled every 5 s by a host writing a trace |
-| `0x8A` BENCH | board | u32 sequence and payload bytes; the last carries sequence `0xFFFFFFFF` and the u32 microseconds the board spent |
-| `0x8B` CREDIT | board | u32 host bytes read and handled since the last HELLO, counted from the byte after its delimiter; sent on HELLO, every 1024 bytes, when the line falls idle and every 100 ms while idle, ahead of any queued message |
-| `0x8C` RX_SNIFF | board | u8 channel, i8 RSSI, u8 `sig_mode` (0 legacy, 1 HT), u8 legacy rate code (`wifi_phy_rate_t`), u8 HT MCS with bit 7 for 40 MHz, a frame without FCS; also every 10-byte ACK on the channel |
-| `0x8D` TX_DONE | board | the driver's TX-done of one frame, station or access point: u32 board time µs, u32 µs since the ETH_TX it completes (all ones if none), u8 acked by the peer's radio, u8 interface, u16 length, the frame's first 24 bytes (its 802.11 header) |
-| `0x8E` BUTTON | board | a BOOT press, debounced over 30 ms: u32 board time µs, u16 press count since boot; the host prints `BOOT button, mark N` and the trace keeps it |
-| `0x8F` RX_CENSUS | board | every frame received, FCS failures and control frames included: u32 receive time µs, i8 RSSI, i8 noise floor, u8 `rx_state` (0 good), u8 packet type (0 management, 1 control, 2 data, 3 other), u8 `sig_mode`, u8 rate code, u8 MCS with bit 7 for 40 MHz, u16 `sig_len` with FCS, the frame's first 16 bytes |
-| `0x90` BEACON | board | u8 an image is stored, u8 it is running, u8 fragments, u16 image length, u32 image CRC-32 (`zlib.crc32` of the whole image) |
+The [host codec](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/ldn/esp32.py) and firmware
+[framing](https://github.com/Decryptu/pokeldn/blob/main/firmware/esp32/main/wire.c) and [command handler](https://github.com/Decryptu/pokeldn/blob/main/firmware/esp32/main/radio.c)
+define the serial interface. CI checks the numeric IDs on both ends.
 
 `rx_state` 98 marks two-stream HT (MCS 8 to 15), which the single-stream ESP32 never decodes; 65 marks
 a corrupted frame of any other modulation.
 
-| STATUS counter | what it counts |
-|---|---|
-| `tx_acked`, `tx_unacked` | the driver's TX-done results |
-| `tx_eth`, `tx_eth_failed`, `tx_eth_retried` | ETH_TX sent, failed, and calls that found the driver's queue full |
-| `tx_queued_max_us`, `_total_us`, `_n`, `_pending` | ETH_TX to TX-done, over matched TX_DONEs |
-| `wire_dropped`, `wire_rx_bad` | board-to-host messages dropped; host commands failing COBS or CRC |
-| `uart_fifo_ovf`, `uart_buffer_full`, `uart_overflow` | 128-byte hardware FIFO and 16 KB ring overflows, and their sum |
-| `uart_frame_err`, `uart_events_full` | framing, parity and break events; ticks with the UART event queue full (the counters may undercount) |
-| `read_max_us`, `write_max_us`, `handler_max_us`, `handler_max_type` | the longest host-link read turn (20 ms timeout included), writer wait, and command with its type |
-| `heap_min`, `queue_max`, `refused_heap`, `refused_queue` | least free heap, deepest outgoing queue, messages refused at the heap floor and on a full queue |
-| `tx_eth_max_us`, `tx_eth_total_us`, `tx_eth_slow` | ETH_TX in `esp_wifi_internal_tx`, retries included: longest, sum, count over 5 ms |
-
-EtherType `0x88B7` frames are LDN authentication; `esp32_wlan` turns them into the LDN library's
-`CustomFrameEvent`. Every other Ethernet frame goes to an L2 port, chosen by `POKELDN_L2=tap|userspace`:
-
-| port | where | the launchers' sockets |
-|---|---|---|
-| `userspace_ip` stack | the default, every platform | `userspace_ip.udp_socket` and `packet_socket` |
-| kernel TAP named after the interface | Linux, `POKELDN_L2=tap` only | kernel sockets, `SO_BINDTODEVICE` and `AF_PACKET` unchanged |
-| `MemoryPort` | tests | none |
-
-Creating a TAP needs `CAP_NET_ADMIN`.
+The [link report](#radio-report) interprets the board's counters. Linux can use
+`POKELDN_L2=tap` with `CAP_NET_ADMIN`. The built-in userspace stack is the default.
 
 ### The host watchdog
 
-The host sends ALIVE every second (`esp32.ALIVE_EVERY`) to firmware 1.4.0 and later. The first ALIVE after a HELLO arms the watch; HELLO disarms it, so a host that never
-sends ALIVE is never watched. Armed, a board out of idle that reads no host command for 5 s
-(`HOST_SILENT_US`) runs STOP's teardown: an access point stops beaconing and its stations drop, a
-station disconnects. It then discards every message for the host, uncounted, until the host sends a
-command again; otherwise each queued message costs a 500 ms write, a `wire_dropped` and a
-constant `flash3` on the LED. With the host killed during a FireRed trade room, the console shows
-2318-0006 and a later JOIN search lists no host.
+When the host was killed during a FireRed trade room, the board watchdog brought the network down.
+The console showed 2318-0006, and a later JOIN search listed no host.
 
 ### Standby
 
-From firmware 1.10.0 a board in idle that has read no host message for 30 s (`STANDBY_AFTER_US`)
-calls `esp_wifi_stop`. In idle the receiver otherwise runs without pause, in promiscuous mode with
-power save off. The first host message of any kind runs `esp_wifi_start` before it is handled: on a
-classic ESP32 the first HELLO after 36 s of silence took 8.2 ms against 1.6 ms awake, and the radio
-then heard 81 to 315 frames per channel in 3 s of census. A host in a run
-sends ALIVE every second, so the board never sleeps under one; a stored beacon and a hosted network
-are out of idle and stay up. The CPU clock is unchanged. The LED breathes at peak 12 over 8 s
-instead of peak 50 over 4 s. The current drawn in standby has not been measured.
+An idle board can stop its radio after host silence. On a classic ESP32 the first HELLO after
+36 s took 8.2 ms against 1.6 ms awake. It then heard 81 to 315 frames per channel in 3 s of census.
+Standby current has not been measured.
 
 ## Portable beacon
 
@@ -212,32 +145,14 @@ at each start and rises by one per fragment, as `set_application_data` raises it
 `tests/test_esp32_beacon.py` compiles `advert.c` and compares its frames with the LDN library's,
 byte for byte, for protocols 1 and 3.
 
-| offset | size | field (little-endian) |
-|---|---|---|
-| 0 | 4 | `PKSA` |
-| 4 | 1 | layout, 1 |
-| 5 | 1 | kind, 1 (an advertisement cycle) |
-| 6 | 2 | image length, CRC included |
-| 8 | 1 | channel |
-| 9 | 6 | BSSID |
-| 15 | 32 | SSID, as AP_START takes it |
-| 47 | 16 | data key |
-| 63 | 1 | max stations |
-| 64 | 16 | advertise key |
-| 80 | 40 | advertisement header: network id, version, format, u16 BE size, u32 BE nonce |
-| 120 | 2 | `interval_ms`, 20 to 1000 |
-| 122 | 2 | `dwell_ms`, at least `interval_ms` |
-| 124 | 1 | fragments, 1 to 8 |
-| 125 | 1 | screen commands, 0 to 4 |
-| 126 | 2 | zero |
-| 128 | | per fragment u16 length and the advertisement's plaintext; per screen command u16 length and a DISPLAY payload |
-| end | 4 | `zlib.crc32` of everything before it |
+The [image codec](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/ldn/portable.py) and the [firmware reader](https://github.com/Decryptu/pokeldn/blob/main/firmware/esp32/main/advert.c)
+define the stored format.
 
-The image holds the advertise and data keys derived for its one network, never `prod.keys`. An image
-is at most 12288 bytes. A XIAO ESP32S3 on firmware 1.9.1, alone after a power-up, delivered a Sword
-Mystery Gift Pokemon to a retail Sword. From firmware 1.9.1 the stored image is read from NVS before the board answers
-its first command; 1.9.0 answered a BEACON QUERY sent right after a port open with "none stored". A board left on a computer's USB with no app open starts the beacon as on a
-charger.
+The image contains only the keys derived for its network. A XIAO ESP32S3 on firmware 1.9.1
+delivered a Mystery Gift Pokemon to retail Sword after powering up on its own. Firmware 1.9.0
+reported “none stored” when queried immediately after opening the port. Version 1.9.1 reads
+the stored image before answering. A board plugged into a computer with the app closed
+starts the beacon as it does on a charger.
 
 ### A host image
 
@@ -723,29 +638,13 @@ count mismatch. It reproduces neither the console's acknowledgements nor its Wi-
 
 ## Running
 
-`POKELDN_RADIO=esp32:<port>` puts every launcher's `ldn` calls on the board. `esp32:auto` takes the
-only USB serial port present and refuses to choose between several, since opening a port can reset
-its board. The port is opened once per process with DTR and RTS released; a CP2102 board on macOS
-resets on open regardless. A board that
-does not reset keeps the previous `BAUD`, so the host tries HELLO at 115200, `POKELDN_ESP32_BAUD`,
-921600 and 1500000 in turn before switching to the requested rate.
-On Windows a COM port opens exclusively (`PermissionError(13, 'Access is denied.')`), so the launcher
-closes a silent board's port before retrying, and a board unplugged mid-run ends it with `[esp32] The
-board disconnected from USB`. With a CP2102, RTS asserted alone holds EN low and the board stays
-silent. A board in ROM download mode never answers HELLO.
+Set `POKELDN_RADIO=esp32:<port>`, or use `esp32:auto` with one USB serial board attached. The
+board runs without root and reaches consoles on 2.4 GHz. Use `POKELDN_ESP32_TRACE=FILE` for a
+serial trace.
 
-On the board the launchers skip every nl80211 step (`--phy auto` resolves to `esp32`), need no root
-and inject no beacons; a joiner's `--mac` becomes the board station's address. A console hosting on
-5 GHz cannot be reached.
-
-`POKELDN_ESP32_TRACE=FILE` appends every serial message, one line each: Unix time, `>` (host) or `<`
-(board), type and payload in hex.
-
-`tools/ldn/esp32_first_contact.py` checks a new board (`--flash` writes the build, then HELLO,
-STATUS, an idle scan counting LDN action frames per channel, and with `--keys` a decrypting scan);
-`tools/ldn/esp32_sniff.py` runs a second board as a sniffer; `tests/test_esp32.py` runs the LDN
-host and station on two simulated boards (`pokeldn.ldn.esp32_sim`). A CH9102 or CH343 bridge
-enumerates as CDC ACM (`/dev/ttyACM0`, `/dev/cu.usbmodem*`).
+A CP2102 board on macOS resets when its port opens, even with DTR and RTS released. Asserting RTS
+alone holds EN low. A board in ROM download mode stays silent, and Windows opens a COM port
+exclusively. A CH9102 or CH343 bridge enumerates as CDC ACM (`/dev/ttyACM0`, `/dev/cu.usbmodem*`).
 
 ### A board that decodes no OFDM
 
@@ -763,7 +662,7 @@ The ELEGOO board (ESP32-D0WD-V3 rev 3.1, CP2102, 921600 baud) trades with retail
 in every title, as station and access point, and delivers FireRed and Sword Mystery Gifts. The XIAO
 ESP32C3, ESP32C6 (ceramic antenna) and ESP32S3 complete FireRed trades in both roles and Sword host
 trades, the C6 also Scarlet host trades; an ESP32-S3 on Windows completes a FireRed joiner trade
-([PR 2](https://github.com/Decryptu/pokeldn/pull/2)). The [Android app](../examples/android/README.md)
+([PR 2](https://github.com/Decryptu/pokeldn/pull/2)). The [Android app](https://github.com/Decryptu/pokeldn/blob/main/examples/android/README.md)
 hosts FireRed through a XIAO ESP32C6 at 51.1 parent slots a second once its Python threads are pinned
 to one performance core.
 

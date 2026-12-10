@@ -169,17 +169,6 @@ own script while bound: bound to a static encounter's object, the script replace
   `additionalPhrases` (SaveBlock1 + 0x2F10, one more Easy Chat word) and `enigmaBerry` (+0x30EC). The
   `VAR_ENIGMA_BERRY_AVAILABLE` it sets is read nowhere else in FRLG.
 
-## How it is wired
-
-- `pokeldn/frlg/rom/mystery_event.py`: opcodes, assembler, disassembler (`describe`), and `run()`,
-  the simulator the offline client uses.
-- `pokeldn/frlg/gift/mg_script.py`: `CLIENT_SCRIPT_SAVE_CARD_AND_MEVENT` (no card held: card, delivery
-  script, event), `CLIENT_SCRIPT_RUN_MEVENT` (card already held: the event alone, nothing tossed),
-  `CLIENT_SCRIPT_MEVENT_DONE` (the shared success tail).
-- `pokeldn/frlg/gift/mg_server.py`: `SCRIPT_SEND_MYSTERY_EVENT` with `SVR_LOAD_MEVENT` and
-  `SVR_READ_MEVENT_STATUS`; the status lands in `server.mevent_status` and the host log.
-- `pokeldn/frlg/gift/gift_composer.py`: `WonderGift.mevent` validates assembled bytes.
-
 # Native ARM code
 
 ```c
@@ -214,24 +203,8 @@ The app's Mystery Gift builder assembles ARM source with the same toolchain
 before it is sent. `.pokegift` files carry compiled ARM bytes, cartridge targets and response
 settings. [Mystery Gift files](gifts.md#console-code) documents packaging and sharing.
 
-- `asm/*.s`, one ARM source per payload, assembled by `scripts/gen_buffer_scripts.py` into the
-  committed `pokeldn/frlg/rom/buffer_payloads.py`; `tests/test_buffer_script.py` re-assembles and
-  compares when `arm-none-eabi-as` is installed.
-- `pokeldn/frlg/rom/buffer_script.py`: registry, validation, and `emulate()` / `emulate_repeating`,
-  which run a payload under unicorn on the GBA memory map with the console's three arguments; one that
-  faults or never returns 1 never reaches the air.
-- `pokeldn/frlg/gift/mg_script.py`: `CLIENT_SCRIPT_RUN_BUFFER` (recv, run, load the return channel,
-  send, recv the next script) and `CLIENT_SCRIPT_BUFFER_SUCCESS`.
-- `pokeldn/frlg/gift/mg_server.py`: `SCRIPT_RUN_BUFFER_SCRIPT`. No card and no toss prompt; a held
-  Wonder Card is kept.
-- Both simulated consoles, written from the decomp independently, execute the payload with per-frame
-  re-entry: `pokeldn/frlg/gift/mg_client.py` and `ConsoleClientModel` in
-  `tests/test_mystery_gift_flow.py`.
-
-Offline first, every time:
-
-    ./.venv/bin/python -m pytest tests/test_buffer_script.py -q
-    ./.venv/bin/python -m pytest tests/test_mystery_gift_flow.py -q
+The offline tests in `tests/test_buffer_script.py` and
+`tests/test_mystery_gift_flow.py` exercise payload assembly and the simulated console.
 
 On hardware the console waits on Mystery Gift -> Wonder Cards -> Friend and joins the host. In the
 run lines below, `HOST` stands for

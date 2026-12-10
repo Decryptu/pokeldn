@@ -75,7 +75,7 @@ def add_host_arguments(parser, *, option_defaults=None, ldn_defaults=None,
         help="use Pia-backed send-once block delivery (recommended); "
              "--no-trust-pia enables diagnostic RFU retransmits")
     parser.add_argument("--verbose", action="store_true",
-                        help="show detailed protocol logging instead of milestones")
+                        help="show packet logs with the emulator transport (--over-ip)")
     parser.add_argument(
         "--live", action=argparse.BooleanOptionalAction, default=live_default,
         help="host for a real Switch")

@@ -95,7 +95,7 @@ jobs:
           python -m pytest -q -W error
           tests/test_documentation.py tests/test_plugin_surface.py
           tests/test_switch_key_installer.py tests/test_release.py
-          tests/test_references.py
+          tests/test_references.py tests/test_repository_rules.py
           tests/test_app_runtime.py::test_packer_uses_tracked_defaults_and_requires_firmware
 
   test:

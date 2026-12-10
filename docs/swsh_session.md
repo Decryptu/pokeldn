@@ -31,13 +31,9 @@ row); the create/join call is `0x183fd10` from `0x006ca914..0x006ca93c`.
 
 ## Reading the cartridge
 
-    ./.venv/bin/python tools/switch/xci_read.py <the.xci> --keys prod.keys --type Program
-    ./.venv/bin/python tools/switch/xci_read.py <the.xci> --nca 87e41bc8 --exefs 0 --extract main
-    ./.venv/bin/python tools/switch/nso_read.py main
-    ./.venv/bin/python tools/switch/rtti_names.py main.bin 0x1900fc0 --rodata 0x1901000:0x24da168
-
-`main` is text 0..0x1900fc0, rodata to 0x24da168, data to 0x2635f38. Method:
-[Reverse-engineering a Switch title](switch_re.md).
+Use [the Switch extraction workflow](switch_re.md#from-an-xci) with Program NCA
+`87e41bc8` for this cartridge. Shield's decompressed `main` has text through
+`0x1900fc0`, rodata through `0x24da168`, and data through `0x2635f38`.
 
 `/bin/message/<Language>/common/*.dat` use the Gen 6/7/8 message container: line *n*'s key starts at
 `0x7C89 + n * 0x2983` and rotates left 3 per character (every line ends in `0x0000`). The `.tbl` is
@@ -334,7 +330,6 @@ that matches them, whatever its code: the LAN host and joiner serve coded and un
 
 ## Operational notes
 
-- Never pass `--verbose` live; use `--capture FILE`.
 - The console's channel changes between sessions (1 and 6 seen); the scan keeps the busiest
   ([channels](ldn.md#channels)).
 - `0x2D0` (allocations at `0x006a970c`, `0x006a9740`) is the session singleton's size

@@ -8,35 +8,11 @@ over local wireless: the game's trade host offers a fresh legal copy, as a train
 gift, and the console's player trades a Pokemon back, which goes to Received. A gift that names its
 receiver is made for the console's own save ([Made for the receiving player](#made-for-the-receiving-player)).
 
-| game | tool | the host it is | offer flag |
-|---|---|---|---|
-| Let's Go | `lgpe-gift-host` | Trade (Host), `bin/lgpe_host.py` | `--offer` |
-| Brilliant Diamond/Shining Pearl | `bdsp-gift-host` | Trade (Host), `bin/bdsp_host.py` | `--offer` |
-| Legends Arceus | `pla-gift-host` | Trade (Host), `bin/pla_host.py` | `--trade-box-record` |
-| Scarlet/Violet | `sv-gift-host` | Trade (Host), `bin/sv_host.py` ([Hosting for a console](sv.md#hosting-for-a-console)) | `--trade-offer` |
-| Legends Z-A | `za-gift-host` | Trade (Host), `bin/za_host.py` | `--trade-offer` |
-
-Each tool is its game's Trade (Host) with up to six event Pokemon in trade order
-(`catalog.simulated_gift`); the host keeps the session between trades.
+The desktop **Mystery Gift – Simulated** tools use the local trade host for each game.
 
 ## The gifts
 
-PKHeX.Core embeds every distribution its legality check knows, one table per game; nothing is
-downloaded. The PKHeX service's `gift_events` lists a table's Pokemon cards (eggs and item cards left
-out), newest first by `EncounterServerDate.GetDistributionWindow`, undated cards last, card ID ordering
-cards of one day and the undated ones. PKHeX.Core
-26.12.2 holds:
-
-| game | table | gift Pokemon | opened | HOME's | Your OT |
-|---|---|---:|---|---|---:|
-| Let's Go | `MGDB_G7GG` | 15 | undated, but for HOME's Meltan (11 Feb 2025) | Meltan (9028) | 3 |
-| Brilliant Diamond/Shining Pearl | `MGDB_G8B` | 9 | 18 May 2022 to 27 Jan 2025, 5 undated | Turtwig, Chimchar, Piplup (9015 to 9017), Manaphy (9026) | 3 |
-| Legends Arceus | `MGDB_G8A` | 11 | 27 Jan 2022 to 27 Jan 2025 | Rowlet, Cyndaquil, Oshawott (9018 to 9020), Enamorus (9027) | 3 |
-| Scarlet/Violet | `MGDB_G9` | 107 | 17 Nov 2022 to 1 Nov 2026 | Sprigatito, Fuecoco, Quaxly (9021 to 9023), Meloetta (9024), Garchomp (9035) | 29 |
-| Legends Z-A | `MGDB_G9A` | 28 | 14 Oct 2025 to 12 Nov 2026 | Chikorita, Tepig, Totodile (9031 to 9033), Volcanion (9034) | 21 |
-
-A gift's key is `card-species-form`, plus the Tera type on Scarlet/Violet (`0503-964-0-10` is
-Gavin's Palafin). Scarlet/Violet's card 1521 holds eighteen Mew, one per Tera type.
+The gift list comes from the embedded PKHeX distribution tables. Updating PKHeX can change it.
 
 The tool lists each gift as the Settings trainer would receive it (PKHeX's `ConvertToPKM`): the card's
 OT and language where the card fixes them, otherwise Your OT, with level, Tera type, shininess, held
@@ -106,37 +82,10 @@ a save receiving its own OT clears the handler and PKHeX then refuses it
 ([What a trade rewrites](sv.md#what-a-trade-rewrites)). The app passes each offer as `--gift-event KEY`
 (`command._args`).
 
-At launch the host asks `gift_event` for the card under the probe trainer `for_receiver.PROBE`,
-which tells whether the card names its receiver (`your_ot`) and starts the service. The five hosts
-share `pokeldn.for_receiver`, whose `ReceiverGift` stands where an online partner would
-([In a launcher](online.md#in-a-launcher)). The same `ReceiverGift` makes a trade offer the player
-gave the receiver as original trainer ([Original trainer](gui.md#original-trainer)), retraining the
-offer itself where a gift is made again from its card.
-
 ### Whose save it is
 
-The offered Pokemon names the save when the save caught it: original trainer (handler 0), one of the
-game's versions, not an egg. It gives OT name, 16-bit TID and SID, gender, language and version
-(`for_receiver.own_trainer`), read on a worker thread (`Service.owner`; Scarlet/Violet in Python,
-`for_receiver.sv_owner`).
-
-| game | Your OT cards | the console's offer | versions |
-|---|---|---|---|
-| Let's Go | Meltan (1501), Melmetal (1502), both for Simplified Chinese saves alone; Mew (2001) | kind 2 + 2r in trade r, an encrypted 232-byte PB7 | 42 Pikachu, 43 Eevee |
-| Brilliant Diamond/Shining Pearl | HOME's Turtwig, Chimchar, Piplup (9015 to 9017) | 0x13, an encrypted 328-byte PB8 | 48 Brilliant Diamond, 49 Shining Pearl |
-| Legends Arceus | HOME's Rowlet, Cyndaquil, Oshawott (9018 to 9020) | selector 4, an encrypted 376-byte PA8 | 47 |
-| Scarlet/Violet | 9 cards, Mew (1521) and Pikachu (1501) among them | the 348-byte body of `80 00 02 00` ([The record a trade message carries](sv.md#the-record-a-trade-message-carries)) | 50 Scarlet, 51 Violet |
-| Legends Z-A | Charizard (1607), Ralts (1601) | the 354-byte pick | 52 |
-
-Otherwise the console's session names the save before any Pokemon (`for_receiver.hear`):
-
-| game | the console's message | what it names |
-|---|---|---|
-| Let's Go | kind 1, the save's MyStatus block ([Kind 1](lgpe_session.md#the-games-messages-on-the-reliable-protocol), `pb7.first_trainer`) | id pair, version, gender, language, name |
-| Brilliant Diamond/Shining Pearl | 0x24 `TradeTranerData`, as the trade opens ([The Pokemon](bdsp_trade.md#the-pokemon), `room.traner_trainer`) | id pair, version, language, name |
-| Legends Arceus | its 0x81 data exchange record, the save's MyStatus block ([The game's reader](pla.md#the-games-reader-and-the-pre-handler-phase), `data_exchange.read_trainer`) | id pair, version, gender, language, name |
-| Scarlet/Violet | record 1 of its identity block, on the 0x81 port of its station index ([The records](sv.md#the-records), `sv_host.identity_chunk`, `reference.identity_trainer`) | id pair, version, gender, language, name |
-| Legends Z-A | the 1400 identity ([The game's own exchange](za.md#the-games-own-exchange), `reference.identity_trainer`) | id pair, gender, language, name |
+An offer caught by the receiving save supplies its own trainer information.
+If the offer came from another save, the launcher's session identity supplies what it can.
 
 Brilliant Diamond/Shining Pearl's session never names the gender
 ([The model](bdsp_protocol.md#the-model)); the offered Pokemon does, as original trainer or as the

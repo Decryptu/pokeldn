@@ -159,38 +159,11 @@ a Pokemon the app builds for a trade is. No trade screen asks.
 | built in the app | the trainer in Settings | the save of the console it is traded to | when built; on, during the trade, before the offer goes out |
 | a Pokemon file, a banked Pokemon | its own | its own | never |
 
-When the console names no save, or PKHeX refuses the Pokemon under that trainer (an event with a fixed
-one), the launcher sends it as built and the app says so in a pop-up (`for_receiver.own_text`).
+If the app cannot identify the receiving trainer or PKHeX rejects the change, the offer goes
+through as built and the app explains why. A shiny stays shiny. A new trainer can change IVs and
+size when the encounter needs to be rerolled. The setting is skipped for Send it back.
 
-A shiny keeps its shine under the new trainer (services/pkhex `Retrain`). From Gen 7 the PID's high half
-moves. An encounter that ties the PID to other values (a Gen 3 PID method, a Sword/Shield overworld or static
-seed) or the record to its trainer's bytes (a Max Lair catch's OT name, an evolved Gen 3 Pokemon's nickname)
-is rolled again by the encounter for the new trainer, nature and gender kept where it can (`Reroll`); its
-IVs and size change. A Pokemon the new trainer could never have (an event, an in-game trade, a BDSP honey
-tree Munchlax) is refused and goes as built.
-
-With the setting on, the app passes each built offer as `--receiver-owns N`, its place in the
-queue from 1 (`command._args`); every trade launcher takes it (`tests/test_gui_catalog.py`). The
-console's own link data names its save before our offer goes out:
-
-| launcher | what names the save |
-|---|---|
-| FireRed/LeafGreen, both roles | the console's LinkPlayer, before the party blocks |
-| Sword/Shield, both roles | MyStatus (0x814) in the console's live snapshot, before ours goes out |
-| Let's Go joiner | the host's first message |
-| BDSP joiner | `TradeTranerData`; the gender, which it lacks, from the Pokemon the console shows |
-| Legends Arceus joiner | the host's data exchange record, before the trade box opens |
-| Scarlet/Violet joiner | identity record 1, before the first offer |
-| Legends Z-A joiner | the host's identity |
-| Let's Go, BDSP, Legends Arceus, Scarlet/Violet, Legends Z-A hosts | a Pokemon the console offers that its save caught, else the session, as for a [gift made for the receiving player](gift_simulated.md#whose-save-it-is) |
-
-A gender the link data lacks comes from the Pokemon the console showed, then from the offer's own
-record (`for_receiver.trainer_from`); a retrain writes no language, so an unreadable language byte
-stops nothing. A record PKHeX refuses during the trade goes as given,
-with a log line and a pop-up (`for_receiver.remake`, `ReceiverGift`). Send it back returns our offer to
-us, so `--trade-back` leaves the marks unused. A retrain takes under 3 ms per record once the PKHeX
-service is up, which every launcher's offer check at launch does, so the launchers run it inside
-their loop.
+A retrain took under 3 ms per record with the PKHeX service already running.
 
 ### Find your trainer
 
@@ -380,20 +353,11 @@ the bank or trading it still follows Allow non-legal Pokemon.
 
 ### Names a game refuses
 
-A record whose only refusal is a name is cut until PKHeX accepts it (helper `RepairNames`), on a
-dropped file, a bank import, a move between games and a launcher's offer; each change is shown to the
-player and printed by the launcher.
-
-| refusal | repair |
-|---|---|
-| `OTLong`: the original trainer name is past `Legal.GetMaxLengthOT` | cut to the limit: 12 characters, 6 for a Japanese, Korean or Chinese language record |
-| `WordFilterTooManyNumbers_0` on the original trainer | digits after the fifth (fourth before Gen 6) dropped |
-| any nickname refusal | the nickname cleared to the species name |
-
-A Latin name of 7 to 12 characters on a Japanese-language record is `OTLong`; a player's Pokemon GO
-record was refused this way before the repair.
-The repair keeps the record unchanged when the cut name is still refused. A name typed in an editor
-is never cut. Under Allow non-legal Pokemon nothing is cut.
+When a name alone makes a Pokémon illegal, the app can shorten a trainer name or reset a nickname
+during import, conversion, or offer preparation. The app reports any change. An imported Pokémon GO
+record with a long Latin trainer name and Japanese language was one case that needed the repair.
+Names entered in an editor are kept as typed. The repair is skipped when **Allow non-legal Pokémon**
+is enabled.
 
 ### The HOME tracker setting
 
@@ -629,40 +593,12 @@ amber and takes [the HOME tracker setting](#the-home-tracker-setting)
 
 ## Private logs
 
-Settings, Hide personal details in logs (default on) masks shown and copied logs
-(`pokeldn/app/redact.py`):
-
-| masked | shown as |
-|---|---|
-| home folder in a path | `~` |
-| iOS app container | `<app>` |
-| device half of a MAC | `**:**:**` |
-| quoted value after `ot_name`, `ht_name`, `OT`, `nickname`, `trainer`, `player`, `name` (except `POKELDN`, `PKLDN`) | `***` |
-| value after `TID`, `SID`, `trainer_id` | `***` |
-| a seen trainer name, and the Settings one, as a whole word | `***` |
-
-Session records (`captures/`) are unmasked. Link-local addresses stay.
+Settings, Hide personal details in logs (default on) masks shown and copied logs. Saved session captures remain unmasked.
 
 ## Pop-ups
 
-Runs, child processes and the app can open pop-ups over any page (`pokeldn.popup`, plugin API 1.2).
-
-| kind | callback |
-|---|---|
-| `acknowledge(title, text)` | `on_ack` |
-| `confirm(title, text, agree, disagree)` | `on_agree`, `on_disagree`, `on_dismiss` |
-| `choose(title, text, options)` (1.7, 2 to 8 options) | `on_choice(index)`, `on_dismiss` |
-
-Options: `id` (reopening an open id replaces it and drops its callbacks) and `tone` (`info`,
-`warning`, `error`). Opening returns the id; callbacks run on the answer thread unless
-`set_dispatcher(dispatch)` is set. `cancel(id)` closes one. 32 unanswered pop-ups raise
-`RuntimeError`. Without an app (`available()` false) a pop-up is a `[pop-up]` output line.
-
-`runner.Process(..., popups=app.popups)` sets `POKELDN_POPUPS=1`; the child writes `[popup]` and JSON
-on stdout and reads `[popup] {"id", "n", "answer"}` on stdin (`pokeldn.app.runner.child`); `n` makes
-a late answer to a replaced pop-up fire nothing. `pokeldn.app.popups.Manager` keeps them,
-`gui.popups.Dialogs` draws them. The app's own pop-ups report a failed update, a disabled plugin and a
-receiver gift sent with the Settings trainer ([The trade](gift_simulated.md#the-trade)).
+Launchers and plugins can open dialogs. Plugin authors can use the
+[popup API](plugins.md#the-api-version-1).
 
 ## Run status
 
@@ -677,21 +613,8 @@ button was pressed. Browsing to another tool during shutdown leaves that choice 
 
 ### When a run fails
 
-`pokeldn.app.failure` reads the run's lines and names one cause, with the page that fixes it:
-
-| cause | what it matches | button |
-|---|---|---|
-| the board dropped | `[esp32] The board's USB connection failed`, `the board left USB` | Board |
-| port in use | `Resource busy`, `Access is denied`, errno 13 | Board |
-| firmware mismatch | `board speaks protocol N, host speaks M` | Board |
-| board silent | no reply to HELLO, the port's device gone | Board |
-| a key missing | `prod.keys has no NAME` (`ldn.MissingKey`) | Settings |
-| the join failed | `the board could not join` | |
-| no console | `[link] waiting` and never `[link] joined`, no trade done | |
-| anything else | a traceback and a non-zero exit | Copy the log |
-
-The first matching line names the cause. A run the player stopped, or one that completed a trade,
-reports nothing. A Mystery Gift beacon (`Tool.joins` false) is never blamed on the console.
+The Session panel gives the first diagnosed cause and can take you to Board or Settings.
+Use **Copy the log** when the panel cannot diagnose the failure.
 
 ### Retry failed trades
 
@@ -724,26 +647,11 @@ The faintest text colour, `#98989D`, keeps 4.8:1 contrast on the lightest surfac
 
 ## Performance
 
-The interface must stay smooth on a computer with a weak GPU or a software renderer, and on a slow CPU.
-
-| cost | rule |
-|---|---|
-| Flet 1.1's desktop client renders with Impeller, Flutter 3.47's default; on a weak GPU it draws slower than Skia, the renderer of Flet 1.0 | the desktop app sets `FLET_NO_IMPELLER=true` before it starts the client, which then renders with Skia |
-| a backdrop blur reruns over its whole area on every repaint, a menu row's hover included | only glass that floats over scrolling content blurs (`t.glass(floating=True)`, the toolbar notch); a panel on the bare checkerboard is the flat `GLASS_ON_GRID`, the blurred grid's mean colour |
-| an event handler that calls no `update()` ends in Flet's automatic update, a diff of the whole page in Python (800 controls on the Games page: 5 to 60 ms on an M4) | a handler that changes nothing, or updates what it changes, calls `ft.context.disable_auto_update()`: the page key handler when no shortcut takes the key, size and scroll handlers, a text field's `on_change` |
-| Flet sends window focus and theme changes to Python even with no handler, each ending in a whole-page diff | the page's lifecycle and brightness handlers disable the automatic update; a resize updates only when the layout changes |
-| a control's `update()` diffs its whole subtree, so changing a scroll fade's gradient or a padding walked the whole tool body (8 to 13 ms) | `t.update_own(control)` sends the control's own properties and its children's, 0.3 ms; a deeper change waits for the next ordinary update |
-| a field grid built at width 0 re-lays itself, a walk of its subtree, at its first size event | a `Flow` starts at the width the last grid of its tile size measured |
-| an update or plugin-update check redrew the rail with a page update | it updates the rail alone |
-| a tool field's `on_change` fires per key | the value is stored at once; the settings save and the session panel's redraw run 0.25 s after the last key (`GamesView.settle`) |
-| a session-panel refresh rebuilt the checklist and action button and assembled the hidden launcher command | the checklist and button are reused until their contents change, and the command preview is assembled while visible |
-| validating a sprite and finding its visible bounds could decode it twice when sanitizing it changed its bytes | the cache uses one decode for both and saves cleaned older PNGs so their indexed bounds can be reused on the next launch |
-| Flet samples scroll and size events every 10 ms, each a message to Python | a faded list samples every 100 ms |
-| a Pokemon's More options asks PKHeX for its legal abilities, balls and encounters (0.6 to 0.9 s on an M4 for Scarlet/Violet and Sword/Shield), and drew four move boxes of 700 rows each: 2,700 controls in one patch | picking a species reads them ahead while the panel is shut; a searchable dropdown of 100 rows or more (`t.LAZY_FROM`) is drawn holding its value alone, and `t.fill` sends the whole list one box per patch once the form is on screen. More options adds 145 controls at once. A list that arrives on the box's first focus rebuilds the field and drops the typed keys |
-| a long list in one patch (a 122-Pokemon bank: 1,800 controls; the Pokedex grid; the GTS listings; More options with its four 700-row move lists) is laid out by the window in one frame, which freezes it, and a skeleton sent in the same frame never shows | `draw_in_steps` draws the list a slice a frame with `skeleton*` shapes standing for the rest, in the page's own layout; More options replaces its skeleton two parts a frame and fills its long lists one box a frame (`one_per_frame`) |
-| the controller-board poll runs every 6 s for the app's lifetime | Windows asks cfgmgr32 in process (`board.present_usb_ids`); the PowerShell CIM query is the fallback |
-
-`tools/gui_patch_profile.py LOG` runs the interface with each patch's time and control count and each event logged.
+`python tools/gui_patch_profile.py LOG` records patch times, control counts and events.
+On an M4, a whole-page Flet update with 800 controls took 5–60 ms. Updating a scroll fade
+and walking the full tool subtree took 8–13 ms, versus 0.3 ms for the shallow update.
+Fetching legal offer options from PKHeX for Scarlet/Violet or Sword/Shield took 0.6–0.9 s.
+A software renderer or a low-end GPU can expose stalls that are hard to see on faster hardware.
 
 ## Progress
 
@@ -753,33 +661,14 @@ title. `[save]` lines draw the same bar.
 
 ## Updates
 
-At launch the app asks `api.github.com/repos/Decryptu/pokeldn/releases/latest` (5 s timeout). A
-`vX.Y.Z` tag above `pokeldn.__version__` adds an Update entry with Update now or Download.
+**Update now** installs a release in place and preserves unrelated files. **Download** is
+available when in-place installation is unavailable, including for source checkouts and
+unwritable installations. A managed Windows installation can request administrator approval.
 
-Update now (`pokeldn.app.update`) downloads the platform archive and `SHA256SUMS` into `update/`,
-refuses a checksum mismatch, unpacks (`ditto -x -k`, `tarfile` `data` filter, `zipfile`), and starts
-`pokeldn --apply-update NEW TARGET PID VERSION` (`gui/updating.py`). The helper waits for the old app
-to quit (and on Windows for its processes), moves the entries a packed app ships (`pokeldn.exe`,
-`_internal`, `Contents`, and every top-level name of the new archive) into `.<name>.old` beside the
-folder, copies the new ones in and opens it; any other entry in the folder stays where it is, and any
-failure restores the old app. The new app reads `update/outcome.json` once. The checksum
-detects corruption and does not authenticate the release.
-
-| situation | behaviour |
-|---|---|
-| pre-release, draft, odd tag | not offered |
-| no network | Check now says GitHub did not answer |
-| Updates off in Settings | no launch request |
-| no archive or `SHA256SUMS`, a source checkout, App Translocation, an unwritable folder (macOS, Linux) | Download only |
-| Windows, `C:\Program Files` | Update now behind UAC (`ShellExecuteExW` `runas`) |
-| Windows, the root of another drive (`D:\pokeldn`) | Update now without UAC: the swap only adds folders beside the app, which a volume's root allows users. A release before 0.34.0 probed the root with a file, asked for UAC there, and a standard user's update stopped on "Windows did not give pokeldn permission to change D:\"; from such a release the next version is downloaded once by hand |
-| Windows, a mapped or `subst` drive | the drive letter is kept; the helper finds the old app's processes under either spelling; behind UAC the helper gets the folder the letter stands for, since an elevated process sees no letter the user's session mapped |
-| the app's folder holds entries a packed app does not ship (a `Received` or `Bank` folder kept beside the exe, `pokeldn.exe` and `_internal` loose on a Desktop) | Update now; only the app's own entries are replaced. Releases up to 0.66.8 offered Download only here, and from one of them the next version is downloaded once by hand |
-| a session, flash or cleanup running | asks to finish first |
-
-`scripts/check_update.py ARCHIVE FOLDER` tests a packed app's update against 127.0.0.1;
-`POKELDN_UPDATE_URL` replaces the endpoint (`tests/test_app_update.py`). Whether macOS asks for App
-Management permission in `/Applications` is unmeasured.
+Before updating, finish any session or firmware flash. The app verifies the archive checksum.
+Windows versions before 0.34.0 may need a manual download for installs on a secondary drive.
+Versions through 0.66.8 may need one when the install folder also contains personal files.
+Whether macOS asks for App Management permission in `/Applications` is unmeasured.
 
 ## Duplicating a trade
 
@@ -797,10 +686,7 @@ PID the save already holds. A Pokemon from a file is copied byte for byte.
 | Board Firmware card | a pokeldn `.bin` |
 | any path field | the file, or its folder |
 
-Flet 1.0.2's client takes no drops; `scripts/build_client.py` builds Flet's client with
-`gui/flet_drop` ([desktop_drop](https://pub.dev/packages/desktop_drop)) into `gui/client/<platform>`,
-using the Flutter version `python -m flet_cli.cli --version --json` names, with a macOS deployment
-target of 12.0. Without it `gui/main.py` runs Flet's own client, without drops.
+A source checkout needs the optional custom client below to accept drops.
 
 ## The docs page
 

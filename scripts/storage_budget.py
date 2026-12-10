@@ -4,7 +4,7 @@
     python3 scripts/storage_budget.py          # sizes, largest folders; exit 1 when over budget
     --hook session | --hook bash               # the Claude Code hooks in .claude/settings.json
 
-CLAUDE.md, Storage budget. Standard library only: /usr/bin/python3 runs it as a hook.
+Standard library only: /usr/bin/python3 runs it as a hook.
 """
 import argparse
 import json

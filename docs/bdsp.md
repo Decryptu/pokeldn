@@ -25,14 +25,6 @@ Working on retail hardware:
 | record mixing, battle lobby | up to the console's record and its six chosen Pokemon |
 | Grand Underground | a character walks on the floor; the console's secret base is read out |
 
-## Pages
-
-| page | contents |
-|---|---|
-| [Joining and the Pia layer](bdsp_session.md) | the advertisement, the passphrase, the seat, the packet format, the key hierarchy, the mesh handshakes, and hosting |
-| [The game protocol](bdsp_protocol.md) | the 65 messages BDSP speaks, the Union Room, and controlling a character |
-| [Trading](bdsp_trade.md) | the trade flow, the PB8, the save, and the disconnect penalty |
-
 ## Unresolved
 
 - Why a 0x08 with no battle recruited leaves a retail console's screen unchanged, when the code reads

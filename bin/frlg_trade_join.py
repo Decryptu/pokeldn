@@ -454,7 +454,7 @@ def build_parser():
                     help="(live) override the RFU connection id (hex, e.g. 7036) sent in the emulator "
                          "connect ('C') frame. Default: a random nonzero id - any nonzero value works. "
                          "--parent-pid is a deprecated alias.")
-    ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--verbose", action="store_true", help="show packet logs in replay mode")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--live", action="store_true", help="join the real Switch")
     mode.add_argument("--replay", metavar="capture", help="offline: replay a capture's host stream")
@@ -506,6 +506,8 @@ def _build_run_config(ap, args):
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
+    if args.live and args.verbose:
+        ap.error("--verbose requires --replay; use --capture for a live run")
     if args.party and not getattr(args, "print_effective_config", False):
         args.party = [pokemon_service.prepare_file("frlg", p) for p in args.party]
     run_config = _build_run_config(ap, args)

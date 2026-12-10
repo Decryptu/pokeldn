@@ -197,6 +197,8 @@ def main(argv=None):
     parser = build_parser(
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
+    if args.verbose and not args.over_ip and not args.print_effective_config:
+        parser.error("--verbose is unavailable in live mode; use --capture")
     trade_back.check(parser, args, "party", "--online", "--colosseum", "--union-room")
     if args.online:
         # The consoles see each other's parties; ours only fills the trainer card's slot.

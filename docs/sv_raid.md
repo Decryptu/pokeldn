@@ -16,58 +16,22 @@ the same code at the same offsets ([docs/sv.md](sv.md)).
 
 ## Hosting
 
-The host advertises scene 7, four participants and Link Code 4970. The console joins from
-X, Poke Portal, Tera Raid Battle, offline search. `--raid-seed` with the four context flags picks the
-raid ([The seed](#the-seed)), `--raid-pokemon` is the party record our player brings (PKHeX checks
-it), and `--raid-reward ITEM:QUANTITY`, repeated, replaces the seed's rewards with rows of items the
-Scarlet/Violet bag holds (the PKHeX helper's `bag` list: every pouch but the key items, unreleased
-items out). `--raid-partner TRAINER`, up to once for each slot the consoles leave empty (two with
-one console, one with two), seats those NPC partners in slot order, and
-`--raid-partner-progress STAGE` picks the stage they come from ([Partners](#partners)). The app's
-Tera Raid (Host) tool carries the flags below.
+Join on the console from X → Poké Portal → Tera Raid Battle → offline search.
+Use [the CLI](usage.md#scarlet-and-violet) for a command-line run. See [The seed](#the-seed)
+for raid context and [Partners](#partners) for NPC choices. The desktop **Tera Raid (Host)**
+tool supplies the networking options.
 
-    --channel 1 --scene-id 7 --max-participants 4 --code 4970 --scarlet-response --session-flags 0
-    --session-packet-id 1 --no-session-ack --join-seq 0 --update-seq 0 --update-delay 0.02
-    --rtt-probe --clock --net-stations 4 --record-delay 0.1 --record-spacing 0.003
-    --host-player-id 00000000000000010000000000000000
-
-In raid mode the host differs from a trade host in what it addresses and when:
-
-| | a raid host |
-|---|---|
-| mesh-addressed messages (RTT, 0x80, 0x81), the Session station lists | to the subnet broadcast; unicast over ldn_mitm, which carries no broadcast to a peer |
-| Net 0x11 | one sequence, repeated until the 0x12 |
-| the station list's console entry | the player the console's join request named; with a placeholder player the console is seated and absent from the lobby |
-| the station list | resent every 2 s until the console's type 6 |
-| the opening | only after that type 6: the eleven first bulk acks, the 0x81 port 5 open and an RTT request in one packet; the 0x81 port 1 open, the channel table and the port-2 type 6; the identity 20 ms later, one record every 3 ms |
-| the port-2 type 3 | answered with two type 9s: the host's station with code 0, the console's with code 1 |
-
-The opening's 0x7C, 0x81 port 5 and 0x80 port 2 messages repeat every 0.25 s until acknowledged,
-and every ack the host sends declares the lowest unacknowledged sequence of the stream.
+A station list containing a placeholder player can seat a console at the transport layer
+while leaving it absent from the raid lobby. The host therefore uses the player's identity
+from the console's join request.
 
 ### Several consoles
 
 `--raid-players N` (1 to 3, the app's "Consoles joining") seats up to three consoles in one lobby,
 each at the lowest free station index. They share the lobby and the start; from the first turn each
 fights its own battle with its own NPC partners and rewards ([Which station runs the
-server](#which-station-runs-the-server)). The host keeps one set of streams per console, using that
-console's index *k* where a single console's raid has 1:
-
-| | the console at index *k* |
-|---|---|
-| join response | station index and join order *k* |
-| station list | every seated station, ours first; each seat change goes to every seated console under the next sequence, resent until each one's type 6 |
-| Net 0x11 | our station, the seated consoles by index, then the joiner |
-| destination bitmap | `1 << k` under three destination bits |
-| bulk ack | entry *k* |
-| opening | 0x81 ports *k* and 4 + *k* |
-| port-2 type 6 | ours and the members already seated, in join order, with codes and count |
-| port-2 type 9s | ours under code 0, each seated member's under its code, the console's last under code *k*; each seated member receives the console's |
-| bootstrap | its Pokemon in slot *k*; an empty slot for a free seat |
-
-A join that finds every seat taken, or comes after the start, is left unanswered. The host drops
-every packet whose header and footer do not name its variable id and every reliable message whose
-bitmap lacks station 0, since consoles in one lobby address each other through the same broadcast.
+server](#which-station-runs-the-server)). The host keeps separate streams per console.
+A join after the lobby fills or starts is left unanswered.
 
 A port-2 slot keeps its members at slot `+0x170` as a u8 code and a u64 station id; `0x138d208`
 returns a station's code, 0xfd for a non-member. A host's type-3 handler `0x1981e94` takes the lowest
@@ -1530,39 +1494,19 @@ console host keeps for itself. pokeldn ships no battle server; without a plugin 
 is refused. The served session seats our Pokemon, the boss, one console at station index 1 (bootstrap
 participant 1, slot 2) and two NPC partners, so the flag takes one console.
 
-| part | what the host sends |
-|---|---|
-| the server's messages to the console | frames addressed (0x2713, 1, 2) |
-| slots 0, 1, 3 and 4 | each odd step answered with type + 1 after 0.05 s; a request (5) for slots 0, 3 and 4 with a type-6 command in which the slot's Pokemon uses its first move on the boss and the boss its first move on that Pokemon ([Actions](#actions)) |
-| every message the server reads, the console's own included | relayed to the console, addressed (0x2713, 3, 5) |
-| each server frame that moved the battle | after that frame's messages, a notice 0x46 from slot 0 (step 0, a 4-byte zero body), addressed (0x2713, 3, 5) |
-
-Each frame goes on 0x80 port 0 as one deflated reliable message (flags `COMPLETE_ZLIB`); the largest
-seen deflated to 903 bytes. A server that reproduces Scarlet 4.0.0's sends, as its first six frames,
-the six battle-start messages a retail host sent (`raid.HANDOFF`) outside the header bytes its stack
-filled, in the same order, so `--raid-serve` sends them in place of `HANDOFF`.
-
-The host stops serving once the console answered 0x37, or 5 s after 0x37 was sent, and closes the
-network. Answering 0x37 itself re-runs the time-up on the server ([The server's flow](#the-servers-flow)),
-so the local stations leave it unanswered. A failure (the server raising, or failing to build) stops
-the serving and hands the network over as a host without the flag does; the console then fails over
-and fights its own battle ([Which station runs the server](#which-station-runs-the-server)).
+The largest observed battle frame compressed to 903 bytes. Answering the terminal
+message `0x37` on behalf of a local station re-runs time-up on the server
+([The server's flow](#the-servers-flow)). If the plugin fails, the host hands the
+network to the console so it can fight its own battle.
 
 ## Joining
 
 `bin/sv_join.py --raid-pokemon FILE` joins a scene-7 network and takes part as a guest. The
 console's player opens a crystal, chooses Challenge as a group and waits; the app's Tera Raid (Join)
-tool runs it. `pokeldn.sv.raid.RaidGuest` and the joiner do, in order:
+tool runs it.
 
-| step | the guest |
-|---|---|
-| Net | answers 0x11 and 0x50 under message flags 0x11 |
-| Session | leaves the station list that comes with the join response unanswered, acknowledges its retransmission at least 1 s later, then every later list, and sends the clock request with byte 9 set |
-| channels | splits the host's six-key table into the four and the raid's two, announces the four, joins port 2 0.24 s later and announces the raid's keys 0.79 s after the table; delays its 0x7C acks 0.25 s |
-| identity | the standard record set (`pokeldn.sv.reference`) 0.44 s after the seat, record 1 under the trainer name |
-| lobby | state 0x18 and its Pokemon 0.27 s after that; state 0x01 2 s later |
-| start | state 0x0d once the host's state 0x0c arrives; a guest that sent 0x0d as its ready was acknowledged and never shown ready |
-| battle | acknowledges the host's 0x3480 0x93, sends the Session type-3 leave every 0.5 s until the type 4 (four sends at most) and leaves the network; a retail Scarlet in the battle answered none of the four |
+A guest that sent state `0x0d` as ready was acknowledged and never shown ready.
+A retail Scarlet in battle answered none of the guest's four Session leave requests.
 
 ## Unresolved
 

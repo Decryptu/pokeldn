@@ -8,32 +8,9 @@ Sword/Shield, or an FRLG ARM console payload, with its target game and native re
 
 ## Desktop app
 
-One builder serves both games (`pokeldn/app/gift_builder.py`; forms in
-`pokeldn/frlg/gift/builder.py`, `pokeldn/swsh/gift_builder.py`).
-
-| mode | what it sends |
-|---|---|
-| Use a preset | a built-in gift; FRLG Wonder Cards, Wonder News and console code go to the launcher as flags |
-| Official events | a real Sword/Shield event card ([Official event cards](swsh_gift.md#official-event-cards)), compiled like a built gift |
-| Build your own | the form, compiled to `session/gifts/<tool>.pokegift` at Start and passed as `--gift-file` |
-| Open a file | a shared `.pokegift`, or a `.wc8` on Sword/Shield |
-
-The FRLG Game boosts are resident hooks ([`install-resident`](frlg_rom.md#install-resident)), run
-as one chain ([Several hooks at once](frlg_rom.md#several-hooks-at-once)) within 1024 bytes; settings
-become `--resident-param` flags.
-
-| boost | settings | parameters |
-|---|---|---|
-| Speed up the game (`turbo-lite`) | speed x1 to x4; overworld, battles or both; always on or while R, B or Select is held; faster text | `field` and `battle` = speed - 1, `budget=228` from x3, `hold`, `extra=4` |
-| Walk through walls | R, B or Select | `hold` |
-| Shiny countdown | the slow-down button; x2, x4 or x8 slower | `slow`, `slow_frames` 1, 3 or 7 |
-| Shiny legendary (`shiny-press`) | Mewtwo; Articuno, Zapdos or Moltres | `offset` 1 or 2 |
-| No wild encounters, Lead's IVs on screen, Pokemon follower | none | |
-
-L is not offered: only R's Help System toggle has a flag the hooks hold off. Save boosts for later
-writes the set into `filler_B20` (`save-write --resident`) and installs it; a set over 876 bytes, and
-the follower, always go through the save. Mom restores your boosts makes talking to Mom install the
-saved set after any boot. Sending boosts again replaces the running set.
+Use **Use a preset**, **Official events**, **Build your own** or **Open a file** on the
+game's Mystery Gift page. The FireRed/LeafGreen tool also offers game boosts. Sending a
+new set replaces the running set.
 
 Read the save offers Trainer ID (TID) and Secret ID (SID), trainer details and play time, and the
 last saved party's natures, IVs and EVs, leaving the save intact
@@ -42,21 +19,6 @@ last saved party's natures, IVs and EVs, leaving the save intact
 `.wc3` and `.wc8` files are read as binary even when they start with `{`. Customize copies a preset
 into the form when the form can express it: every Sword/Shield preset, and FRLG cards made only of
 unconditional form steps.
-
-The FRLG form builds a Wonder Card, Wonder News or console code.
-
-| part | contents |
-|---|---|
-| card | title, subtitle, four text lines, icon species, card id 1000 to 1019, received again, shareable |
-| who hands it over | the delivery man in any Pokemon Center, Mom in the player's house, or the man in south Pallet Town |
-| steps | Pokemon (species, level, held item, four moves), item and quantity, egg, wild battle, message |
-| news | title, up to ten lines, news id |
-| console code | ARM source or a prebuilt `.bin`, the cartridge it is built for, expected answer, bytes sent back |
-
-Each step is its own delivery stage: a full party or bag stops there and a retry gives what is left.
-Another person holds the steps through an `initramscript` binding, which hides the card and gives the
-steps every time until replaced. Species use internal numbering
-(`pokeldn/frlg/save/species_names.py`).
 
 Console code needs `arm-none-eabi-as` (PATH, Homebrew or Arm's Windows folder), or a prebuilt `.bin`:
 
@@ -180,41 +142,8 @@ scripts, questionnaire gates or Wonder News; export refuses them. Import checks 
 
 ## Version 2
 
-The file is UTF-8 JSON with five required fields:
-
-| Field | Value |
-| --- | --- |
-| `format` | `pokeldn.gift` |
-| `version` | integer `2` |
-| `game` | `frlg` or `swsh` |
-| `name` | non-empty display name, up to 180 characters |
-| `variants` | object mapping target codes to native data and options |
-
-Each variant has `data` and `options` objects. A component in `data` has `hex`, the native bytes
-encoded as hexadecimal, and `sha256`, their lowercase SHA-256 digest. Export sorts fields.
-
-| Game | Variant keys | Data components | Options |
-| --- | --- | --- | --- |
-| FRLG gifts | supported cartridge codes | `card`, `ram_script`, `stamp`, `activation_script`, `install_activation_script`, `trainer`, `news`, `mevent` | `questionnaire`, `denied_message` |
-| FRLG console code | supported cartridge codes | `buffer_code`, `buffer_lead_1`.. | response settings below |
-| Sword/Shield | `swsh` | `wc8` | none |
-
-FRLG card variants share flag ID and gift type; news and console code travel alone. A console-code
-variant has one `buffer_code` and up to eight `buffer_lead_N` run before it, numbered with no gap.
-Response settings: `buffer_expect` (u32 or `trainer-id`), `buffer_dump_size` (1 to 1024),
-`buffer_dump_blocks` (at most 32), `buffer_dump_address`, `buffer_dump_addresses` (one per block),
-`buffer_decode`.
-
-Readers accept version-1 files (cards, news, WC8); exports are version 2, which adds console code.
-Version-1 readers reject version-2 files.
-
-Readers reject unknown versions, fields and codes, duplicate fields, bad hashes, files over 256 KiB,
-bad native sizes and bad combinations; FRLG also checks card fields, trainer checksums and Mystery
-Event termination. Hashes detect damage only; they authenticate nobody.
-
-## Implementation
-
-`pokeldn.gifts` owns the envelope, validation dispatch, reader, writer and converter. Game-specific
-codecs live in `pokeldn.frlg.gift.file` and `pokeldn.swsh.gift_file`. The FRLG adapter builds a
-`MysteryGiftDistribution`, with its cartridge selection and refusal path; the Sword/Shield adapter
-feeds the WC8 advertisement builder.
+Use `python -m pokeldn.gifts inspect FILE` to see the variants and
+`python -m pokeldn.gifts export --help` for native export options.
+The [codec](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/gifts.py)
+validates the package. Readers still accept version 1. Version 2 adds FRLG console code.
+Component hashes detect damage only.

@@ -988,6 +988,12 @@ def main(argv=None):
     parser = build_parser(
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
+    runs_session = (
+        args.rom_transfer or args.save_backup or args.save_restore or args.save_restore_emerald
+        or not (args.export_gift or args.save_to_board)
+    )
+    if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
+        parser.error("--verbose is unavailable in live mode; use --capture")
     if args.print_effective_config:
         host_cli.build_host_config(parser, args)
         print(host_cli.format_effective_config(args), end="")

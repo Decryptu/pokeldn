@@ -26,28 +26,6 @@ interrupt IN and an interrupt OUT endpoint. A Switch accepts this ID as a plain 
 no Pro Controller handshake; a retail Switch Lite on firmware 23.0.1 takes it from the HOME menu with
 no setting changed.
 
-The input report is 8 bytes, sent every millisecond the host is ready for one:
-
-| offset | size | field |
-|---|---|---|
-| 0 | 2 | buttons, little-endian |
-| 2 | 1 | hat: 0 up, then clockwise to 7 up-left; 8 centre |
-| 3 | 4 | LX, LY, RX, RY; 128 centre, 0 left or up |
-| 7 | 1 | vendor byte; the firmware puts its Bluetooth state there |
-
-| bit | button | bit | button |
-|---|---|---|---|
-| 0x0001 | Y | 0x0100 | Minus |
-| 0x0002 | B | 0x0200 | Plus |
-| 0x0004 | A | 0x0400 | left stick click |
-| 0x0008 | X | 0x0800 | right stick click |
-| 0x0010 | L | 0x1000 | HOME |
-| 0x0020 | R | 0x2000 | Capture |
-| 0x0040 | ZL | | |
-| 0x0080 | ZR | | |
-
-Vendor byte: 1 synced, 2 advertising, 3 connected; `0x80 | step` when that step failed.
-
 ## Cabling
 
 A USB-C to USB-C cable from the board to the console. The console is the power source and the USB
@@ -60,29 +38,8 @@ A Switch Lite on a Mac's USB-A port, with "Copy to a Computer via USB Connection
 
 ## The Bluetooth side
 
-The board advertises as `POKELDN-PAD` with one service, `7a1e0001-5d2c-4c3e-9f4b-504f4b454c44`:
-
-| characteristic | access | content |
-|---|---|---|
-| `...0002` | write, write without response | the 8-byte input report, sent as is; ignored while a macro plays |
-| `...0003` | read | status, below |
-| `...0004` | write | a command, below |
-
-Status, little-endian: mounted u8, report writes u32, playing u8, loops done u32, entry index u16,
-entry count u16, the firmware version as text, then NUL, the reset reason u8 (`esp_reset_reason`),
-the stage the previous boot reached u8 and boots since power-on u16. Firmware before 1.0.0 sends the
-first five bytes only.
-
-| command | body | effect |
-|---|---|---|
-| `0x10` load | count u16, loop start u16, loops u32 | stops a macro and sizes the program; loops 0 plays until stopped |
-| `0x11` data | first entry u16, then entries | each entry is a report and a hold u16 in ms, 10 bytes |
-| `0x12` play | | starts the program |
-| `0x13` stop | | stops it and releases every button |
-| `0xB0` download | | restarts the chip into the ROM loader |
-
-The program holds 8192 entries. Entries before the loop start play once; the rest repeat. The player
-waits with `vTaskDelayUntil` on the 1 kHz tick, so holds add up without drift.
+The [BLE transport](https://github.com/Decryptu/pokeldn/blob/main/pokeldn/pad/link.py)
+defines the host messages.
 
 Trap: through bleak on macOS a write without response is lost when CoreBluetooth's queue is full, and
 bleak never reads `canSendWriteWithoutResponse` (67 of 300 back-to-back reports arrive).
@@ -98,16 +55,6 @@ The classic ESP32 stays on the computer's USB: UART0 at 921600 baud carries fram
 (`firmware/pad/main/uart_link.c`, `pokeldn/pad/serial_link.py`), and console output is off. With the
 console off nothing routes UART0 to GPIO1 and GPIO3, so the firmware sets the pins itself; without it
 the board answers nothing.
-
-    A5 5A | length u16 (type and payload) | type u8 | payload | sum of type and payload mod 256
-
-| type | direction | payload |
-|---|---|---|
-| `0x01` | to the board | the 8-byte report; answered by `0x81` |
-| `0x02` | to the board | none; answered by `0x82` with the status record |
-| `0x03` | to the board | a command, as on the control characteristic; answered by `0x81` |
-| `0x81` | to the host | result i8: 0, -1 bad length, -2 refused |
-| `0x82` | to the host | the status record; mounted means the Switch set the player lights |
 
 The host opens the port with DTR and RTS low. A DevKit's CP2102 still restarts the board when the
 port opens on macOS, and a request sent during the boot is lost; the host repeats the status request
@@ -140,7 +87,6 @@ partition and with it the bond: pair again from Change Grip/Order.
 `pro_report.c` maps the shared report onto the Pro Controller's bytes (dekuNukem
 `bluetooth_hid_notes.md`): sticks 0x800 at rest, 0x700 either way, matching the factory calibration
 it returns at 0x603D; blank flash (0xFF) for the serial number and user calibration.
-`tests/test_pad_pro.py` compiles it on the host and checks every button bit and the calibration.
 
 ## Macros
 
@@ -176,11 +122,6 @@ over 65535 ms. A macro that expands past 8192 entries is refused. `after: 0` bet
 holds them as one. A file whose `version` is newer than the reader's is refused.
 
 ## The host side
-
-`pokeldn.pad.service` holds the Bluetooth link and takes one JSON request per line on
-`127.0.0.1:47800`: `status`, `connect`, `send`, `tap`, `play`, `stop`, `download`, `scan`,
-`disconnect`. The app starts it as its own child; `tools/switch/pad.py` starts it in its own process
-when none is running.
 
 On macOS, when the board loses power with a link open (unplugged from the Switch), CoreBluetooth
 can leave a read or a write pending with no error. The service answers every request within a limit

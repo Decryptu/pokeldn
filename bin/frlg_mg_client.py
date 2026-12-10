@@ -213,20 +213,22 @@ def build_parser():
                                  capture="record every Pia datagram both ways (.jsonl)")
     ap.add_argument("--comm-id", help="LDN local_communication_id (hex) to join")
     ap.add_argument("--out", metavar="PREFIX", default="", help="write PREFIX_card.bin etc.")
-    ap.add_argument("--verbose", action="store_true", help="NEVER on a live run (floods the link)")
+    ap.add_argument("--verbose", action="store_true", help=argparse.SUPPRESS)
     return ap
 
 
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
+    if args.verbose:
+        ap.error("--verbose is unavailable in live mode; use --capture")
     args.password = host_cli.parse_hex_bytes(ap, "--password", args.password)
     args.connect_id = host_cli.parse_hex_bytes(ap, "--connect-id", args.connect_id, size=2)
     if not cryptomod.HAVE_ZSTD:
         sys.exit("FATAL: zstandard is not installed in this interpreter")
     profile = configmod.profile_from_overrides(ot=args.ot, version=args.version,
                                               language=args.language, trainer_id=args.id)
-    lg = runtime.ConsoleLog(args.verbose)
+    lg = runtime.ConsoleLog(False)
     engine = run_live(args, profile, lg)
     if engine.card_received:
         print(f"\nReceived Wonder Card: {mg_client.describe_wonder_card(engine.saved_card)}")
