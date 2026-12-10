@@ -1932,24 +1932,59 @@ static partial class Program
             return known && window.Start.Year > 1 ? window.Start : null;
         }
 
-        // The game's Mystery Gift Pokemon, newest first, each made as the request's trainer would receive it: its OT and
-        // language when the card fixes them, what it holds, knows and is caught in, whether the copy is legal, and its HOME
-        // tracker under the app's setting (MendGift).
+        // The language policy comes from every supported recipient slot, even when the current trainer's
+        // language happens to match a fixed gift. ConvertToPKM uses the recipient language for a zero slot.
+        static (string? Mode, int? Fixed) GiftLanguage(MysteryGift gift)
+        {
+            if (gift is WB7 { IsMainlandChinaGift: true } card)
+                return ("fixed", card.GetLanguage((int)LanguageID.ChineseS));
+            Func<int, int>? slot = gift switch
+            {
+                WB7 g => g.GetLanguage,
+                WC8 g => g.GetLanguage,
+                WB8 g => g.GetLanguage,
+                WA8 g => g.GetLanguage,
+                WC9 g => g.GetLanguage,
+                WA9 g => g.GetLanguage,
+                _ => null,
+            };
+            if (slot is null)
+                return (null, null);
+            var last = gift is WA9 ? LanguageID.SpanishL : LanguageID.ChineseT;
+            var first = slot((int)LanguageID.Japanese);
+            var fixedLanguage = first != 0;
+            var recipient = true;
+            for (var language = LanguageID.Japanese; language <= last; language++)
+            {
+                if (language == LanguageID.UNUSED_6)
+                    continue;
+                var stored = slot((int)language);
+                fixedLanguage &= stored == first;
+                recipient &= stored == 0 || stored == (int)language;
+            }
+            if (fixedLanguage)
+                return ("fixed", first);
+            return (recipient ? "recipient" : "varies", null);
+        }
+
+        // Dated gifts are newest first. The card key breaks ties and gives undated entries a stable order.
         JsonObject GiftEventList(Game game, JsonObject request)
         {
             var (versions, trainer) = Trainer(game, request);
             var items = strings.GetItemStrings(game.Context, versions[0]);
-            var list = new List<(DateOnly? Date, JsonObject Entry)>();
+            var list = new List<(DateOnly? Date, int CardID, string Key, JsonObject Entry)>();
             foreach (var (key, gift) in GiftEvents(game))
             {
                 var (pk, la) = MakeGift(gift, versions, trainer);
                 (pk, la, var refused) = InTrainerLanguage(gift, pk, la, trainer);
+                var yourOT = YourOT(pk, trainer);
                 var moves = new JsonArray();
                 foreach (var move in pk.Moves)
                     if (move != 0)
                         moves.Add((JsonNode?)strings.movelist[move]);
                 var date = GiftDate(gift);
-                list.Add((date, new JsonObject
+                var (languageMode, fixedLanguage) = GiftLanguage(gift);
+                list.Add((date, gift.CardID, key, new JsonObject
                 {
                     ["key"] = key, ["card_id"] = gift.CardID, ["title"] = gift.CardTitle.Trim(),
                     ["date"] = date?.ToString("yyyy-MM-dd") ?? "",
@@ -1964,8 +1999,11 @@ static partial class Program
                         Shiny.FixedValue => pk.IsShiny ? "always" : "never", _ => "always",
                     },
                     ["tera"] = gift is ITeraTypeReadOnly tera ? strings.types[(int)tera.TeraType] : "",
-                    ["ot"] = YourOT(pk, trainer) ? "" : pk.OriginalTrainerName,
+                    ["ot"] = yourOT ? "" : pk.OriginalTrainerName,
+                    ["trainer_id"] = yourOT ? null : pk.DisplayTID,
                     ["language"] = pk.Language == trainer.Language ? 0 : pk.Language,
+                    ["pokemon_language_mode"] = languageMode,
+                    ["fixed_pokemon_language"] = fixedLanguage,
                     ["ball"] = strings.balllist[pk.Ball],
                     ["held_item"] = pk.HeldItem == 0 ? "" : items[pk.HeldItem],
                     ["moves"] = moves,
@@ -1976,7 +2014,8 @@ static partial class Program
             }
             return new JsonObject
             {
-                ["events"] = new JsonArray(list.OrderByDescending(e => e.Date ?? DateOnly.MinValue)
+                ["events"] = new JsonArray(list.OrderByDescending(e => e.Date).ThenBy(e => e.CardID)
+                    .ThenBy(e => e.Key, StringComparer.Ordinal)
                     .Select(e => (JsonNode?)e.Entry).ToArray()),
             };
         }

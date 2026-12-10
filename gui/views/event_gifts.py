@@ -46,10 +46,46 @@ def facts(event: dict) -> str:
 
 
 def origin(event: dict) -> str:
-    """Whose it is, the language the card fixes, and when it was given."""
-    parts = [tr('event_gifts.ot_a74fcc', 'OT {value0}', value0=event['ot']) if event.get("ot") else tr('event_gifts.your_ot_b89e3b', 'Your OT'), LANGUAGES.get(event.get("language"), ""),
+    """Whose it is and when it was given."""
+    parts = [tr('event_gifts.ot_a74fcc', 'OT {value0}', value0=event['ot']) if event.get("ot") else tr('event_gifts.your_ot_b89e3b', 'Your OT'),
              day(event.get("date", ""))]
     return " · ".join(p for p in parts if p)
+
+
+def pokemon_language(event: dict) -> str:
+    mode = event.get("pokemon_language_mode")
+    if mode == "fixed" and (fixed := LANGUAGES.get(event.get("fixed_pokemon_language"))):
+        return tr("event_gifts.pokemon_language_fixed", "Pokémon language · {value0} (fixed)",
+                  value0=fixed)
+    if mode == "recipient":
+        return tr("event_gifts.pokemon_language_recipient", "Pokémon language · Follows recipient")
+    language = LANGUAGES.get(event.get("language"))
+    if mode == "varies" and language:
+        return tr("event_gifts.pokemon_language_varies_value", "Pokémon language · {value0} (varies by recipient)",
+                  value0=language)
+    if mode == "varies":
+        return tr("event_gifts.pokemon_language_varies", "Pokémon language · Varies by recipient")
+    if language:
+        return tr("event_gifts.pokemon_language", "Pokémon language · {value0}", value0=language)
+    return ""
+
+
+def card_id(event: dict) -> str:
+    return f"{event['card_id']:04d}"
+
+
+def trainer_id(event: dict) -> str:
+    value = event.get("trainer_id")
+    return "" if value is None else f"{value:06d}"
+
+
+def identity(event: dict) -> str:
+    """The Wonder Card number and, for a fixed OT, the ID shown in the game."""
+    card = tr("event_gifts.card_number", "Card #{value0}", value0=card_id(event))
+    if not (value := trainer_id(event)):
+        return card
+    tid = tr("event_gifts.trainer_id", "TID {value0}", value0=value)
+    return f"{card} · {tid}"
 
 
 def problem(event: dict) -> str:
@@ -66,8 +102,35 @@ def warning(event: dict) -> str:
 
 
 def haystack(event: dict) -> str:
-    return " ".join([event["title"], facts(event), origin(event), translate(event.get("ball", "")), *(translate(m) for m in event.get("moves", ())),
-                     str(event.get("card_id", "")), problem(event), warning(event)]).casefold()
+    return " ".join([event["title"], facts(event), origin(event), pokemon_language(event),
+                     translate(event.get("ball", "")),
+                     *(translate(m) for m in event.get("moves", ())),
+                     problem(event), warning(event)]).casefold()
+
+
+def matches_search(event: dict, words: list[str]) -> bool:
+    # Match numbers whole, including in the text. A refusal for card 1502 must not match card 502.
+    card = card_id(event)
+    number = str(event["card_id"])
+    ids = (card, number, f"#{card}", f"#{number}", trainer_id(event))
+    text = haystack(event)
+    text_words = text.split()
+    return all(word in ids or (word in text_words if word.isdecimal() else word in text) for word in words)
+
+
+def result_count(matches: list[dict], total: int) -> str:
+    count = {"value0": len(matches), "value1": total}
+    if not matches:
+        return tr("event_gifts.result_count", "{value0} of {value1} event Pokemon", **count)
+    dated = sum(bool(event.get("date")) for event in matches)
+    if dated == len(matches):
+        return tr("event_gifts.of_event_pokemon_newest_first_fbcbea",
+                  "{value0} of {value1} event Pokemon, newest first", **count)
+    if dated:
+        return tr("event_gifts.result_count_mixed_dates",
+                  "{value0} of {value1} event Pokemon · Dated newest first, undated by card ID", **count)
+    return tr("event_gifts.result_count_no_dates",
+              "{value0} of {value1} event Pokemon · No dates available, sorted by card ID", **count)
 
 
 class EventGiftPicker:
@@ -118,13 +181,13 @@ class EventGiftPicker:
             return
         self.sprites.sweep()
         words = self.search.value.casefold().split()
-        matches = [e for e in self.events if all(w in haystack(e) for w in words)]
-        self.tiles.set([self._tile(e) for e in matches[:self.shown]])
-        if not matches:
+        found = [e for e in self.events if matches_search(e, words)] if words else self.events
+        self.tiles.set([self._tile(e) for e in found[:self.shown]])
+        if not found:
             self.tiles.set([t.text(tr('event_gifts.no_event_pokemon_matches_ab000b', 'No event Pokemon matches.'), 12, t.MUTED)], single=True)
-        self.count.value = tr('event_gifts.of_event_pokemon_newest_first_fbcbea', '{value0} of {value1} event Pokemon, newest first', value0=len(matches), value1=len(self.events))
-        self.more.visible = len(matches) > self.shown
-        few = len(matches) <= FIT
+        self.count.value = result_count(found, len(self.events))
+        self.more.visible = len(found) > self.shown
+        few = len(found) <= FIT
         self.box.height, self.scroller.scroll = (None, None) if few else (BOX, ft.ScrollMode.AUTO)
 
     def _tile(self, event: dict) -> ft.Control:
@@ -142,7 +205,10 @@ class EventGiftPicker:
             head.append(t.text(tr('event_gifts.queued_3dddf6', '{value0} queued', value0=chosen), 11, t.BLUE))
         lines = [ft.Row(head, spacing=6),
                  t.text(facts(event), 12, t.SOFT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                 t.text(identity(event), 12, t.SOFT),
                  t.text(origin(event), 12, t.MUTED, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
+        if language := pokemon_language(event):
+            lines.append(t.text(language, 12, t.MUTED))
         for note, color in ((why, t.RED), (warned, t.AMBER)):
             if note:
                 lines.append(ft.Row([t.pixel_icon("warning-diamond", size=12, color=color),
