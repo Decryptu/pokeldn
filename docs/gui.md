@@ -615,7 +615,8 @@ lasts. `--verbose-circle` logs every circle message.
 
 The tool's card on Let's Go, BDSP, Legends Arceus, Scarlet/Violet and Legends Z-A lists gift Pokemon
 from PKHeX's event table ([Simulated Mystery Gifts](gift_simulated.md#the-gifts);
-`gui/views/event_gifts.py`), newest first, searchable. A click queues a fresh copy for the Settings
+`gui/views/event_gifts.py`), newest first, searchable; a number finds the card ID or the OT's
+trainer ID, with or without leading zeros, and a tile's hover shows both. A click queues a fresh copy for the Settings
 trainer; up to six gifts trade in one hosted session. A copy keeps the trainer it was made with.
 
 A gift naming a receiver whose language no save reached shows an illegal tile

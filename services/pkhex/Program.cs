@@ -1932,24 +1932,25 @@ static partial class Program
             return known && window.Start.Year > 1 ? window.Start : null;
         }
 
-        // The game's Mystery Gift Pokemon, newest first, each made as the request's trainer would receive it: its OT and
-        // language when the card fixes them, what it holds, knows and is caught in, whether the copy is legal, and its HOME
-        // tracker under the app's setting (MendGift).
+        // The game's Mystery Gift Pokemon, each made as the request's trainer would receive it: its OT, trainer ID and
+        // language when the card fixes them, what it holds, knows and is caught in, whether the copy is legal, and its
+        // HOME tracker under the app's setting (MendGift). Newest first; card ID then key order the rest.
         JsonObject GiftEventList(Game game, JsonObject request)
         {
             var (versions, trainer) = Trainer(game, request);
             var items = strings.GetItemStrings(game.Context, versions[0]);
-            var list = new List<(DateOnly? Date, JsonObject Entry)>();
+            var list = new List<(DateOnly? Date, int CardID, string Key, JsonObject Entry)>();
             foreach (var (key, gift) in GiftEvents(game))
             {
                 var (pk, la) = MakeGift(gift, versions, trainer);
                 (pk, la, var refused) = InTrainerLanguage(gift, pk, la, trainer);
+                var yourOT = YourOT(pk, trainer);
                 var moves = new JsonArray();
                 foreach (var move in pk.Moves)
                     if (move != 0)
                         moves.Add((JsonNode?)strings.movelist[move]);
                 var date = GiftDate(gift);
-                list.Add((date, new JsonObject
+                list.Add((date, gift.CardID, key, new JsonObject
                 {
                     ["key"] = key, ["card_id"] = gift.CardID, ["title"] = gift.CardTitle.Trim(),
                     ["date"] = date?.ToString("yyyy-MM-dd") ?? "",
@@ -1964,7 +1965,8 @@ static partial class Program
                         Shiny.FixedValue => pk.IsShiny ? "always" : "never", _ => "always",
                     },
                     ["tera"] = gift is ITeraTypeReadOnly tera ? strings.types[(int)tera.TeraType] : "",
-                    ["ot"] = YourOT(pk, trainer) ? "" : pk.OriginalTrainerName,
+                    ["ot"] = yourOT ? "" : pk.OriginalTrainerName,
+                    ["trainer_id"] = yourOT ? null : pk.DisplayTID,
                     ["language"] = pk.Language == trainer.Language ? 0 : pk.Language,
                     ["ball"] = strings.balllist[pk.Ball],
                     ["held_item"] = pk.HeldItem == 0 ? "" : items[pk.HeldItem],
@@ -1976,7 +1978,8 @@ static partial class Program
             }
             return new JsonObject
             {
-                ["events"] = new JsonArray(list.OrderByDescending(e => e.Date ?? DateOnly.MinValue)
+                ["events"] = new JsonArray(list.OrderByDescending(e => e.Date).ThenBy(e => e.CardID)
+                    .ThenBy(e => e.Key, StringComparer.Ordinal)
                     .Select(e => (JsonNode?)e.Entry).ToArray()),
             };
         }

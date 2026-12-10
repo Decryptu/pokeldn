@@ -23,7 +23,8 @@ Each tool is its game's Trade (Host) with up to six event Pokemon in trade order
 
 PKHeX.Core embeds every distribution its legality check knows, one table per game; nothing is
 downloaded. The PKHeX service's `gift_events` lists a table's Pokemon cards (eggs and item cards left
-out), newest first by `EncounterServerDate.GetDistributionWindow`, undated cards last. PKHeX.Core
+out), newest first by `EncounterServerDate.GetDistributionWindow`, undated cards last, card ID ordering
+cards of one day and the undated ones. PKHeX.Core
 26.12.2 holds:
 
 | game | table | gift Pokemon | opened | HOME's | Your OT |

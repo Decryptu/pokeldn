@@ -67,7 +67,22 @@ def warning(event: dict) -> str:
 
 def haystack(event: dict) -> str:
     return " ".join([event["title"], facts(event), origin(event), translate(event.get("ball", "")), *(translate(m) for m in event.get("moves", ())),
-                     str(event.get("card_id", "")), problem(event), warning(event)]).casefold()
+                     problem(event), warning(event)]).casefold()
+
+
+def matches(event: dict, words: list[str]) -> bool:
+    """A number is a whole card or trainer ID, leading zeros or a # allowed ("0502" is card 502, never 1502); any
+    other number is a whole word a tile shows (a refusal names card 1502); any other word is text it shows."""
+    ids, text = {event["card_id"], event.get("trainer_id")}, haystack(event)
+    return all(int(n) in ids or n in text.split() if (n := w.lstrip("#")).isdecimal() else w in text for w in words)
+
+
+def hover(event: dict) -> str:
+    """The card and trainer IDs, which tell apart gifts sharing a title and OT, then the moves."""
+    ids = tr("event_gifts.card_id", "Card {value0}", value0=f"{event['card_id']:04d}")
+    if event.get("trainer_id") is not None:
+        ids += " · " + tr("event_gifts.trainer_id", "ID {value0}", value0=f"{event['trainer_id']:06d}")
+    return "\n".join(filter(None, [ids, ", ".join(event.get("moves", ()))]))
 
 
 class EventGiftPicker:
@@ -118,13 +133,13 @@ class EventGiftPicker:
             return
         self.sprites.sweep()
         words = self.search.value.casefold().split()
-        matches = [e for e in self.events if all(w in haystack(e) for w in words)]
-        self.tiles.set([self._tile(e) for e in matches[:self.shown]])
-        if not matches:
+        found = [e for e in self.events if matches(e, words)]
+        self.tiles.set([self._tile(e) for e in found[:self.shown]])
+        if not found:
             self.tiles.set([t.text(tr('event_gifts.no_event_pokemon_matches_ab000b', 'No event Pokemon matches.'), 12, t.MUTED)], single=True)
-        self.count.value = tr('event_gifts.of_event_pokemon_newest_first_fbcbea', '{value0} of {value1} event Pokemon, newest first', value0=len(matches), value1=len(self.events))
-        self.more.visible = len(matches) > self.shown
-        few = len(matches) <= FIT
+        self.count.value = tr('event_gifts.of_event_pokemon_newest_first_fbcbea', '{value0} of {value1} event Pokemon, newest first', value0=len(found), value1=len(self.events))
+        self.more.visible = len(found) > self.shown
+        few = len(found) <= FIT
         self.box.height, self.scroller.scroll = (None, None) if few else (BOX, ft.ScrollMode.AUTO)
 
     def _tile(self, event: dict) -> ft.Control:
@@ -152,7 +167,7 @@ class EventGiftPicker:
             self.sprites.get(('event', id(event)), event["species_id"], shiny, size=MINI, form=event.get("form_id", 0)),
             ft.Column(lines, spacing=0, expand=True),
         ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            padding=ft.Padding(10, 8, 10, 8), border_radius=10, tooltip=", ".join(event.get("moves", ())) or None,
+            padding=ft.Padding(10, 8, 10, 8), border_radius=10, tooltip=hover(event),
             border=ft.Border.all(1, t.RED if why else t.AMBER if warned else t.BLUE if chosen else t.BORDER),
             bgcolor=t.SELECTED if chosen else None, disabled=disabled, opacity=0.5 if disabled else 1.0,
             on_click=lambda e, key=event["key"]: self._pick(key))
