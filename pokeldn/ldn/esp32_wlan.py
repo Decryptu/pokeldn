@@ -413,7 +413,7 @@ class EspFactory:
 
     @contextlib.asynccontextmanager
     async def create_monitor(self, phyname: str, ifname: str, channel: int | None = None):
-        address = self._ap_address or wlan.MACAddress(bytes(self.radio.hello().sta_mac))
+        address = self._ap_address or wlan.MACAddress(bytes(board_info(self.radio).sta_mac))
         monitor = EspMonitor(self, address)
         pokeldn.ldn.show_link("waiting")
         if channel is not None:
@@ -476,6 +476,11 @@ def default_port_factory():
 
 
 _radio: esp32.Radio | None = None
+# DISPLAY commands queued before the board opens: a launcher shows its offer first and opens the board
+# only when it creates the network, so `use` sends them after the open's HELLO resets the screen.
+_pending_display: list[bytes] = []
+PENDING_DISPLAY_LIMIT = 16
+_display_lock = threading.Lock()   # the screen's thread queues while `use` opens the board
 station_mac: wlan.MACAddress | None = None
 # The app draws the board's screen itself (pokeldn.app.screen_render): each DISPLAY command and the
 # radio's state go to stdout as `[screen]` lines (docs/gui.md, The board's screen).
@@ -555,16 +560,24 @@ def use(port: str | None = None, *, radio: esp32.Radio | None = None, port_facto
     global _radio
     if radio is None:
         if _radio is None:
-            _radio = esp32.Radio.open_serial(port, log=log, on_lost=lambda error: board_lost(log, error))
+            opened = esp32.Radio.open_serial(port, log=log, on_lost=lambda error: board_lost(log, error))
+            with _display_lock:
+                _radio = opened
         radio = _radio
     else:
-        _radio = radio
+        with _display_lock:
+            _radio = radio
     if not getattr(radio, "_linked", False):
         radio._linked = True          # as _mirrored below
         radio.subscribe(_link_message)
     if mirroring() and not getattr(radio, "_mirrored", False):
         radio._mirrored = True        # an in-process run keeps the board across runs
         _mirror(radio)
+    with _display_lock:
+        pending = _pending_display[:]
+        _pending_display.clear()
+        for payload in pending:
+            _send_display(radio, payload)
 
     @contextlib.asynccontextmanager
     async def factory():
@@ -615,15 +628,32 @@ def led(pattern: str, peak: int = 255, period_ms: int = 0, duration_ms: int = 0)
     return True
 
 
+def forget() -> esp32.Radio | None:
+    """-> the board, no longer this process's, and drops the screen commands still waiting for one:
+    what a child process takes with it when an in-process run (Android, iOS) ends."""
+    global _radio
+    with _display_lock:
+        radio, _radio = _radio, None
+        _pending_display.clear()
+    return radio
+
+
 def display(payload: bytes) -> bool:
     """Queues a DISPLAY command (esp32.display_*_payload) and never waits; a board without a screen
-    answers ESP_ERR_NOT_FOUND. False when the process has no board."""
+    answers ESP_ERR_NOT_FOUND. Before the board opens it is kept for `use` to send, and False."""
+    with _display_lock:
+        if _radio is None:
+            _pending_display.append(payload)
+            del _pending_display[:-PENDING_DISPLAY_LIMIT]
+            return False
+        _send_display(_radio, payload)
+    return True
+
+
+def _send_display(radio: esp32.Radio, payload: bytes) -> None:
     if mirroring():
         print(f"{MIRROR_PREFIX}cmd {payload.hex()}", flush=True)
-    if _radio is None:
-        return False
-    _radio.send(esp32.CMD_DISPLAY, payload)
-    return True
+    radio.send(esp32.CMD_DISPLAY, payload)
 
 
 def show_done() -> bool:
@@ -643,6 +673,12 @@ def use_from_environment(log=None) -> esp32.Radio | None:
     ap_flags = int(os.environ.get("POKELDN_ESP32_AP_FLAGS", "0"), 0)
     ap_flags2 = int(os.environ.get("POKELDN_ESP32_AP_FLAGS2", "0"), 0)
     return use(port, ap_flags=ap_flags, ap_flags2=ap_flags2, tx_power=tx_power_from_environment(), log=log)
+
+
+def board_info(radio: esp32.Radio) -> esp32.Info:
+    """The HELLO reply the port open kept; a new HELLO would reset the board's screen."""
+    info = getattr(radio, "info", None)
+    return info if info is not None else radio.hello()
 
 
 def board_tx_power(radio: esp32.Radio) -> int:

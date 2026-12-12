@@ -365,6 +365,12 @@ The common four-pin module carries its own regulator and pull-ups; its address r
 and alternative COM pins (`DA 12`). The ESP32-C3 0.42-inch OLED board's 72x40 panel shows columns
 30..101 and rows 24..63 of the frame.
 
+Every HELLO resets the scene (`radio.c` `CMD_HELLO`), so the host sends one per board open and reads
+the firmware version from that reply (`esp32_wlan.board_info`). A launcher shows its offer before it
+opens the board; `esp32_wlan.display` keeps those commands and `use` sends them after the open's
+HELLO. They used to be dropped whenever PKHeX and the sprite were warm enough to finish first, the
+usual case on a second start (issue #87).
+
 Every panel runs the same scenes (`scene.c`), the same timings and the same sound cues; only the
 layout numbers differ. One function draws each scene from a `view_t` that holds the panel's size and
 where the parts go. The 72x40 view is compact: one 12-character title line and half-size sprites. A

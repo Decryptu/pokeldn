@@ -231,5 +231,5 @@ def run(usb, ui):
         radio.close()
         os.sched_setaffinity(0, original_affinity)
         wlan.set_factory(None)
-        esp32_wlan._radio = None
+        esp32_wlan.forget()
         os.environ.pop('POKELDN_ESP32_TRACE', None)

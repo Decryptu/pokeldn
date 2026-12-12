@@ -901,7 +901,7 @@ def _save_to_board(parser, args, config, plan):
         print("--save-to-board needs the ESP32 board: POKELDN_RADIO=esp32:auto", file=sys.stderr)
         return 1
     try:
-        if esp32.firmware_version(radio.hello()) < esp32.BEACON_HOST_FIRMWARE:
+        if esp32.firmware_version(esp32_wlan.board_info(radio)) < esp32.BEACON_HOST_FIRMWARE:
             print("the board's firmware hosts no FireRed or LeafGreen gift; install radio firmware "
                   f"{'.'.join(map(str, esp32.BEACON_HOST_FIRMWARE))} or later from the Board page",
                   file=sys.stderr)

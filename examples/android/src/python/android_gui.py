@@ -48,7 +48,7 @@ def _tuned_runs():
     def after():
         from ldn import wlan
         from pokeldn.ldn import esp32_wlan
-        radio, esp32_wlan._radio = esp32_wlan._radio, None   # a child process would have closed it
+        radio = esp32_wlan.forget()   # a child process would have closed it
         if radio is not None:
             radio.close()
         wlan.set_factory(None)
