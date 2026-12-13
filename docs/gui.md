@@ -151,13 +151,14 @@ A Pokemon file of another game (`.pk4` to `.pk7`, `.pb7`, any title's format PKH
 
 ### Original trainer
 
-Settings, Give traded Pokemon to the receiver's trainer (`receiver_owns`, off by default) decides whose
-a Pokemon the app builds for a trade is. No trade screen asks.
+Settings, Your trainer starts with **Original trainer for built trades** (`receiver_owns`, `Your trainer` by default), which decides whose a Pokemon the app builds for a trade is. No trade screen asks.
 
-| offer | setting off | setting on | written |
+| offer | Your trainer (off) | Receiving console (on) | written |
 |---|---|---|---|
 | built in the app | the trainer in Settings | the save of the console it is traded to | when built; on, during the trade, before the offer goes out |
 | a Pokemon file, a banked Pokemon | its own | its own | never |
+
+With **Receiving console** chosen, the manual trainer fields collapse behind **Fallback trainer** (used for raids, Mystery Gifts, exports, host identity, or when the receiving console's save cannot be read).
 
 If the app cannot identify the receiving trainer or PKHeX rejects the change, the offer goes
 through as built and the app explains why. A shiny stays shiny. A new trainer can change IVs and
@@ -183,9 +184,9 @@ found, Find mine asks for a trade.
 
 ### A trainer per game
 
-A different trainer for each game gives each title its own name, gender, language, ID and secret ID,
-edited one game at a time; the IDs are as that game shows them. A game never edited keeps the shared
-trainer. A game sold as two versions lists each version (FireRed and LeafGreen, Sword and Shield, and the
+**Trainer profile: Per game** gives each title its own name, gender, language, ID and secret ID,
+edited one game at a time; only that game's ID format is shown. A game never edited keeps the shared
+trainer, and a customized game can be reset back to the shared trainer with **Reset to shared**. A game sold as two versions lists each version (FireRed and LeafGreen, Sword and Shield, and the
 rest), so two saves of one game keep their own trainers; a version never edited keeps its game's trainer.
 When the two versions differ, that game's tools show Your game beside Hosts and Joins, and a run uses the
 picked version's trainer. A tool whose launcher takes `--version` (FireRed and LeafGreen Trade (Host) and

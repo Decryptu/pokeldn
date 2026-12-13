@@ -124,6 +124,17 @@ class Settings:
         own = [g.get("ot") for g in self.game_trainers.values() if isinstance(g, dict)] if self.per_game_trainer else []
         return list(dict.fromkeys(n for n in [self.ot, *own] if isinstance(n, str) and n))
 
+    def has_own(self, game: str) -> bool:
+        """True when `game` has its own saved trainer override."""
+        own = self.game_trainers.get(game)
+        return isinstance(own, dict) and bool(own)
+
+    def clear_own(self, game: str) -> None:
+        """Removes `game`'s own trainer override so it inherits the shared trainer again."""
+        if game in self.game_trainers:
+            self.game_trainers.pop(game, None)
+            self.save()
+
     def set_own(self, game: str, key: str, value) -> None:
         """Sets one field of `game`'s own trainer; the others start as the shared trainer's."""
         self._keep_own(game, {key: value})
@@ -169,22 +180,28 @@ class Settings:
             self.found_trainers[version] = self.found_trainers[row]
         self.save()
 
-    def take_found(self, row: str) -> dict | None:
-        """Takes the newest found trainer of `row` ("gba", "switch", or a game for a trainer per game) as this
-        trainer: its IDs, and its name, gender and language where known. -> what it took, None when no run
-        reported one."""
+    def peek_found(self, row: str) -> dict | None:
+        """The newest found trainer of `row` ("gba", "switch", or a game/version key), or None."""
         found = self.found_trainers.get(row)
         if not found and row not in ("gba", "switch"):     # a run that named its game only
             number = dict(VERSIONS.get(VERSION_GAME.get(row), ())).get(row)
             found = next((f for f in self.found_trainers.values() if isinstance(f, dict)
                           and f.get("game") == VERSION_GAME.get(row, row) and f.get("version") in (None, number)), None)
+        return found if isinstance(found, dict) else None
+
+    def take_found(self, row: str) -> dict | None:
+        """Takes the newest found trainer of `row` ("gba", "switch", or a game for a trainer per game) as this
+        trainer: its IDs, and its name, gender and language where known. -> what it took, None when no run
+        reported one."""
+        found = self.peek_found(row)
         if not found:
             return None
         tid, sid = console_trainer.shown(found["game"], found["tid"], found["sid"])
         taken = {"tid": tid, "sid": sid, "ot": str(found["ot"])[:12] or self.ot}
         if found.get("gender") in (0, 1):
             taken["gender"] = found["gender"]
-        if found.get("language") in TRAINER_LANGUAGES:
+        languages = TRAINER_LANGUAGES | ({11} if row == "za" else set())
+        if found.get("language") in languages:
             taken["language"] = found["language"]
         if row not in ("gba", "switch"):
             self._keep_own(row, taken)

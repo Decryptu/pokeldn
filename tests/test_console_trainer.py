@@ -88,3 +88,15 @@ def test_a_switch_id_pair_shows_as_the_console_displayed_it():
     assert shown_id == 993401
     assert settings_mod.Settings(switch_tid=shown_id, switch_sid=secret).ids("za") == (12345, 54321)
     assert console_trainer.shown("frlg", 12345, 54321) == (12345, 54321)
+
+
+def test_find_mine_keeps_latam_spanish_only_for_za_and_peek_does_not_mutate(fresh):
+    fresh.per_game_trainer = True
+    fresh.found({"game": "za", "source": "session", "ot": "Paxton", "tid": 1, "sid": 2, "language": 11})
+    assert fresh.peek_found("za")["ot"] == "Paxton" and not fresh.has_own("za")
+    fresh.take_found("za")
+    assert fresh.has_own("za") and fresh.own("za")["language"] == 11
+    fresh.clear_own("za")
+    assert not fresh.has_own("za") and fresh.own("za")["language"] == fresh.language
+    fresh.take_found("switch")
+    assert fresh.language == 2   # shared trainer does not take Z-A-only LanguageID 11

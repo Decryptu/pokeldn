@@ -988,6 +988,57 @@ def test_a_trainer_per_game_edits_only_the_chosen_games_trainer(tmp_path, monkey
     assert saved.ids("sv") == ((4 * 10**6 + 123456) & 0xFFFF, (4 * 10**6 + 123456) >> 16)
 
 
+def test_trainer_decision_tree_collapses_for_receiver_and_resets_per_game(tmp_path, monkeypatch):
+    """Settings, Your trainer decision tree: receiver mode collapses manual fields behind Fallback trainer,
+    per-game overrides can be reset, Find mine on a FireRed version key gives the GBA hint, and search finds it."""
+    import flet as ft
+    from gui.views.settings import SettingsView
+    from pokeldn.app import settings as settings_module
+
+    monkeypatch.setattr(settings_module, "PATH", tmp_path / "settings.json")
+    monkeypatch.setattr(ft.BaseControl, "update", lambda self: None)
+    app = SimpleNamespace(settings=settings_module.Settings(ot="Ash", tid=1, sid=2, switch_tid=967295, switch_sid=4294),
+                          update=None, update_state="", update_listeners=[], picker=None, page=None,
+                          ui=lambda fn: fn())
+    view = SettingsView(app)
+
+    def texts():
+        found, stack = [], list(view.column.controls)
+        while stack:
+            control = stack.pop(0)
+            if isinstance(control, ft.Text) and control.value:
+                found.append(control.value)
+            stack += [c for c in (getattr(control, "controls", None) or [getattr(control, "content", None)])
+                      if isinstance(c, ft.Control)]
+        return found
+
+    # Default ("Your trainer"): manual fields are visible.
+    assert "Name" in texts() and "ID, Switch games" in texts()
+
+    # Switching to "Receiving console" collapses manual fields behind Fallback trainer.
+    view._receiver_owns("receiver")
+    assert app.settings.receiver_owns is True
+    assert "Fallback trainer" in texts() and "ID, Switch games" not in texts()
+
+    # Expanding Fallback trainer reveals the fields again.
+    view._toggle_fallback_trainer(None)
+    assert "Name" in texts() and "ID, Switch games" in texts()
+
+    # Search still finds the unified card when searching for "receiver".
+    view._search(SimpleNamespace(control=SimpleNamespace(value="receiver")))
+    assert "Your trainer" in texts()
+    view._search(SimpleNamespace(control=SimpleNamespace(value="")))
+
+    # Per-game reset and GBA Find mine message for version key "firered".
+    view._per_game("per_game")
+    app.settings.set_own("firered", "ot", "Red")
+    assert app.settings.has_own("firered")
+    view._reset_trainer_game("firered")
+    assert not app.settings.has_own("firered")
+    view._find_trainer("firered")
+    assert "FireRed or LeafGreen" in view.trainer_state.value
+
+
 def test_the_boost_settings_leave_with_the_last_unticked_boost(monkeypatch):
     from gui.views import gifts as view_module
     from pokeldn.app import gift_builder

@@ -77,6 +77,7 @@ class SettingsView:
                                     on_change=self._search)
         # The game a trainer per game edits; a restart must not look like the trainer was forgotten.
         self.trainer_game = app.settings.last_edited(dict(TRAINER_GAMES)) or "firered"
+        self.show_fallback_trainer = False
         self.column = ft.Column(spacing=t.GAP)
         self.scroll = t.readable(self.column, 760)
         self.control = self.scroll
@@ -108,9 +109,9 @@ class SettingsView:
 
         trainer = self._trainer()
 
-        def entry(title, body=None, description="", trailing=None):
-            # The search reads a card's title and description (docs/gui.md, Settings search).
-            return f"{title} {description}", t.card(title, body, description, trailing=trailing)
+        def entry(title, body=None, description="", trailing=None, keywords=""):
+            # The search reads a card's title, description and any extra keywords (docs/gui.md, Settings search).
+            return f"{title} {description} {keywords}".strip(), t.card(title, body, description, trailing=trailing)
 
         def switch(name, label, help_):
             return entry(label, None, help_,
@@ -155,9 +156,14 @@ class SettingsView:
             entry(tr('settings.switch_keys_f1b42d', 'Switch keys'), ft.Column([keys.control, self.keys_state], spacing=8),
                    tr('settings.prod_keys_dumped_from_your_own_console_needed_to_talk_t_26673c', 'prod.keys dumped from your console. Stays on this computer.')),
             entry(tr('settings.your_trainer_d70afb', 'Your trainer'), trainer,
-                   tr('settings.your_trainer_detail', 'Default OT, gender, and IDs for built Pokemon.')),
-            switch("receiver_owns", tr('settings.receiver_owns', "Give traded Pokemon to the receiver's trainer"),
-                   tr('settings.receiver_owns_detail', "Use the receiving console's OT and IDs for built trades. Files and banked Pokemon keep their own.")),
+                   tr('settings.your_trainer_detail', 'Original trainer (OT) and IDs for Pokemon pokeldn builds.'),
+                   keywords=" ".join((
+                       tr('settings.receiver_owns', "Give traded Pokemon to the receiver's trainer"),
+                       tr('settings.receiver_owns_detail', "Use the receiving console's OT and IDs for built trades. Files and banked Pokemon keep their own."),
+                       tr('settings.trainer_per_game', 'A different trainer for each game'),
+                       tr('settings.find_mine', 'Find mine'),
+                       "OT TID SID Secret ID",
+                   ))),
             switch("retry_trades", tr('settings.retry_trades', 'Retry failed trades'),
                    tr('settings.retry_trades_detail', 'Retry up to 3 times after 15 s if a trade fails.')),
             switch("larger_text", tr('settings.larger_text', 'Larger text'),
@@ -325,14 +331,41 @@ class SettingsView:
 
 
     def _trainer(self) -> ft.Control:
-        """Name, gender, language and IDs, shared by every game or, with a trainer per game, the chosen game's."""
+        """Decision-tree trainer configuration:
+        1. Who owns built trades (Your trainer vs Receiving console).
+           When Receiving console is chosen, manual trainer details collapse behind a Fallback trainer disclosure.
+        2. Scope (One for all games vs Per game).
+        3. Identity (Name, Gender, Language) and only the relevant ID row(s) + Find mine."""
         s = self.app.settings
         game = self.trainer_game if s.per_game_trainer else None
+        is_gba = VERSION_GAME.get(game, game) in GEN3 if game else False
         shown = s.own(game) if game else {"ot": s.ot, "gender": s.gender, "language": s.language}
+        game_status = ft.Row(spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
+        def refresh_game_status(update: bool = False) -> None:
+            if not game:
+                return
+            if s.has_own(game):
+                game_status.controls = [
+                    t.chip(tr('settings.trainer_custom', 'Custom'), color=t.BLUE),
+                    t.link_button(tr('settings.trainer_reset', 'Reset to shared'), lambda e: self._reset_trainer_game(game)),
+                ]
+            else:
+                game_status.controls = [
+                    t.text(tr('settings.trainer_using_shared', 'Using shared trainer — edit any field below to customize.'), 12, t.MUTED),
+                ]
+            if update:
+                try:
+                    game_status.update()
+                except RuntimeError:
+                    pass
 
         def store(key, value):
             if game:
+                was_custom = s.has_own(game)
                 s.set_own(game, key, value)
+                if not was_custom:
+                    refresh_game_status(update=True)
             else:
                 self.save(key, value)
 
@@ -340,13 +373,15 @@ class SettingsView:
             return ft.Column([t.text(label, 11, t.MUTED), control], spacing=4, expand=True,
                              alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
 
-        def number(key, label, valid, size, value):
+        def number(key, label, valid, size, value, on_valid=None):
             def changed(e):
                 good = e.control.value.isdigit() and valid(int(e.control.value))
                 if good:
                     store(key, int(e.control.value))
                 t.mark_invalid(e.control, not good)
                 e.control.update()
+                if good and on_valid:
+                    on_valid(e.control)
             return column(label, t.field(value=str(value), mono=True, digits=True, limit=size, on_change=changed))
 
         def ids(row, tid_key, sid_key, label, tid, sid):
@@ -355,19 +390,96 @@ class SettingsView:
                 boxes = [number(tid_key, label, gba, 5, tid), number(sid_key, tr('settings.secret_id_795924', 'Secret ID'), gba, 5, sid)]
             else:
                 current = lambda key: (s.own(game) if game else {"tid": s.switch_tid, "sid": s.switch_sid})[key]   # noqa: E731
-                boxes = [number(tid_key, label, lambda v: switch_ids_valid(v, current("sid")), 6, tid),
-                         number(sid_key, tr('settings.secret_id_795924', 'Secret ID'), lambda v: switch_ids_valid(current("tid"), v), 4, sid)]
+                refs: dict[str, ft.TextField] = {}
+
+                def revalidate_sibling(changed_control):
+                    if changed_control is refs.get("tid"):
+                        other, other_key, check = refs.get("sid"), sid_key, lambda v: switch_ids_valid(current("tid"), v)
+                    elif changed_control is refs.get("sid"):
+                        other, other_key, check = refs.get("tid"), tid_key, lambda v: switch_ids_valid(v, current("sid"))
+                    else:
+                        return
+                    if other is not None and (other.value or "").isdigit() and check(int(other.value)):
+                        if int(other.value) != current("sid" if other_key == sid_key else "tid"):
+                            store(other_key, int(other.value))
+                        t.mark_invalid(other, False)
+                        try:
+                            other.update()
+                        except RuntimeError:
+                            pass
+
+                tid_col = number(tid_key, label, lambda v: switch_ids_valid(v, current("sid")), 6, tid, on_valid=revalidate_sibling)
+                sid_col = number(sid_key, tr('settings.secret_id_795924', 'Secret ID'), lambda v: switch_ids_valid(current("tid"), v), 4, sid, on_valid=revalidate_sibling)
+                refs["tid"], refs["sid"] = tid_col.controls[1], sid_col.controls[1]
+                boxes = [tid_col, sid_col]
             return ft.Row([*boxes, self._find_button(game or row)], spacing=10, vertical_alignment=ft.CrossAxisAlignment.END)
 
-        rows = []
+        # Level 1: Who owns traded Pokemon built by pokeldn
+        rows: list[ft.Control] = [
+            ft.Column([
+                t.text(tr('settings.trainer_trade_owner', 'Original trainer for built trades'), 11, t.MUTED),
+                t.choice_field(
+                    [("mine", tr('settings.trainer_owner_mine', 'Your trainer')),
+                     ("receiver", tr('settings.trainer_owner_receiver', 'Receiving console'))],
+                    "receiver" if s.receiver_owns else "mine",
+                    self._receiver_owns,
+                ),
+            ], spacing=4, tight=True),
+            t.text(
+                tr('settings.receiver_owns_detail', "Use the receiving console's OT and IDs for built trades. Files and banked Pokemon keep their own.")
+                if s.receiver_owns else
+                tr('settings.trainer_owner_mine_detail', 'Built Pokemon use the OT, gender, language, and IDs below. Files and banked Pokemon keep their own.'),
+                12, t.MUTED,
+            ),
+        ]
+
+        if s.receiver_owns:
+            lang_names = dict(LANGUAGES_ZA)
+            custom_count = sum(1 for key, _ in TRAINER_GAMES if s.has_own(key))
+            summary = (tr('settings.trainer_fallback_per_game', 'Per-game ({value0} custom)', value0=custom_count)
+                       if s.per_game_trainer and custom_count else
+                       tr('settings.trainer_fallback_summary', '{name} · {language}',
+                          name=s.ot, language=lang_names.get(str(s.language), "")))
+            rows.append(ft.Container(
+                ft.Row([
+                    t.pixel_icon("chevron-down" if self.show_fallback_trainer else "chevron-right", color=t.MUTED),
+                    t.text(tr('settings.trainer_fallback', 'Fallback trainer'), 13, t.SOFT, weight=ft.FontWeight.W_500),
+                    t.text(summary, 12, t.MUTED, expand=True, overflow=ft.TextOverflow.ELLIPSIS),
+                ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                on_click=self._toggle_fallback_trainer,
+                padding=ft.Padding(8, 6, 8, 6),
+                border_radius=t.CONTROL_RADIUS,
+                bgcolor=ft.Colors.with_opacity(0.04, "#FFFFFF"),
+                tooltip=tr('settings.trainer_fallback_help', 'Used for raids, Mystery Gifts, exports, host identity, or when the receiving console cannot be identified.'),
+            ))
+            if not self.show_fallback_trainer:
+                return ft.Column(rows, spacing=10)
+
+        # Level 2: Scope (One for all games vs Per game)
+        branch: list[ft.Control] = []
+        if s.receiver_owns:
+            branch.append(t.text(
+                tr('settings.trainer_fallback_help', 'Used for raids, Mystery Gifts, exports, host identity, or when the receiving console cannot be identified.'),
+                12, t.MUTED,
+            ))
+        branch.append(ft.Column([
+            t.text(tr('settings.trainer_scope', 'Trainer profile'), 11, t.MUTED),
+            t.choice_field(
+                [("shared", tr('settings.trainer_scope_shared', 'One for all games')),
+                 ("per_game", tr('settings.trainer_scope_per_game', 'Per game'))],
+                "per_game" if s.per_game_trainer else "shared",
+                self._per_game,
+            ),
+        ], spacing=4, tight=True))
+
+        # Level 3: Relevant fields for the chosen scope
         games = [(key, name) for key, name in TRAINER_GAMES if key != "rse" or preview.enabled()]
-        per_game = ft.Row([t.text(tr('settings.trainer_per_game', 'A different trainer for each game'), 13, expand=True),
-                           t.switch(s.per_game_trainer, self._per_game)],
-                          vertical_alignment=ft.CrossAxisAlignment.CENTER)
-        rows.append(per_game)
         if game:
-            rows.append(column(tr('settings.trainer_game', 'Game'), t.dropdown(games, game, on_select=self._trainer_game)))
-        rows.append(ft.Row([
+            refresh_game_status()
+            branch.append(column(tr('settings.trainer_game', 'Game'), t.dropdown(games, game, on_select=self._trainer_game)))
+            branch.append(game_status)
+
+        branch.append(ft.Row([
             column(tr('settings.name_dcd1d5', 'Name'), t.field(value=shown["ot"], limit=12,
                                                               on_change=lambda e: store("ot", e.control.value[:12]))),
             column(tr('settings.gender_a04630', 'Gender'), t.dropdown(
@@ -376,18 +488,46 @@ class SettingsView:
             column(tr('settings.language_a4fe65', 'Language'), t.dropdown(
                 list(LANGUAGES_ZA if game == "za" else LANGUAGES), str(shown["language"]), on_select=lambda e: store("language", int(e.control.value)))),
         ], spacing=10, intrinsic_height=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH))
+
+        if is_gba and len(shown["ot"]) > (5 if shown["language"] == 1 else 7):
+            branch.append(t.text(
+                tr('settings.trainer_gen3_name_limit', 'FireRed and LeafGreen trim trainer names to 7 characters (5 in Japanese).'),
+                11, t.AMBER,
+            ))
+
         if game:
-            rows.append(ids("gba" if VERSION_GAME.get(game, game) in GEN3 else "switch", "tid", "sid", tr('settings.id_c5d6a4', 'ID'),
-                            s.own(game)["tid"], s.own(game)["sid"]))
+            branch.append(ids("gba" if is_gba else "switch", "tid", "sid", tr('settings.id_c5d6a4', 'ID'),
+                              s.own(game)["tid"], s.own(game)["sid"]))
         else:
-            rows.append(ids("gba", "tid", "sid", tr('settings.id_firered_and_leafgreen_d6b2c2', 'ID, FireRed and LeafGreen'), s.tid, s.sid))
-            rows.append(ids("switch", "switch_tid", "switch_sid", tr('settings.id_switch_games_296c3a', 'ID, Switch games'),
-                            s.switch_tid, s.switch_sid))
-        rows.append(self.trainer_state)
+            branch.append(ids("gba", "tid", "sid", tr('settings.id_firered_and_leafgreen_d6b2c2', 'ID, FireRed and LeafGreen'), s.tid, s.sid))
+            branch.append(ids("switch", "switch_tid", "switch_sid", tr('settings.id_switch_games_296c3a', 'ID, Switch games'),
+                              s.switch_tid, s.switch_sid))
+        branch.append(self.trainer_state)
+
+        rows.append(ft.Container(
+            ft.Column(branch, spacing=10, tight=True),
+            padding=ft.Padding(12, 4, 0, 2),
+            border=ft.Border(left=ft.BorderSide(2, t.BORDER)),
+        ))
         return ft.Column(rows, spacing=10)
 
-    def _per_game(self, e) -> None:
-        self.save("per_game_trainer", bool(e.control.value))
+    def _receiver_owns(self, value: str) -> None:
+        on = value == "receiver"
+        self.save("receiver_owns", on)
+        if on:
+            self.show_fallback_trainer = False
+        self.trainer_state.visible = False
+        self.render()
+        self.column.update()
+
+    def _toggle_fallback_trainer(self, e) -> None:
+        self.show_fallback_trainer = not self.show_fallback_trainer
+        self.render()
+        self.column.update()
+
+    def _per_game(self, value) -> None:
+        on = value == "per_game" if isinstance(value, str) else bool(value.control.value)
+        self.save("per_game_trainer", on)
         self.trainer_state.visible = False
         self.render()
         self.column.update()
@@ -398,15 +538,27 @@ class SettingsView:
         self.render()
         self.column.update()
 
+    def _reset_trainer_game(self, game: str) -> None:
+        self.app.settings.clear_own(game)
+        self.trainer_state.visible = False
+        self.render()
+        self.column.update()
+
     def _find_button(self, row: str) -> ft.Control:
-        return t.button(tr('settings.find_mine', 'Find mine'), lambda e: self._find_trainer(row), "search", filled=False)
+        found = self.app.settings.peek_found(row)
+        tip = (tr('settings.find_mine_ready', 'Fill from {game} ({name})',
+                  game=console_trainer.title(found), name=found["ot"])
+               if found else
+               tr('settings.find_mine_tip', 'Fill from the newest trainer read off a console.'))
+        return t.button(tr('settings.find_mine', 'Find mine'), lambda e: self._find_trainer(row), "search",
+                        filled=False, tooltip=tip)
 
     def _find_trainer(self, row: str) -> None:
         """Fills the trainer from the newest one a run read off a console (pokeldn.console_trainer)."""
         found = self.app.settings.take_found(row)
         if found is None:
             text = (tr('settings.find_mine_none_gba', 'No FireRed or LeafGreen trainer read yet. Trade with your game, or open Mystery Gift with it, then press Find mine again.')
-                    if row in ("gba", *GEN3) else
+                    if VERSION_GAME.get(row, row) in ("gba", *GEN3) else
                     tr('settings.find_mine_none_switch', 'No Switch trainer read yet. Do one trade with your game, offering a Pokemon you caught yourself, then press Find mine again.'))
             color = t.MUTED
         else:
