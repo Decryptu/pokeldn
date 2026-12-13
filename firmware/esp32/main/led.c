@@ -20,14 +20,16 @@
 #elif CONFIG_IDF_TARGET_ESP32 && !defined(POKELDN_DISPLAY_IDEASPARK19)
 #define LED_GPIO 2
 #define LED_INVERT 0
-#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI)
+#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI) && !defined(POKELDN_DISPLAY_STICKS3)
 #define LED_GPIO 21     /* the XIAO ESP32S3's yellow LED, lit while low */
 #define LED_INVERT 1
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define LED_GPIO 15     /* the XIAO ESP32C6's yellow LED, lit while low */
 #define LED_INVERT 1
 #endif
-#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
+#if defined(POKELDN_DISPLAY_STICKS3)
+#define BUTTON_GPIO 11  /* KEY1, the front button; GPIO21, the XIAO's LED, is the LCD's reset */
+#elif CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
 #define BUTTON_GPIO 9
 #else
 #define BUTTON_GPIO 0   /* BOOT: low while pressed, pulled up */

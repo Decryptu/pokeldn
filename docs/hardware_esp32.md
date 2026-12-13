@@ -509,6 +509,24 @@ after the last one.
   stays dark.
 - SPI mode 0 leaves the panel black; it needs mode 2.
 
+### The StickS3
+
+The M5Stack StickS3 is an ESP32-S3-PICO-1 (8 MB flash) with a 1.14-inch 135x240 ST7789P3 panel. Its
+firmware is `POKELDN_DISPLAY=STICKS3` on the esp32s3 target; the release carries it as
+`pokeldn-radio-sticks3.bin`. The host link is the S3's own USB. The speaker is not driven. Pins are
+from [M5Stack's page](https://docs.m5stack.com/en/core/StickS3) and M5GFX.
+
+| part | pins |
+|---|---|
+| ST7789P3 on SPI3, mode 0 | MOSI 39, SCLK 40, DC 45, CS 41, RST 21; MADCTL `60`, inversion on |
+| backlight, lit while high | GPIO38, PWM at 256 Hz |
+| M5PM1 at 0x6E | SDA 47, SCL 48; its GPIO2 powers the LCD |
+| KEY1, in the BOOT button's role | GPIO11 |
+
+The panel is turned to landscape (240x135) and shows the 128x64 frame at 1.875x (240x120). It shows
+nothing, backlight lit, unless CS rises after every command. GPIO21 is its reset, so this build has no
+LED. To flash by hand, hold the power button until the green LED blinks, then release.
+
 ## Building and flashing
 
 The firmware version (`firmware/esp32/version.txt`, `major.minor.patch`, shared by all targets) is
