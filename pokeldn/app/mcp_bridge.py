@@ -39,6 +39,8 @@ class Bridge:
         self.post = post or _post
         self.launch, self.wait, self.connection = launch, wait, connection
         self.launched = False
+        self.was_offline = False
+        self.list_changed_pending = False
 
     def _send(self, message) -> dict | list | None:
         """-> the app's reply; raises OSError when no app answers."""
@@ -47,9 +49,15 @@ class Bridge:
             raise OSError("no connection file")
         return self.post(found["url"], found["token"], message)
 
+    def _connected(self, reply):
+        if self.was_offline:
+            self.was_offline = False
+            self.list_changed_pending = True
+        return reply
+
     def relay(self, message) -> dict | list | None:
         try:
-            return self._send(message)
+            return self._connected(self._send(message))
         except OSError:
             pass
         if not self.launched:
@@ -62,10 +70,11 @@ class Bridge:
         while time.monotonic() < deadline:
             time.sleep(0.5)
             try:
-                return self._send(message)
+                return self._connected(self._send(message))
             except OSError:
                 continue
         self.wait = 2.0      # later messages fail fast
+        self.was_offline = True
         return offline(message)
 
 
@@ -79,11 +88,18 @@ def offline(message):
     if method == "initialize":
         asked = (message.get("params") or {}).get("protocolVersion")
         result = {"protocolVersion": asked if asked in mcp.PROTOCOLS else mcp.PROTOCOLS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": mcp.NAME, "version": ""},
+                  "capabilities": {"tools": {"listChanged": True}},
+                  "serverInfo": {"name": mcp.NAME, "title": "pokeldn", "version": ""},
                   "instructions": OFF}
     elif method == "tools/list":
         result = {"tools": [{"name": "app_status", "description": "Why pokeldn is not reachable.",
                              "inputSchema": {"type": "object", "properties": {}}}]}
+    elif method == "resources/list":
+        result = {"resources": []}
+    elif method == "resources/templates/list":
+        result = {"resourceTemplates": []}
+    elif method == "prompts/list":
+        result = {"prompts": []}
     elif method == "tools/call":
         result = {"content": [{"type": "text", "text": OFF}], "isError": True}
     elif method == "ping":
@@ -125,6 +141,10 @@ def main(stdin=None, stdout=None, bridge: Bridge | None = None) -> int:
             except (ValueError, OSError) as exc:      # an unreadable reply from the app
                 reply = offline(message) if not isinstance(message, dict) or message.get("method") == "initialize" else \
                     {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32000, "message": str(exc)}}
+        if bridge.list_changed_pending:
+            bridge.list_changed_pending = False
+            stdout.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}) + "\n")
+            stdout.flush()
         if reply is not None:
             stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
             stdout.flush()

@@ -23,18 +23,33 @@ if they take MCP servers.
 
 ## What it can do
 
+### Tools
+
 | Tool | What it does |
 | --- | --- |
 | `app_status` | Board, keys, radio, the running session, any update |
 | `list_tools`, `describe_tool` | Games and their tools, each tool's options and console steps |
 | `set_tool_options` | Change a tool's options, as the Options pane does |
-| `list_mystery_gifts`, `queue_mystery_gift` | Find a gift in PKHeX's event database and queue a fresh copy |
-| `build_pokemon`, `list_bank`, `queue_bank_pokemon`, `queue_pokemon_file`, `clear_offers` | Fill a trade's queue |
+| `list_mystery_gifts`, `queue_mystery_gift` | Search PKHeX's event database (title, species, form, card ID, OT, trainer ID) and queue a fresh copy |
+| `pokemon_options`, `build_pokemon`, `import_showdown`, `inspect_pokemon` | Inspect legal build options, build a customized legal Pokemon (nature, ability, ball, held item, moves, IVs/EVs, Tera, Alpha, Gigantamax, form, encounter...), import a Showdown paste/team, or legality-check a file |
+| `list_bank`, `bank_destinations`, `import_to_bank`, `remove_from_bank`, `queue_bank_pokemon`, `queue_pokemon_file`, `clear_offers` | Manage the Pokemon bank and fill or clear a trade's queue (foreign files convert automatically) |
 | `start_session`, `stop_session`, `session_status` | Press Start or Stop, follow the session and its log |
-| `list_received` | Pokemon received from the console |
+| `list_received` | Pokemon files received from the console |
 | `get_settings`, `update_settings` | Trainer, trades and logging settings. The keys path, plugins and radio stay with you |
+| `get_trainers`, `set_game_trainer` | View or update per-game trainers and adopt a trainer detected from a console run |
+| `list_raid_events` | Browse downloaded Scarlet/Violet Tera Raid events and Sword/Shield Wild Area News |
+| `list_saves`, `inspect_save` | List FireRed/LeafGreen saves and inspect trainer, party and PC boxes |
+| `gts_status` | Read-only GTS relay status, your listings/offers, and open listings |
+| `list_macros` | List saved Switch controller macros |
 | `list_boards`, `install_firmware` | See the boards and open a firmware install, which you confirm in the app |
 | `open_page` | Show a page of the app |
+
+### Resources and prompts
+
+Assistants that support MCP resources can read `pokeldn://status`, `pokeldn://session/log`, `pokeldn://catalog`,
+`pokeldn://settings`, `pokeldn://bank`, and any documentation page at `pokeldn://docs/{name}` (for example
+`pokeldn://docs/gui` or `pokeldn://docs/sv`). Built-in prompts (`host_trade`, `send_mystery_gift`,
+`import_showdown_team`, `diagnose_session`) provide guided workflows for common tasks.
 
 Starting a session goes through the same checks as pressing Start. The person at the console still follows the
 console steps, and the assistant reads them to you.
@@ -43,10 +58,11 @@ console steps, and the assistant reads them to you.
 
 - **Off by default.** Nothing listens until you turn it on. Turning it off stops the server at once.
 - **This computer only.** The server listens on `127.0.0.1`, needs a token that only this computer's setup
-  holds, and refuses requests from web pages.
+  holds, and refuses requests from web pages. **New token** in Settings replaces the token at any time.
 - **You approve actions.** Before an assistant changes anything or starts a session, the app asks: **Deny**,
-  **Allow**, or **Allow until pokeldn closes**. Reads never ask. **Ask before an assistant changes anything**
-  turns the question off.
+  **Allow**, or **Allow until pokeldn closes**. Parallel requests queue one dialog at a time, and timed-out
+  dialogs dismiss automatically. Reads never ask. **Ask again** re-enables prompts after "Allow until pokeldn
+  closes", and **Ask before an assistant changes anything** turns the question off.
 - **Firmware** is never written without your press on the app's own Install dialog.
 
 ## How it works

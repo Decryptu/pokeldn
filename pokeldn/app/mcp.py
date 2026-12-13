@@ -9,10 +9,12 @@ transport with plain JSON replies on 127.0.0.1, behind a bearer token, and refus
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import sys
 import threading
+import urllib.parse
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,9 +30,11 @@ INSTRUCTIONS = (
     "pokeldn runs local wireless sessions with a Nintendo Switch or a GBA game through a USB radio board: "
     "trades, Mystery Gifts, raids and other hosted or joined sessions. Start with app_status, then list_tools "
     "to find a tool key and describe_tool for its options. Set options with set_tool_options or queue Pokemon "
-    "with queue_mystery_gift, queue_bank_pokemon, queue_pokemon_file or build_pokemon, then start_session and "
-    "read session_status for progress. One session runs at a time. The person at the console must follow the "
-    "console steps describe_tool returns: tell them. Actions may wait for the person to allow them in the app.")
+    "with queue_mystery_gift, queue_bank_pokemon, queue_pokemon_file, build_pokemon or import_showdown, then "
+    "start_session and read session_status for progress. Use inspect_pokemon to check files, pokemon_options to "
+    "see legal choices for a species, and resources (pokeldn://status, pokeldn://docs/{name}) for reference. "
+    "One session runs at a time. The person at the console must follow the console steps describe_tool returns: "
+    "tell them. Actions may wait for the person to allow them in the app.")
 
 
 class ToolError(Exception):
@@ -46,13 +50,88 @@ class Tool:
     required: tuple[str, ...] = ()
     action: str = ""                    # "": reads only; else what the confirmation names, "{arg}" filled in
     read_only: bool = True
+    destructive: bool = False
+    idempotent: bool = False
+    open_world: bool = False
 
     def schema(self) -> dict:
         return {"name": self.name, "description": self.description,
                 "inputSchema": {"type": "object", "properties": self.properties,
                                 "required": list(self.required), "additionalProperties": False},
-                "annotations": {"readOnlyHint": self.read_only, "destructiveHint": False,
-                                "openWorldHint": False}}
+                "annotations": {"readOnlyHint": self.read_only, "destructiveHint": self.destructive,
+                                "idempotentHint": self.idempotent, "openWorldHint": self.open_world}}
+
+
+@dataclass(frozen=True)
+class Resource:
+    uri: str
+    name: str
+    description: str
+    read: Callable[[], object]
+    mime_type: str = "application/json"
+
+    def schema(self) -> dict:
+        return {"uri": self.uri, "name": self.name, "description": self.description, "mimeType": self.mime_type}
+
+
+@dataclass(frozen=True)
+class ResourceTemplate:
+    uri_template: str
+    name: str
+    description: str
+    read: Callable[..., object]
+    mime_type: str = "text/markdown"
+
+    def schema(self) -> dict:
+        return {"uriTemplate": self.uri_template, "name": self.name,
+                "description": self.description, "mimeType": self.mime_type}
+
+    def match(self, uri: str) -> dict[str, str] | None:
+        pattern = "^" + re.sub(r"\\\{([A-Za-z_][A-Za-z0-9_]*)\\\}", r"(?P<\1>[^/]+)", re.escape(self.uri_template)) + "$"
+        found = re.match(pattern, uri)
+        return found.groupdict() if found else None
+
+
+@dataclass(frozen=True)
+class PromptArgument:
+    name: str
+    description: str
+    required: bool = False
+
+    def schema(self) -> dict:
+        return {"name": self.name, "description": self.description, "required": self.required}
+
+
+@dataclass(frozen=True)
+class Prompt:
+    name: str
+    description: str
+    render: Callable[..., object]
+    arguments: tuple[PromptArgument, ...] = ()
+
+    def schema(self) -> dict:
+        return {"name": self.name, "description": self.description,
+                "arguments": [a.schema() for a in self.arguments]}
+
+
+def _check_type(name: str, value, spec: dict) -> str | None:
+    """Validate one argument against its JSON Schema snippet -> error message or None."""
+    kind = spec.get("type")
+    if kind == "string" and not isinstance(value, str):
+        return f"{name} must be a string."
+    if kind == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+        return f"{name} must be an integer."
+    if kind == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        return f"{name} must be a number."
+    if kind == "boolean" and not isinstance(value, bool):
+        return f"{name} must be a boolean."
+    if kind == "object" and not isinstance(value, dict):
+        return f"{name} must be an object."
+    if kind == "array" and not isinstance(value, list):
+        return f"{name} must be an array."
+    if "enum" in spec and value not in spec["enum"]:
+        return f"{name} must be one of: {', '.join(map(str, spec['enum']))}."
+    return None
 
 
 def describe(tool: Tool, arguments: dict) -> str:
@@ -72,11 +151,17 @@ class Server:
     """JSON-RPC over MCP. `allow(tool, arguments, client) -> bool` asks the person before an action runs."""
 
     def __init__(self, tools: list[Tool], allow: Callable[[Tool, dict, str], bool] = lambda *_: True,
-                 version: str = ""):
+                 version: str = "", resources: list[Resource] | None = None,
+                 resource_templates: list[ResourceTemplate] | None = None,
+                 prompts: list[Prompt] | None = None):
         self.tools = {t.name: t for t in tools}
+        self.resources = {r.uri: r for r in (resources or ())}
+        self.resource_templates = list(resource_templates or ())
+        self.prompts = {p.name: p for p in (prompts or ())}
         self.allow = allow
         self.version = version
         self.client = ""            # the name the last initialize gave, for the confirmation
+        self.last_tool = ""
         self.on_call: Callable[[str], None] = lambda name: None
 
     def handle(self, message) -> dict | list | None:
@@ -103,20 +188,35 @@ class Server:
                 result = {"tools": [t.schema() for t in self.tools.values()]}
             elif method == "tools/call":
                 result = self._call(params)
-            elif method in ("resources/list", "prompts/list"):
-                result = {method.split("/")[0]: []}
+            elif method == "resources/list":
+                result = {"resources": [r.schema() for r in self.resources.values()]}
+            elif method == "resources/templates/list":
+                result = {"resourceTemplates": [rt.schema() for rt in self.resource_templates]}
+            elif method == "resources/read":
+                result = self._read_resource(params)
+            elif method == "prompts/list":
+                result = {"prompts": [p.schema() for p in self.prompts.values()]}
+            elif method == "prompts/get":
+                result = self._get_prompt(params)
             else:
                 return _error(ident, -32601, f"Method not found: {method}")
         except _Invalid as exc:
             return _error(ident, -32602, str(exc))
+        except ToolError as exc:
+            return _error(ident, -32000, str(exc))
         return {"jsonrpc": "2.0", "id": ident, "result": result}
 
     def _initialize(self, params: dict) -> dict:
         info = params.get("clientInfo") or {}
         self.client = str(info.get("title") or info.get("name") or "")[:60]
         asked = params.get("protocolVersion")
+        caps: dict = {"tools": {"listChanged": False}}
+        if self.resources or self.resource_templates:
+            caps["resources"] = {"subscribe": False, "listChanged": False}
+        if self.prompts:
+            caps["prompts"] = {"listChanged": False}
         return {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": caps,
                 "serverInfo": {"name": NAME, "title": "pokeldn", "version": self.version},
                 "instructions": INSTRUCTIONS}
 
@@ -131,6 +231,11 @@ class Server:
         unknown = [k for k in arguments if k not in tool.properties]
         if missing or unknown:
             return _text(("Missing: " + ", ".join(missing) if missing else "Unknown arguments: " + ", ".join(unknown)), True)
+        for k, v in arguments.items():
+            problem = _check_type(k, v, tool.properties[k])
+            if problem:
+                return _text(problem, True)
+        self.last_tool = tool.name
         self.on_call(tool.name)
         if tool.action and not self.allow(tool, arguments, self.client):
             return _text("The person using pokeldn declined this, or did not answer in time. Ask them before trying again.", True)
@@ -146,6 +251,46 @@ class Server:
                 "structuredContent": result if isinstance(result, dict) else {"items": result},
                 "isError": False}
 
+    def _read_resource(self, params: dict) -> dict:
+        uri = params.get("uri")
+        if not isinstance(uri, str) or not uri:
+            raise _Invalid("uri is required")
+        res = self.resources.get(uri)
+        if res is not None:
+            value = res.read()
+            mime = res.mime_type
+        else:
+            for template in self.resource_templates:
+                matched = template.match(uri)
+                if matched is not None:
+                    value = template.read(**matched)
+                    mime = template.mime_type
+                    break
+            else:
+                raise _Invalid(f"Unknown resource: {uri}")
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2, default=str)
+        return {"contents": [{"uri": uri, "mimeType": mime, "text": text}]}
+
+    def _get_prompt(self, params: dict) -> dict:
+        name = params.get("name")
+        prompt = self.prompts.get(name)
+        if prompt is None:
+            raise _Invalid(f"Unknown prompt: {name}")
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            raise _Invalid("arguments must be an object")
+        known = {a.name for a in prompt.arguments}
+        missing = [a.name for a in prompt.arguments if a.required and not arguments.get(a.name)]
+        if missing:
+            raise _Invalid("Missing prompt arguments: " + ", ".join(missing))
+        filtered = {k: str(v) for k, v in arguments.items() if k in known}
+        rendered = prompt.render(**filtered)
+        if isinstance(rendered, str):
+            messages = [{"role": "user", "content": {"type": "text", "text": rendered}}]
+        else:
+            messages = list(rendered)
+        return {"description": prompt.description, "messages": messages}
+
 
 class _Invalid(Exception):
     pass
@@ -159,11 +304,9 @@ def _error(ident, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}
 
 
-LOCAL_ORIGINS = ("http://localhost", "http://127.0.0.1", "https://localhost", "https://127.0.0.1")
-
-
 def _local_origin(origin: str) -> bool:
-    return any(origin == o or origin.startswith(o + ":") for o in LOCAL_ORIGINS)
+    parsed = urllib.parse.urlparse(origin)
+    return parsed.scheme in ("http", "https") and parsed.hostname in ("localhost", "127.0.0.1", "::1")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -179,6 +322,7 @@ class _Handler(BaseHTTPRequestHandler):
         if body is not None:
             self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("MCP-Protocol-Version", PROTOCOLS[0])
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -336,6 +480,26 @@ def in_json_config(path: Path, key: str = "mcpServers") -> bool:
         return isinstance(data, dict) and NAME in (data.get(key) or {})
     except (OSError, ValueError, TypeError):
         return False
+
+
+def remove_from_json_config(path: Path, key: str = "mcpServers") -> bool:
+    """Removes pokeldn from a client's JSON config, keeping everything else. -> True if removed."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    data = json.loads(text) if text.strip() else {}
+    if not isinstance(data, dict) or not isinstance(data.get(key, {}), dict):
+        raise ValueError(f"{path} is not a config this app can edit safely.")
+    servers = data.get(key)
+    if not isinstance(servers, dict) or NAME not in servers:
+        return False
+    del servers[NAME]
+    path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+    return True
 
 
 def snippets(url: str, token: str) -> dict[str, str]:

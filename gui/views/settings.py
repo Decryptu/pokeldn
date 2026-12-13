@@ -230,12 +230,21 @@ class SettingsView:
         self.assistant_state = t.text(self._assistant_line(), 12, t.MUTED)
         if self._assistant_seen not in assistant.listeners:
             assistant.listeners.append(self._assistant_seen)
+        buttons = [
+            t.button(tr('settings.ai_claude_added', 'Added to Claude Desktop') if added else
+                     tr('settings.ai_add_claude', 'Add to Claude Desktop'), self._add_claude,
+                     "check" if added else "plug", filled=not added),
+            t.secondary_button(tr('settings.ai_other_apps', 'Other apps...'), self._assistant_setup, "copy"),
+            t.secondary_button(tr('settings.ai_rotate_token', 'New token'), self._rotate_token, "reload"),
+        ]
+        if added:
+            buttons.append(t.secondary_button(tr('settings.ai_remove_claude', 'Remove from Claude'),
+                                              self._remove_claude, "close"))
+        if assistant.allow_all and s.mcp_ask:
+            buttons.append(t.secondary_button(tr('settings.ai_ask_again', 'Ask again'),
+                                              self._reset_allow_all, "shield"))
         return ft.Column([
-            ft.Row([t.button(tr('settings.ai_claude_added', 'Added to Claude Desktop') if added else
-                             tr('settings.ai_add_claude', 'Add to Claude Desktop'), self._add_claude,
-                             "check" if added else "plug", filled=not added),
-                    t.secondary_button(tr('settings.ai_other_apps', 'Other apps...'), self._assistant_setup, "copy")],
-                   spacing=10, wrap=True),
+            ft.Row(buttons, spacing=10, wrap=True),
             self.assistant_state,
             ft.Row([t.switch(s.mcp_ask, lambda e: self.save("mcp_ask", e.control.value)),
                     t.text(tr('settings.ai_ask', 'Ask before an assistant changes anything or starts a session'), 13, t.TEXT,
@@ -245,9 +254,17 @@ class SettingsView:
     def _assistant_line(self) -> str:
         assistant = getattr(self.app, "assistant", None)
         calls = assistant.calls if assistant else 0
-        return (tr('settings.ai_ready', 'Ready. Ask your assistant something like "Host a Scarlet/Violet trade".') if not calls else
-                tr('settings.ai_used_one', 'Connected · 1 request since launch') if calls == 1 else
+        if not calls:
+            return tr('settings.ai_ready', 'Ready. Ask your assistant something like "Host a Scarlet/Violet trade".')
+        who = getattr(assistant, "client_name", "")
+        base = (tr('settings.ai_used_one', 'Connected · 1 request since launch') if calls == 1 else
                 tr('settings.ai_used', 'Connected · {value0} requests since launch', value0=calls))
+        if who:
+            base = f"{who} · {base}"
+        last = getattr(assistant, "last_tool", "")
+        if last:
+            base = f"{base} · {last}"
+        return base
 
     def _assistant_seen(self) -> None:
         state = getattr(self, "assistant_state", None)
@@ -279,6 +296,35 @@ class SettingsView:
         self.column.update()
         self.app.page.show_dialog(ft.SnackBar(ft.Text(tr('settings.ai_claude_restart',
             'Added. Quit and reopen Claude Desktop, then ask it to use pokeldn.')), duration=6000))
+
+    def _remove_claude(self, e) -> None:
+        path = mcp.claude_desktop_config()
+        try:
+            mcp.remove_from_json_config(path)
+        except (OSError, ValueError) as error:
+            self.app.page.show_dialog(ft.SnackBar(ft.Text(str(error)), duration=6000))
+            return
+        self.render()
+        self.column.update()
+        self.app.page.show_dialog(ft.SnackBar(ft.Text(tr('settings.ai_claude_removed',
+            'Removed from Claude Desktop. Quit and reopen Claude Desktop to apply.')), duration=6000))
+
+    def _rotate_token(self, e) -> None:
+        try:
+            self.app.assistant.rotate_token()
+        except OSError as error:
+            self.app.page.show_dialog(ft.SnackBar(ft.Text(str(error)), duration=6000))
+            return
+        self.render()
+        self.column.update()
+        self.app.page.show_dialog(ft.SnackBar(ft.Text(tr('settings.ai_token_rotated',
+            'Token replaced. HTTP clients need the new token from Other apps...; stdio clients update automatically.')),
+            duration=6000))
+
+    def _reset_allow_all(self, e) -> None:
+        self.app.assistant.reset_allow_all()
+        self.render()
+        self.column.update()
 
     def _assistant_setup(self, e) -> None:
         http = self.app.assistant.http
