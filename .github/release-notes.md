@@ -1,19 +1,16 @@
-# pokeldn 0.70.0
+# pokeldn 0.70.1
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- AI assistants (MCP): full Pokemon building with nature, ability, ball, held item, moves, IVs/EVs, Tera,
-  Alpha, Gigantamax, form and encounter options, Showdown paste/team import, file inspection, automatic
-  foreign-format conversion, full bank management, per-game trainer controls, raid event and GBA save
-  browsing, read-only GTS and controller macro inspection, plus MCP Resources (`pokeldn://status`,
-  `pokeldn://docs/{name}`, etc.) and guided Prompts. Settings adds token rotation, Claude Desktop removal,
-  resetting "Allow until pokeldn closes", and live client/tool status. See the
-  [AI assistants guide](https://decryptu.github.io/pokeldn/ai_assistants.html).
-- Settings: trainer, OT, and ID options are unified into a single decision tree with clearer per-game trainer
-  controls.
+- Settings: reworked the **Your trainer** section with clean dropdown pickers instead of stacked tab bars,
+  removed the left border and collapsible disclosure, and kept the trainer profile always visible (relabeling
+  it to **Fallback trainer** when **Receiving console** is selected).
+- AI assistants (MCP): fixed cross-game GTS species lookup, made `gts_status` thread-safe without implicitly
+  starting relay connections, added resource and prompt `list_changed` notifications when the stdio bridge
+  comes online, and simplified the assistant and MCP internals.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

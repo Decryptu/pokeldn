@@ -310,17 +310,21 @@ def test_bridge_emits_list_changed_when_app_comes_online():
     lines2 = io.StringIO('{"jsonrpc":"2.0","id":2,"method":"ping"}\n')
     mcp_bridge.main(lines2, out2, bridge)
     msgs = [json.loads(line) for line in out2.getvalue().splitlines()]
-    assert msgs[0] == {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
-    assert msgs[1]["result"] == {"ok": True}
+    assert [m.get("method") for m in msgs[:3]] == [
+        "notifications/tools/list_changed",
+        "notifications/resources/list_changed",
+        "notifications/prompts/list_changed",
+    ]
+    assert msgs[3]["result"] == {"ok": True}
 
 
 def test_assistant_doc_resource_blocks_path_traversal():
-    a, _, _ = assistant()
-    text = a._read_doc("ai_assistants")
+    from gui import assistant_ops as ops
+    text = ops.read_doc("ai_assistants")
     assert "AI assistants" in text
     for bad in ("../README", "a/b", "..\\x", "no_such_doc_xyz"):
         with pytest.raises(mcp.ToolError):
-            a._read_doc(bad)
+            ops.read_doc(bad)
 
 
 def test_assistant_settings_supports_chinese_and_validates_switch_ids():
@@ -345,19 +349,32 @@ def test_assistant_trainers_and_helpers():
         a.set_game_trainer("scarlet", use_found=True)
 
 
-def test_assistant_stat_and_name_helpers():
-    from gui.assistant import _resolve_named, _validate_stats
+def test_assistant_stat_and_name_helpers(monkeypatch):
+    from gui.assistant_ops import resolve_named, species_id_by_name, validate_stats
+    from pokeldn import pokemon as pk
     items = [{"id": 1, "name": "Adamant"}, {"id": 2, "name": "Timid"}, {"id": 3, "name": "Modest"}]
-    assert _resolve_named(items, "adamant", "nature")["id"] == 1
-    assert _resolve_named(items, "2", "nature")["name"] == "Timid"
-    assert _resolve_named(items, "Mod", "nature")["id"] == 3
+    assert resolve_named(items, "adamant", "nature")["id"] == 1
+    assert resolve_named(items, "2", "nature")["name"] == "Timid"
+    assert resolve_named(items, "Mod", "nature")["id"] == 3
     with pytest.raises(mcp.ToolError):
-        _resolve_named(items, "NotANature", "nature")
-    assert _validate_stats({"hp": 31, "spa": 0}, "ivs", 0, 31) == {"hp": 31, "spa": 0}
+        resolve_named(items, "NotANature", "nature")
+    assert validate_stats({"hp": 31, "spa": 0}, "ivs", 0, 31) == {"hp": 31, "spa": 0}
     with pytest.raises(mcp.ToolError):
-        _validate_stats({"hp": 32}, "ivs", 0, 31)
+        validate_stats({"hp": 32}, "ivs", 0, 31)
     with pytest.raises(mcp.ToolError):
-        _validate_stats({"hp": 252, "atk": 252, "spe": 252}, "evs", 0, 252)
+        validate_stats({"hp": 252, "atk": 252, "spe": 252}, "evs", 0, 252)
+
+    # Cross-game GTS species lookup finds non-SV species too.
+    monkeypatch.setattr(pk.SERVICE, "species", lambda game: (
+        [{"id": 25, "name": "Pikachu"}] if game == "sv" else
+        [{"id": 34, "name": "Nidoking"}] if game == "swsh" else []
+    ))
+    assert species_id_by_name("Nidoking") == 34
+
+    # gts_status does not start relays if GTS has not been opened.
+    a, _, _ = assistant()
+    st = a.gts_status()
+    assert st["started"] is False and st["relays_connected"] == 0
 
 
 def test_assistant_rotate_token_and_state_log_slice():

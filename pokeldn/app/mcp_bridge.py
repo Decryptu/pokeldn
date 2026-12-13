@@ -88,7 +88,11 @@ def offline(message):
     if method == "initialize":
         asked = (message.get("params") or {}).get("protocolVersion")
         result = {"protocolVersion": asked if asked in mcp.PROTOCOLS else mcp.PROTOCOLS[0],
-                  "capabilities": {"tools": {"listChanged": True}},
+                  "capabilities": {
+                      "tools": {"listChanged": True},
+                      "resources": {"subscribe": False, "listChanged": True},
+                      "prompts": {"listChanged": True},
+                  },
                   "serverInfo": {"name": mcp.NAME, "title": "pokeldn", "version": ""},
                   "instructions": OFF}
     elif method == "tools/list":
@@ -143,7 +147,10 @@ def main(stdin=None, stdout=None, bridge: Bridge | None = None) -> int:
                     {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32000, "message": str(exc)}}
         if bridge.list_changed_pending:
             bridge.list_changed_pending = False
-            stdout.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}) + "\n")
+            for note in ("notifications/tools/list_changed",
+                         "notifications/resources/list_changed",
+                         "notifications/prompts/list_changed"):
+                stdout.write(json.dumps({"jsonrpc": "2.0", "method": note}) + "\n")
             stdout.flush()
         if reply is not None:
             stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")

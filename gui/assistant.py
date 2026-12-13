@@ -6,17 +6,15 @@ open a pop-up first unless Settings' "Ask before each action" is off or the pers
 closes"."""
 import difflib
 import os
-from pathlib import Path
 import threading
 import time
 
 import flet as ft
 
-from gui import board, theme as t
+from gui import assistant_ops as ops, board, theme as t
 from pokeldn import __version__, plugins, pokemon
-from pokeldn.app import bank, command, events_gallery, macros, mcp, saves
+from pokeldn.app import bank, command, mcp
 from pokeldn.app.i18n import t as tr
-from pokeldn.app.paths import ROOT
 from pokeldn.app.settings import GEN3, TRAINER_LANGUAGES, VERSION_GAME, switch_ids_valid
 
 # What a model may change: setting -> (type, what it is). Paths and plugins stay with the person.
@@ -48,11 +46,7 @@ SIMPLE = {"text", "number", "choice", "switch", "code", "linkcode", "multi", "sp
           "raidseed", "lairseed", "file"}
 STRUCTURED = {"rewards", "encounter", "raidpartners", "raideventboss", "raidevent", "raidden"}
 PAGES = ("games", "board", "bank", "gts", "controller", "docs", "plugins", "settings")
-STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
-EXT_GAME = {".pk9": "sv", ".pk8": "swsh", ".pb8": "bdsp", ".pa8": "pla", ".pa9": "za", ".pb7": "lgpe", ".pk3": "frlg"}
-DOCS_DIR = Path(ROOT) / "docs"
 WAIT_ANSWER = 180      # seconds a confirmation waits for the person
-
 
 _serving = None      # the Assistant whose server runs: one per process, however many pages it served
 
@@ -109,8 +103,7 @@ class Assistant:
         s = self.app.settings
         s.mcp_token = mcp.new_token()
         s.save()
-        was_running = self.http is not None
-        if was_running:
+        if self.http is not None:
             self.stop()
             return self.start()
         return ""
@@ -230,20 +223,6 @@ class Assistant:
         from gui.views.pokemon import VERSIONS
         return VERSIONS.get(str(self.values(tool).get("--version", "")), "")
 
-    def _resolve_species(self, game_key: str, game_name: str, species: str) -> dict:
-        wanted = species.strip().lower()
-        if not wanted:
-            raise mcp.ToolError("species is required.")
-        known = pokemon.SERVICE.species(game_key)
-        match = (next((x for x in known if x["name"].lower() == wanted), None)
-                 or next((x for x in known if x["name"].lower().startswith(wanted)), None))
-        if match is None:
-            names = [x["name"] for x in known]
-            close = difflib.get_close_matches(species.strip(), names, 4, 0.55)
-            hint = f" Did you mean {', '.join(close)}?" if close else ""
-            raise mcp.ToolError(f"{game_name} has no species {species!r}.{hint}")
-        return match
-
     def offer_field(self, tool, events: bool | None = None):
         fields = [f for f in tool.fields if f.kind == "pokemon" and (events is None or f.events == events)]
         if not fields:
@@ -251,29 +230,12 @@ class Assistant:
                                 "describe_tool shows what it takes.")
         return fields[0]
 
-    def enqueue(self, tool, field, item: dict) -> dict:
-        def put():
-            stored = self.app.settings.tool_values.setdefault(tool.key, {"values": {}, "extra": {}})
-            queue = [v for v in command.offers(stored["values"].get(field.key, field.default)) if v.get("file")]
-            if field.queue <= 1:
-                queue = []          # one slot: the new one replaces it
-            elif len(queue) >= field.queue:
-                raise mcp.ToolError(f"{tool.name} already has {field.queue} Pokemon queued; clear_offers first.")
-            stored["values"][field.key] = queue + [item]
-            self.app.settings.save()
-            self.redraw(tool)
-            return len(queue) + 1
-        count = self.call_ui(put)
-        return {"queued": item.get("summary", ""), "legal": item.get("legal"), "tool": tool.key,
-                "in_queue": count, "queue_size": field.queue}
-
     def enqueue_many(self, tool, field, items: list[dict]) -> dict:
         def put():
             stored = self.app.settings.tool_values.setdefault(tool.key, {"values": {}, "extra": {}})
             queue = [v for v in command.offers(stored["values"].get(field.key, field.default)) if v.get("file")]
             if field.queue <= 1:
-                queue = []
-                batch = items[:1]
+                queue, batch = [], items[:1]
             else:
                 room = field.queue - len(queue)
                 if room <= 0:
@@ -285,6 +247,11 @@ class Assistant:
             return len(queue) + len(batch), len(batch)
         count, added = self.call_ui(put)
         return {"added": added, "in_queue": count, "queue_size": field.queue, "tool": tool.key}
+
+    def enqueue(self, tool, field, item: dict) -> dict:
+        res = self.enqueue_many(tool, field, [item])
+        return {"queued": item.get("summary", ""), "legal": item.get("legal"), "tool": tool.key,
+                "in_queue": res["in_queue"], "queue_size": field.queue}
 
     def redraw(self, tool=None) -> None:
         """On the UI loop: the Games page shows what changed when it shows that tool."""
@@ -350,22 +317,8 @@ class Assistant:
         return [
             mcp.ResourceTemplate("pokeldn://docs/{name}", "pokeldn documentation",
                                  "Read a pokeldn documentation page from docs/ (e.g. ai_assistants, gui, sv, swsh, frlg).",
-                                 self._read_doc, mime_type="text/markdown"),
+                                 ops.read_doc, mime_type="text/markdown"),
         ]
-
-    def _read_doc(self, name: str) -> str:
-        clean = name[:-3] if name.endswith(".md") else name
-        if not clean or "/" in clean or "\\" in clean or ".." in clean:
-            raise mcp.ToolError("Invalid doc name.")
-        path = (DOCS_DIR / f"{clean}.md").resolve()
-        try:
-            path.relative_to(DOCS_DIR.resolve())
-        except ValueError:
-            raise mcp.ToolError("Invalid doc name.") from None
-        if not path.is_file():
-            available = sorted(p.stem for p in DOCS_DIR.glob("*.md")) if DOCS_DIR.is_dir() else []
-            raise mcp.ToolError(f"No doc {clean!r}. Available: {', '.join(available[:25])}")
-        return path.read_text(encoding="utf-8")
 
     def prompts(self) -> list[mcp.Prompt]:
         PA = mcp.PromptArgument
@@ -472,10 +425,10 @@ class Assistant:
               {**tool_arg, "paste": {**s, "description": "Showdown or PKHeX set/team text."}},
               ("tool", "paste"), action="Import Showdown paste and queue on {tool}", read_only=False),
             T("inspect_pokemon", "Read and legality-check a Pokemon file on disk (.pk9, .pk8, .pb8, .pa8, .pa9, "
-              ".pb7, .pk3) with PKHeX, including files from list_received.", self.inspect_pokemon,
+              ".pb7, .pk3) with PKHeX, including files from list_received.", ops.inspect_pokemon,
               {"path": s, "game": {**s, "description": "Optional game key; inferred from file extension when omitted."}},
               ("path",), idempotent=True),
-            T("list_bank", "Pokemon kept in the app's bank.", self.list_bank,
+            T("list_bank", "Pokemon kept in the app's bank.", ops.list_bank,
               {"search": s, "limit": {**n, "description": "Default 50."}}, idempotent=True),
             T("bank_destinations", "Which games a banked Pokemon (an id from list_bank) can legally move to.",
               self.bank_destinations, {"id": s}, ("id",), idempotent=True),
@@ -517,14 +470,14 @@ class Assistant:
                "use_found": {**b, "description": "Adopt the newest console trainer detected for this game."}},
               ("game",), action="Update trainer for {game}", read_only=False, idempotent=True),
             T("list_raid_events", "List downloaded Scarlet/Violet Tera Raid events or Sword/Shield Wild Area News "
-              "events from the app's Events Gallery.", self.list_raid_events,
+              "events from the app's Events Gallery.", ops.list_raid_events,
               {"game": {**s, "enum": ["sv", "swsh"], "description": "sv (default) or swsh."},
                "search": {**s, "description": "Filter by event title or boss species."},
                "limit": {**n, "description": "Default 25."}}, idempotent=True),
             T("list_saves", "List FireRed/LeafGreen save files kept in the app's save library.",
-              self.list_saves, idempotent=True),
+              ops.list_saves, idempotent=True),
             T("inspect_save", "Read a FireRed/LeafGreen save's trainer, party legality, and optionally one PC box "
-              "(1-14).", self.inspect_save,
+              "(1-14).", ops.inspect_save,
               {"save": {**s, "description": "Save name from list_saves or path to a .sav file."},
                "box": {**n, "description": "Optional PC box number (1 to 14)."}},
               ("save",), idempotent=True),
@@ -535,7 +488,7 @@ class Assistant:
                "limit": {**n, "description": "Max open listings returned, default 20."}},
               idempotent=True, open_world=True),
             T("list_macros", "List saved Switch controller macros (.pokemacro) in the library.",
-              self.list_macros, idempotent=True),
+              ops.list_macros, idempotent=True),
             T("list_boards", "Boards plugged in: port, firmware, version, and whether an update exists.",
               self.list_boards, idempotent=True),
             T("install_firmware", "Open the board's firmware install in the app: radio (Wireless, for sessions) or "
@@ -546,6 +499,8 @@ class Assistant:
               {"page": {**s, "enum": list(PAGES)}, "tool": {**s, "description": "With games: show this tool."}},
               ("page",), read_only=False, idempotent=True),
         ]
+
+    # Methods
 
     def app_status(self) -> dict:
         s = self.app.settings
@@ -582,7 +537,7 @@ class Assistant:
             if not command.applies(f, tool, values):
                 continue
             value = command.value_of(f, values)
-            entry = {"key": f.key, "label": f.label, "kind": f.kind, "help": f.help, "value": _shown(f, value)}
+            entry = {"key": f.key, "label": f.label, "kind": f.kind, "help": f.help, "value": ops.shown_value(f, value)}
             if f.choices:
                 entry["choices"] = [{"value": k, "label": v} for k, v in f.choices]
             if f.required:
@@ -612,7 +567,7 @@ class Assistant:
             f = fields.get(key) or by_label.get(str(key).lower())
             if f is None:
                 raise mcp.ToolError(f"{tool.name} has no option {key!r}; describe_tool lists them.")
-            if f.kind == "pokemon" or f.kind == "builder":
+            if f.kind in ("pokemon", "builder"):
                 raise mcp.ToolError(f"{f.label}: use queue_mystery_gift, build_pokemon, import_showdown, "
                                     "queue_bank_pokemon or queue_pokemon_file.")
             if f.kind == "switch":
@@ -639,26 +594,7 @@ class Assistant:
                                                          *command.problems(tool, values)) if p]}
 
     def list_mystery_gifts(self, game: str, search: str = "", limit: int = 25) -> list:
-        gifts = pokemon.SERVICE.gift_events(game, self.trainer(game))
-        words = search.lower().split()
-        found = []
-        for g in gifts:
-            haystack = " ".join(str(g.get(k, "") or "") for k in ("title", "species", "form", "card_id", "ot", "trainer_id")).lower()
-            if all(w in haystack for w in words):
-                found.append(g)
-        out = []
-        for g in found[:max(1, min(limit, 200))]:
-            row = {"gift": g["key"], "title": g.get("title"), "date": g.get("date"), "species": g.get("species"),
-                   "level": g.get("level"), "shiny": g.get("shiny"), "legal": g.get("legal")}
-            for extra in ("card_id", "form", "ot", "trainer_id", "language", "ball", "held_item", "moves", "tera"):
-                if g.get(extra):
-                    row[extra] = g[extra]
-            if g.get("home_tracker"):
-                row["home_tracker"] = pokemon.HOME_TRACKER_WARNINGS.get(g["home_tracker"], g["home_tracker"])
-            if g.get("refused"):
-                row["refused"] = g["refused"]
-            out.append(row)
-        return out
+        return ops.list_mystery_gifts(game, self.trainer(game), search=search, limit=limit)
 
     def queue_mystery_gift(self, tool: str, gift: str) -> dict:
         game, tool = self.find(tool)
@@ -666,183 +602,44 @@ class Assistant:
         info = pokemon.SERVICE.gift_event(game.key, gift, self.trainer(game.key), version=self._version_for(tool))
         if info["refused"]:
             raise mcp.ToolError(f"The trainer in Settings cannot receive this gift: {info['refused']}.")
-        item = {"file": info["file"], "event": gift, "title": info["title"], "species": info["species_id"],
-                "shiny": info["shiny"], "form_id": info.get("form_id", 0), "summary": pokemon.summary(info),
-                "legal": info["legal"], "home_tracker": info.get("home_tracker", ""),
-                "encounter": info.get("canonical", info)["encounter"], "moves": info.get("canonical", info)["moves"],
-                "ot": info["ot"], "your_ot": info["your_ot"], "handled": info.get("handled", False)}
+        canon = info.get("canonical", info)
+        item = ops.offer_item(info, event=gift, title=info["title"], home_tracker=info.get("home_tracker", ""),
+                              encounter=canon["encounter"], moves=canon["moves"], ot=info["ot"],
+                              your_ot=info["your_ot"], handled=info.get("handled", False))
         result = self.enqueue(tool, field, item)
         if info.get("home_tracker"):
             result["home_tracker_note"] = pokemon.HOME_TRACKER_WARNINGS.get(info["home_tracker"], info["home_tracker"])
         return result
 
     def pokemon_options(self, game: str, species: str, form: str = "", version: str = "") -> dict:
-        from gui.views.pokemon import VERSIONS
-        match = self._resolve_species(game, game, species)
-        pk_version = VERSIONS.get(version, version)
-        trainer = self.trainer(game)
-        form_id = 0
-        if form:
-            base = pokemon.SERVICE.options(game, match["id"], trainer, pk_version, 0)
-            form_id = _resolve_named(base.get("forms", []), form, "form")["id"]
-        opts = pokemon.SERVICE.options(game, match["id"], trainer, pk_version, form_id)
-        encounters = pokemon.SERVICE.encounters(game, match["id"], trainer, pk_version, form_id)
-        out = {
-            "species": match["name"], "species_id": match["id"], "form_id": form_id,
-            "forms": [f["name"] for f in opts.get("forms", [])],
-            "natures": list(pokemon.NATURES),
-            "abilities": [a["name"] for a in opts.get("abilities", [])],
-            "balls": [b["name"] for b in opts.get("balls", [])],
-            "held_items_count": len(opts.get("held", [])),
-            "gendered": bool(opts.get("gendered")),
-            "encounters": [{"key": e["key"], "kind": e.get("kind"), "place": e.get("place"),
-                            "level_min": e.get("level_min"), "level_max": e.get("level_max"),
-                            "shiny": e.get("shiny")} for e in encounters[:25]],
-        }
-        if opts.get("tera"):
-            out["tera_types"] = [x["name"] for x in opts["tera"]]
-        for flag in ("alpha", "gigantamax", "dynamax", "size"):
-            if opts.get(flag) is not None:
-                out[flag] = opts[flag]
-        return out
+        return ops.pokemon_options(game, species, self.trainer(game), form=form, version=version)
 
-    def build_pokemon(self, tool: str, species: str, level: int = 0, shiny: bool = False,
-                      nickname: str = "", form: str = "", nature: str = "", ability: str = "",
-                      gender: str = "", held_item: str = "", ball: str = "", moves: list | None = None,
-                      ivs: dict | None = None, evs: dict | None = None, alpha: bool | None = None,
-                      tera: str = "", gigantamax: bool | None = None, dynamax_level: int | None = None,
-                      friendship: int | None = None, size: int | None = None, encounter: str = "") -> dict:
+    def build_pokemon(self, tool: str, species: str, **kwargs) -> dict:
         game, tool = self.find(tool)
         field = self.offer_field(tool, events=False)
-        match = self._resolve_species(game.key, game.name, species)
-        version = self._version_for(tool)
-        trainer = self.trainer(game.key)
-        options: dict = {}
-
-        need_opts = any(x not in ("", None, []) for x in (form, ability, held_item, ball, tera))
-        opts = pokemon.SERVICE.options(game.key, match["id"], trainer, version, 0) if need_opts else None
-        if form:
-            form_id = _resolve_named(opts.get("forms", []), form, "form")["id"]
-            options["form"] = form_id
-            if any(x not in ("", None, []) for x in (ability, held_item, ball, tera)):
-                opts = pokemon.SERVICE.options(game.key, match["id"], trainer, version, form_id)
-        if nature:
-            nature_items = [{"id": i, "name": name} for i, name in enumerate(pokemon.NATURES)]
-            options["nature"] = _resolve_named(nature_items, nature, "nature")["id"]
-        if ability:
-            options["ability"] = _resolve_named(opts.get("abilities", []), ability, "ability")["id"]
-        if gender:
-            options["gender"] = 0 if gender == "male" else 1
-        if held_item:
-            options["held_item"] = _resolve_named(opts.get("held", []), held_item, "held_item")["id"]
-        if ball:
-            options["ball"] = _resolve_named(opts.get("balls", []), ball, "ball")["id"]
-        if tera:
-            if not opts.get("tera"):
-                raise mcp.ToolError(f"{game.name} does not support Tera Types.")
-            options["tera"] = _resolve_named(opts["tera"], tera, "tera")["id"]
-        if moves:
-            if len(moves) > 4:
-                raise mcp.ToolError("A Pokemon can have at most 4 moves.")
-            move_names = pokemon.SERVICE.names(game.key, "moves")
-            options["moves"] = [_resolve_named(move_names, str(m), "move")["id"] for m in moves]
-        if ivs:
-            options["ivs"] = _validate_stats(ivs, "ivs", 0, 31)
-        if evs:
-            options["effort"] = _validate_stats(evs, "evs", 0, 252)
-        if alpha is not None:
-            options["alpha"] = bool(alpha)
-        if gigantamax is not None:
-            options["gigantamax"] = bool(gigantamax)
-        if dynamax_level is not None:
-            if not 0 <= dynamax_level <= 10:
-                raise mcp.ToolError("dynamax_level: 0 to 10.")
-            options["dynamax_level"] = dynamax_level
-        if friendship is not None:
-            if not 0 <= friendship <= 255:
-                raise mcp.ToolError("friendship: 0 to 255.")
-            options["friendship"] = friendship
-        if size is not None:
-            if not 0 <= size <= 255:
-                raise mcp.ToolError("size: 0 to 255.")
-            options["size"] = size
-        if encounter:
-            options["encounter"] = encounter
-
-        info = pokemon.SERVICE.make(game.key, match["id"], trainer, level=int(level or 0),
-                                    shiny=bool(shiny), nickname=nickname, version=version, options=options)
-        if not info.get("legal") and not pokemon.SERVICE.allow_illegal:
-            raise mcp.ToolError(f"PKHeX built no legal {match['name']} with these choices in {game.name}: "
-                                f"{info.get('problems') or info.get('report') or 'illegal'}")
-        return self.enqueue(tool, field, {"file": info["file"], "summary": pokemon.summary(info),
-                                          "legal": bool(info.get("legal")), "species": info.get("species_id"),
-                                          "shiny": bool(info.get("shiny")), "form_id": info.get("form_id", 0)})
+        item = ops.build_pokemon_item(game.key, game.name, self.trainer(game.key),
+                                      self._version_for(tool), species, **kwargs)
+        return self.enqueue(tool, field, item)
 
     def import_showdown(self, tool: str, paste: str) -> dict:
         game, tool = self.find(tool)
         field = self.offer_field(tool, events=False)
-        if not paste.strip():
-            raise mcp.ToolError("paste is empty.")
-        version = self._version_for(tool)
-        trainer = self.trainer(game.key)
-        sets = pokemon.SERVICE.paste(game.key, paste, trainer, version)
-        if not sets:
-            raise mcp.ToolError("No Showdown sets found in paste.")
-        errors = [f"{s.get('species') or f'Set {i}'}: {err}"
-                  for i, s in enumerate(sets, start=1) for err in s.get("errors", [])]
-        if errors:
-            raise mcp.ToolError("Showdown paste errors: " + "; ".join(errors))
-        built, details = [], []
-        for s in sets[:max(1, field.queue)]:
-            info = pokemon.SERVICE.make(game.key, s["species_id"], trainer, level=int(s.get("level") or 0),
-                                        shiny=bool(s.get("shiny")), nickname=s.get("nickname", ""),
-                                        version=version, options=s.get("options") or {})
-            if not info.get("legal") and not pokemon.SERVICE.allow_illegal:
-                raise mcp.ToolError(f"PKHeX could not build a legal {s.get('species')}: "
-                                    f"{info.get('problems') or info.get('report') or 'illegal'}")
-            item = {"file": info["file"], "summary": pokemon.summary(info),
-                    "legal": bool(info.get("legal")), "species": info.get("species_id"),
-                    "shiny": bool(info.get("shiny")), "form_id": info.get("form_id", 0)}
-            built.append(item)
-            details.append({"summary": item["summary"], "legal": item["legal"],
-                            **({"notes": s["notes"]} if s.get("notes") else {})})
+        built, details, total = ops.build_showdown_items(game.key, self.trainer(game.key),
+                                                         self._version_for(tool), paste, field.queue)
         queued = self.enqueue_many(tool, field, built)
         queued["pokemon"] = details[:queued["added"]]
-        if len(sets) > queued["added"]:
-            queued["note"] = f"Paste had {len(sets)} Pokemon; queued the first {queued['added']} (queue limit)."
+        if total > queued["added"]:
+            queued["note"] = f"Paste had {total} Pokemon; queued the first {queued['added']} (queue limit)."
         return queued
 
     def inspect_pokemon(self, path: str, game: str = "") -> dict:
-        resolved = os.path.abspath(os.path.expanduser(path))
-        if not os.path.isfile(resolved):
-            raise mcp.ToolError(f"No file at {resolved}.")
-        if not game:
-            ext = os.path.splitext(resolved)[1].lower()
-            game = EXT_GAME.get(ext, "")
-            if not game:
-                raise mcp.ToolError(f"Cannot infer game from {ext!r}; pass game (e.g. sv, swsh, bdsp, pla, za, lgpe, frlg).")
-        info = pokemon.SERVICE.check(game, resolved)
-        out = {"file": resolved, "game": game, "summary": pokemon.summary(info), "legal": bool(info.get("legal"))}
-        for k in ("species", "form", "level", "shiny", "alpha", "nickname", "nature", "ability", "gender",
-                  "ball", "held_item", "moves", "ivs", "evs", "ot", "tid", "sid", "language",
-                  "encounter", "place", "problems", "report"):
-            if info.get(k) not in (None, "", []):
-                out[k] = info[k]
-        if info.get("home_tracker"):
-            out["home_tracker"] = pokemon.HOME_TRACKER_WARNINGS.get(info["home_tracker"], info["home_tracker"])
-        return out
+        return ops.inspect_pokemon(path, game=game)
 
     def list_bank(self, search: str = "", limit: int = 50) -> list:
-        words = search.lower().split()
-        return [{"id": e.id, "game": e.game, "summary": e.summary, "shiny": e.shiny, "legal": e.legal, "added": e.when}
-                for e in bank.entries() if all(w in f"{e.summary} {e.game}".lower() for w in words)][:max(1, limit)]
+        return ops.list_bank(search=search, limit=limit)
 
     def bank_destinations(self, id: str) -> dict:   # noqa: A002
-        entry = bank.find(id)
-        if entry is None:
-            raise mcp.ToolError(f"No banked Pokemon {id!r}; list_bank gives the ids.")
-        return {"id": entry.id, "summary": entry.summary, "game": entry.game,
-                "destinations": bank.destinations(entry, self.trainer(entry.game))}
+        return ops.bank_destinations(id, self.trainer)
 
     def import_to_bank(self, path: str) -> dict:
         resolved = os.path.abspath(os.path.expanduser(path))
@@ -868,7 +665,7 @@ class Assistant:
         self.call_ui(clean)
         return {"removed": id, "summary": entry.summary}
 
-    def queue_bank_pokemon(self, tool: str, id: str) -> dict:   # noqa: A002  - the tool's argument name
+    def queue_bank_pokemon(self, tool: str, id: str) -> dict:   # noqa: A002
         game, tool = self.find(tool)
         field = self.offer_field(tool, events=False)
         entry = bank.find(id)
@@ -883,10 +680,7 @@ class Assistant:
         if not os.path.isfile(resolved):
             raise mcp.ToolError(f"No file at {resolved}.")
         info = pokemon.SERVICE.import_file(game.key, resolved, receiver=self.trainer(game.key))
-        item = {"file": info["file"], "summary": pokemon.summary(info), "legal": bool(info.get("legal")),
-                "species": info.get("species_id"), "shiny": bool(info.get("shiny")),
-                "form_id": info.get("form_id", 0), "source": resolved}
-        result = self.enqueue(tool, field, item)
+        result = self.enqueue(tool, field, ops.offer_item(info, source=resolved))
         if info.get("converted_from"):
             result["converted_from"] = info["converted_from"]
         if info.get("repaired"):
@@ -946,14 +740,7 @@ class Assistant:
         return self.call_ui(lambda: self.state(lines=max(0, min(int(lines), 300))))
 
     def list_received(self, limit: int = 20) -> list:
-        folder = os.path.expanduser(self.app.settings.received)
-        try:
-            files = [e for e in os.scandir(folder) if e.is_file() and not e.name.startswith(".")]
-        except OSError:
-            return []
-        files.sort(key=lambda e: e.stat().st_mtime, reverse=True)
-        return [{"name": e.name, "path": e.path, "received": time.strftime("%Y-%m-%d %H:%M", time.localtime(e.stat().st_mtime))}
-                for e in files[:max(1, limit)]]
+        return ops.list_received(self.app.settings.received, limit=limit)
 
     def get_settings(self) -> dict:
         s = self.app.settings
@@ -1030,8 +817,7 @@ class Assistant:
                     s.save()
                 self._refresh_settings_view()
                 return taken
-            taken = self.call_ui(adopt)
-            return {"adopted": game, "trainer": taken}
+            return {"adopted": game, "trainer": self.call_ui(adopt)}
         if clear:
             def drop():
                 s.clear_own(game)
@@ -1078,55 +864,19 @@ class Assistant:
         self.call_ui(apply)
         return {"game": game, "trainer": s.own(game)}
 
-    def list_raid_events(self, game: str = "sv", search: str = "", limit: int = 25) -> dict:
-        if game not in ("sv", "swsh"):
-            raise mcp.ToolError("game: sv or swsh.")
-        if not events_gallery.present(game=game):
-            return {"game": game, "downloaded": False, "events": [],
-                    "note": "Events Gallery is not downloaded yet; download it from the raid tool in the app."}
-        entries = events_gallery.index(game=game)
-        words = search.lower().split()
-        matched = [e for e in entries
-                   if all(w in f"{e.title} {' '.join(e.species)} {e.key}".lower() for w in words)]
-        return {"game": game, "downloaded": True, "total": len(entries),
-                "events": [{"key": e.key, "title": e.title, "number": e.number,
-                            "species": list(e.species), "catch_once": list(e.catch_once)}
-                           for e in matched[:max(1, min(limit, 100))]]}
-
-    def list_saves(self) -> list:
-        return [{"name": e.name, "path": e.path, "cartridge": e.cartridge, "source": e.source,
-                 "saved": e.when, "sound": e.sound, "trainer": e.trainer}
-                for e in saves.entries()]
-
-    def inspect_save(self, save: str, box: int | None = None) -> dict:
-        target = os.path.abspath(os.path.expanduser(save))
-        if not os.path.isfile(target):
-            found = next((e for e in saves.entries() if e.name.lower() == save.strip().lower()), None)
-            if found is None:
-                raise mcp.ToolError(f"No save {save!r}; list_saves lists saved files or pass a .sav path.")
-            target = found.path
-        data = Path(target).read_bytes()
-        info = pokemon.SERVICE.save_read(data)
-        out = {"path": target, "trainer": info.get("trainer"), "party": info.get("party"),
-               "boxes": info.get("boxes")}
-        if box is not None:
-            if not 1 <= box <= 14:
-                raise mcp.ToolError("box: 1 to 14.")
-            mons = pokemon.SERVICE.save_box(data, box - 1)
-            out["box"] = box
-            out["box_pokemon"] = [{"slot": i + 1, **m} for i, m in enumerate(mons) if m is not None]
-        return out
-
     def gts_status(self, species: str = "", wanted: str = "", limit: int = 20) -> dict:
-        from gui.views.gts import service as gts_service
-        svc = gts_service(self.app)
-        has_id = _species_id_by_name(species) if species else None
-        wants_id = _species_id_by_name(wanted) if wanted else None
+        svc = self.call_ui(lambda: getattr(self.app, "gts", None))
+        if svc is None:
+            return {"started": False, "relays_connected": 0, "loaded_listings": 0, "mine": [], "open_listings": [],
+                    "note": "GTS is not connected yet; open_page gts in pokeldn to connect to relays."}
+        has_id = ops.species_id_by_name(species) if species else None
+        wants_id = ops.species_id_by_name(wanted) if wanted else None
         mine = [{"id": m.get("id"), "kind": m.get("kind"), "status": m.get("status"),
                  "pokemon": m.get("pokemon", {}).get("summary"), "game": m.get("game")}
                 for m in svc.mine()]
         listings = svc.open_listings(has=has_id, wants=wants_id) if (species or wanted or svc.loaded()) else []
         return {
+            "started": True,
             "relays_connected": svc.connected(),
             "loaded_listings": svc.loaded(),
             "mine": mine,
@@ -1134,21 +884,6 @@ class Assistant:
                                "pokemon": x.pokemon.get("summary"), "wants": [w.species for w in x.wants]}
                               for x in listings[:max(1, min(limit, 50))]],
         }
-
-    def list_macros(self) -> list:
-        out = []
-        for e in macros.entries():
-            row = {"name": e.name, "path": str(e.path)}
-            if e.error:
-                row["error"] = e.error
-            else:
-                try:
-                    loaded = macros.load(e.path)
-                    row["steps"] = len(loaded.steps)
-                except Exception as exc:  # noqa: BLE001
-                    row["error"] = str(exc)
-            out.append(row)
-        return out
 
     def list_boards(self) -> list:
         out = []
@@ -1196,57 +931,3 @@ class Assistant:
             kwargs = {"game": game.key, "tool": found.key}
         self.call_ui(lambda: self.app.navigate(page, **kwargs))
         return f"Showing {page}."
-
-
-def _resolve_named(items: list[dict], wanted: str, label: str) -> dict:
-    """Resolve a PKHeX {id, name} entry by numeric ID, exact name, or prefix."""
-    raw = str(wanted).strip()
-    if raw.isdigit():
-        num = int(raw)
-        by_id = next((x for x in items if x.get("id") == num), None)
-        if by_id is not None:
-            return by_id
-    low = raw.lower()
-    exact = next((x for x in items if str(x.get("name", "")).lower() == low), None)
-    if exact is not None:
-        return exact
-    prefixed = [x for x in items if str(x.get("name", "")).lower().startswith(low)]
-    if len(prefixed) == 1:
-        return prefixed[0]
-    names = [str(x.get("name", "")) for x in items if x.get("name")]
-    close = difflib.get_close_matches(raw, names, 4, 0.55)
-    hint = f" Did you mean {', '.join(close)}?" if close else ""
-    raise mcp.ToolError(f"Unknown {label} {wanted!r}.{hint}")
-
-
-def _validate_stats(stats: dict, label: str, low: int, high: int) -> dict:
-    out = {}
-    for k, v in stats.items():
-        key = str(k).lower()
-        if key not in STAT_KEYS:
-            raise mcp.ToolError(f"{label}: unknown stat {k!r}; use {', '.join(STAT_KEYS)}.")
-        if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
-            raise mcp.ToolError(f"{label}.{key}: integer {low} to {high}.")
-        out[key] = v
-    if label == "evs" and sum(out.values()) > 510:
-        raise mcp.ToolError("evs: total EVs cannot exceed 510.")
-    return out
-
-
-def _species_id_by_name(name: str) -> int:
-    known = pokemon.SERVICE.species("sv")
-    wanted = name.strip().lower()
-    match = (next((x for x in known if x["name"].lower() == wanted), None)
-             or next((x for x in known if x["name"].lower().startswith(wanted)), None))
-    if match is None:
-        raise mcp.ToolError(f"Unknown species {name!r}.")
-    return match["id"]
-
-
-def _shown(field, value):
-    """A field's value as a model reads it: an offer's summaries, never its record."""
-    if field.kind == "pokemon":
-        return [v.get("summary", "") for v in command.offers(value) if v.get("file")]
-    if field.kind == "builder":
-        return "(set in the app)"
-    return value

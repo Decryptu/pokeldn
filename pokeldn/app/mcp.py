@@ -11,7 +11,6 @@ import json
 import os
 import re
 import secrets
-import socket
 import sys
 import threading
 import urllib.parse
@@ -428,11 +427,6 @@ def clear_connection(url: str) -> None:
             pass
 
 
-def port_free(port: int) -> bool:
-    with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) != 0
-
-
 # Setting up a client, so nobody edits a file by hand
 
 def bridge_command() -> list[str]:
@@ -455,9 +449,8 @@ def stdio_entry() -> dict:
     return {"command": command, "args": args}
 
 
-def add_to_json_config(path: Path, key: str = "mcpServers", entry: dict | None = None) -> None:
-    """Adds or replaces pokeldn in a client's JSON config, keeping everything else; a file that is not
-    JSON is left alone and raises ValueError, so nobody's setup is lost."""
+def _edit_json_config(path: Path, key: str, mutate: Callable[[dict], bool]) -> bool:
+    """Safely read, mutate, back up, and atomically write a client's JSON config -> True if changed."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -465,13 +458,24 @@ def add_to_json_config(path: Path, key: str = "mcpServers", entry: dict | None =
     data = json.loads(text) if text.strip() else {}
     if not isinstance(data, dict) or not isinstance(data.get(key, {}), dict):
         raise ValueError(f"{path} is not a config this app can edit safely.")
-    data.setdefault(key, {})[NAME] = entry or stdio_entry()
+    if not mutate(data):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     if text:
         path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+    return True
+
+
+def add_to_json_config(path: Path, key: str = "mcpServers", entry: dict | None = None) -> None:
+    """Adds or replaces pokeldn in a client's JSON config, keeping everything else; a file that is not
+    JSON is left alone and raises ValueError, so nobody's setup is lost."""
+    def mutate(data: dict) -> bool:
+        data.setdefault(key, {})[NAME] = entry or stdio_entry()
+        return True
+    _edit_json_config(path, key, mutate)
 
 
 def in_json_config(path: Path, key: str = "mcpServers") -> bool:
@@ -484,22 +488,13 @@ def in_json_config(path: Path, key: str = "mcpServers") -> bool:
 
 def remove_from_json_config(path: Path, key: str = "mcpServers") -> bool:
     """Removes pokeldn from a client's JSON config, keeping everything else. -> True if removed."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return False
-    data = json.loads(text) if text.strip() else {}
-    if not isinstance(data, dict) or not isinstance(data.get(key, {}), dict):
-        raise ValueError(f"{path} is not a config this app can edit safely.")
-    servers = data.get(key)
-    if not isinstance(servers, dict) or NAME not in servers:
-        return False
-    del servers[NAME]
-    path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
-    return True
+    def mutate(data: dict) -> bool:
+        servers = data.get(key)
+        if not isinstance(servers, dict) or NAME not in servers:
+            return False
+        del servers[NAME]
+        return True
+    return _edit_json_config(path, key, mutate)
 
 
 def snippets(url: str, token: str) -> dict[str, str]:

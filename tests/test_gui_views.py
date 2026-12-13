@@ -988,9 +988,10 @@ def test_a_trainer_per_game_edits_only_the_chosen_games_trainer(tmp_path, monkey
     assert saved.ids("sv") == ((4 * 10**6 + 123456) & 0xFFFF, (4 * 10**6 + 123456) >> 16)
 
 
-def test_trainer_decision_tree_collapses_for_receiver_and_resets_per_game(tmp_path, monkeypatch):
-    """Settings, Your trainer decision tree: receiver mode collapses manual fields behind Fallback trainer,
-    per-game overrides can be reset, Find mine on a FireRed version key gives the GBA hint, and search finds it."""
+def test_trainer_switches_heading_to_fallback_and_resets_per_game(tmp_path, monkeypatch):
+    """Settings, Your trainer: manual fields stay visible in both modes, switching to Receiving console
+    changes the sub-section title to Fallback trainer, per-game overrides can be reset, Find mine on a
+    FireRed version key gives the GBA hint, and search finds it."""
     import flet as ft
     from gui.views.settings import SettingsView
     from pokeldn.app import settings as settings_module
@@ -1012,16 +1013,14 @@ def test_trainer_decision_tree_collapses_for_receiver_and_resets_per_game(tmp_pa
                       if isinstance(c, ft.Control)]
         return found
 
-    # Default ("Your trainer"): manual fields are visible.
+    # Default ("Your trainer"): Trainer profile heading and manual fields are visible.
+    assert "Trainer profile" in texts() and "Fallback trainer" not in texts()
     assert "Name" in texts() and "ID, Switch games" in texts()
 
-    # Switching to "Receiving console" collapses manual fields behind Fallback trainer.
+    # Switching to "Receiving console" keeps manual fields visible and changes heading to Fallback trainer.
     view._receiver_owns("receiver")
     assert app.settings.receiver_owns is True
-    assert "Fallback trainer" in texts() and "ID, Switch games" not in texts()
-
-    # Expanding Fallback trainer reveals the fields again.
-    view._toggle_fallback_trainer(None)
+    assert "Fallback trainer" in texts() and "Trainer profile" not in texts()
     assert "Name" in texts() and "ID, Switch games" in texts()
 
     # Search still finds the unified card when searching for "receiver".
