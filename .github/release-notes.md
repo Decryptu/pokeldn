@@ -1,12 +1,15 @@
-# pokeldn 0.69.28
+# pokeldn 0.69.29
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- The board's screen in the Session panel goes back to the ready screen when a session stops.
-  It kept the last scene, such as a trade's, until the next start. Thanks to SJ1133 for the report.
+- AI assistants: turn on Settings, AI assistants, and Claude, ChatGPT, Gemini or another MCP app on this
+  computer can host and join trades, queue Mystery Gifts, build Pokemon, start and stop sessions, read the log
+  and change settings. Add to Claude Desktop sets it up in one press. It is off by default, only apps on this
+  computer can connect, and the app asks before each action. See the
+  [AI assistants guide](https://decryptu.github.io/pokeldn/ai_assistants.html).
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

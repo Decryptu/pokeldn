@@ -15,7 +15,7 @@ from pokeldn import __version__, console_trainer, pokemon, plugins
 from pokeldn.app.paths import SESSION
 from pokeldn.app.sprites import CACHE, ITEMS, RIBBONS
 from pokeldn.app.settings import GEN3, VERSION_GAME, switch_ids_valid
-from pokeldn.app import backup, preview, storage
+from pokeldn.app import backup, mcp, preview, storage
 from gui.views.widgets import PathField, open_folder
 from pokeldn.app.i18n import t as tr
 
@@ -169,6 +169,11 @@ class SettingsView:
                                                              lambda e: open_folder(os.path.expanduser(s.received)),
                                                              tr('settings.open_it_acfe1b', 'Open it'))]),
                    ""),
+            section(tr('settings.ai_section', 'AI assistants')),
+            entry(tr('settings.ai_access', 'Let AI assistants use pokeldn'), self._assistant_body(),
+                  tr('settings.ai_access_detail', 'Claude, ChatGPT, Gemini and other assistants on this computer can start trades, '
+                     'gifts and raids, and change these settings. Only apps on this computer can connect.'),
+                  trailing=t.switch(s.mcp, lambda e: self._assistant(e.control.value))),
             section(tr('settings.storage_a69c4d', 'Storage')),
             entry(tr('settings.local_files_3eb956', 'Local files'), ft.Column([
                 self.storage_state,
@@ -205,6 +210,92 @@ class SettingsView:
                    tr('settings.pokeldn_is_agplv3_pokemon_are_checked_with_pkhex_core_g_689838', 'pokeldn is AGPLv3. Pokemon are checked with PKHeX.Core (GPLv3).')),
         ]
         self._fill()
+
+    # AI assistants (gui/assistant.py, docs/ai_assistants.md)
+
+    def _assistant_body(self) -> ft.Control | None:
+        s, assistant = self.app.settings, getattr(self.app, "assistant", None)
+        if not s.mcp or assistant is None:
+            return None
+        if assistant.http is None:
+            return t.text(tr('settings.ai_not_running', 'Not running: {value0}', value0=self.assistant_error or '?'), 12, t.RED)
+        claude = mcp.claude_desktop_config()
+        added = mcp.in_json_config(claude)
+        self.assistant_state = t.text(self._assistant_line(), 12, t.MUTED)
+        if self._assistant_seen not in assistant.listeners:
+            assistant.listeners.append(self._assistant_seen)
+        return ft.Column([
+            ft.Row([t.button(tr('settings.ai_claude_added', 'Added to Claude Desktop') if added else
+                             tr('settings.ai_add_claude', 'Add to Claude Desktop'), self._add_claude,
+                             "check" if added else "plug", filled=not added),
+                    t.secondary_button(tr('settings.ai_other_apps', 'Other apps...'), self._assistant_setup, "copy")],
+                   spacing=10, wrap=True),
+            self.assistant_state,
+            ft.Row([t.switch(s.mcp_ask, lambda e: self.save("mcp_ask", e.control.value)),
+                    t.text(tr('settings.ai_ask', 'Ask before an assistant changes anything or starts a session'), 13, t.TEXT,
+                           expand=True)], spacing=8),
+        ], spacing=10)
+
+    def _assistant_line(self) -> str:
+        assistant = getattr(self.app, "assistant", None)
+        calls = assistant.calls if assistant else 0
+        return (tr('settings.ai_ready', 'Ready. Ask your assistant something like "Host a Scarlet/Violet trade".') if not calls else
+                tr('settings.ai_used_one', 'Connected · 1 request since launch') if calls == 1 else
+                tr('settings.ai_used', 'Connected · {value0} requests since launch', value0=calls))
+
+    def _assistant_seen(self) -> None:
+        state = getattr(self, "assistant_state", None)
+        if state is not None and self.shown:
+            state.value = self._assistant_line()
+            try:
+                state.update()
+            except RuntimeError:
+                pass
+
+    assistant_error = ""
+
+    def _assistant(self, on: bool) -> None:
+        self.save("mcp", on)
+        self.assistant_error = self.app.start_assistant() if on else ""
+        if not on:
+            self.app.assistant.stop()
+        self.render()
+        self.column.update()
+
+    def _add_claude(self, e) -> None:
+        path = mcp.claude_desktop_config()
+        try:
+            mcp.add_to_json_config(path)
+        except (OSError, ValueError) as error:
+            self.app.page.show_dialog(ft.SnackBar(ft.Text(str(error)), duration=6000))
+            return
+        self.render()
+        self.column.update()
+        self.app.page.show_dialog(ft.SnackBar(ft.Text(tr('settings.ai_claude_restart',
+            'Added. Quit and reopen Claude Desktop, then ask it to use pokeldn.')), duration=6000))
+
+    def _assistant_setup(self, e) -> None:
+        http = self.app.assistant.http
+        if http is None:
+            return
+
+        def block(name, text):
+            async def copy(e):
+                await self.app.copy(text)
+            return ft.Column([ft.Row([t.text(name, 13, weight=ft.FontWeight.W_600, expand=True),
+                                      t.icon_button("copy", copy, tr('settings.ai_copy', 'Copy'))]),
+                              ft.Container(t.text(text, 11, t.SOFT, font_family=t.MONO, selectable=True),
+                                           padding=10, border_radius=8,
+                                           bgcolor=ft.Colors.with_opacity(0.45, "#000000"))], spacing=4)
+        body = [t.text(tr('settings.ai_other_detail', 'Paste one of these into your assistant. The app must be open '
+                          'with this setting on; a command opens it when it is closed.'), 13, t.MUTED)]
+        body += [block(name, text) for name, text in mcp.snippets(http.url, http.token).items()]
+        body.append(t.text(tr('settings.ai_chatgpt', 'ChatGPT and Gemini on the web cannot reach apps on your computer; '
+                              'their desktop and command-line apps that take MCP servers can.'), 12, t.FAINT))
+        self.app.page.show_dialog(t.dialog(
+            title=t.text(tr('settings.ai_setup_title', 'Connect an AI assistant'), 17, weight=ft.FontWeight.W_600),
+            content=ft.Column(body, spacing=12, width=560, height=460, scroll=ft.ScrollMode.AUTO),
+            actions=[t.button(tr('settings.ai_done', 'Done'), lambda e: self.app.page.pop_dialog())]))
 
     def _search(self, e) -> None:
         self.query = e.control.value

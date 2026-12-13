@@ -48,6 +48,11 @@ class Settings:
     retry_trades: bool = False   # a trade run that failed starts again on the trades left (gui/views/games.py)
     sprites: bool = True    # download Pokemon sprites from PokeAPI; the cache is read either way
     check_updates: bool = True   # ask GitHub for a newer release at launch
+    # Local AI access (pokeldn.app.mcp, docs/ai_assistants.md): off until turned on; mcp_ask shows a pop-up before an
+    # assistant changes anything or starts a session; the token keeps a client set up across launches.
+    mcp: bool = False
+    mcp_ask: bool = True
+    mcp_token: str = ""
     # "empty" or "made": what the bank and the builder put in a HOME tracker HOME never issued (docs/gui.md,
     # The bank); pokeldn.pokemon.Service sends it with every request.
     home_tracker: str = "empty"

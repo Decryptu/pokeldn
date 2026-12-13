@@ -10,6 +10,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pokeldn.app import paths  # noqa: E402,F401  (puts the repository and vendor/LDN on sys.path)
 
+if sys.argv[1:] == ["--mcp"]:
+    # An AI assistant's stdio connection to the running app (pokeldn.app.mcp_bridge, docs/ai_assistants.md).
+    from pokeldn.app.mcp_bridge import main as bridge
+    sys.exit(bridge())
+
 if len(sys.argv) > 2 and sys.argv[1] in ("--run", "--module"):
     from pokeldn.app.runner import child
     child(sys.argv[1:])
@@ -166,6 +171,15 @@ def main(page: ft.Page) -> None:
 
     app.navigate = navigate
 
+    def view(key: str, build_it: bool = True):
+        """A page's view for the AI assistant (gui/assistant.py), built off the page if never shown."""
+        if key not in views and build_it:
+            views[key] = build(key)
+        return views.get(key)
+
+    from gui.assistant import Assistant
+    app.assistant = Assistant(app, lambda key, build=True: view(key, build))
+
     def shortcut(key: str) -> bool:
         """Cmd (macOS) or Ctrl with 1 to 6: the rail's pages in order; comma: Settings; Enter: Start; period: Stop
         (docs/gui.md, Keyboard shortcuts)."""
@@ -255,6 +269,8 @@ def main(page: ft.Page) -> None:
     if app.settings.check_updates:
         app.check_update()
         app.check_plugin_updates()
+    if app.settings.mcp:
+        app.start_assistant()
     from gui.views.gts import resume
     resume(app)      # a listing or an offer left open is answered while the app runs
 

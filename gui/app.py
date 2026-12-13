@@ -118,6 +118,17 @@ class App:
                 tr('app.ldnd_started', 'Started ldnd.exe for the USB Wi-Fi adapter {usb}; the session waits for it to '
                    'open the adapter.', usb=setup.usb))
 
+    assistant = None    # gui.assistant.Assistant, set by the shell
+
+    def start_assistant(self) -> str:
+        """Local AI access on (Settings.mcp): -> why it could not start, or ""."""
+        try:
+            self.assistant.start()
+        except OSError as error:
+            return str(error)
+        atexit.register(self.assistant.stop)
+        return ""
+
     def ui(self, fn) -> None:
         on_ui(self.page, fn)
 

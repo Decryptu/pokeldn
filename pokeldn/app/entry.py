@@ -7,4 +7,7 @@ from pokeldn.app import paths  # noqa: F401  (puts the repository and vendor/LDN
 from pokeldn.app.runner import child
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--mcp"]:
+        from pokeldn.app.mcp_bridge import main
+        sys.exit(main())
     child(sys.argv[1:])
