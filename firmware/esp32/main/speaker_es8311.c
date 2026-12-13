@@ -3,6 +3,7 @@
    values follow Espressif's es8311 driver for slave mode, 16 bits, MCLK 256 fs [esp-bsp
    components/es8311]. */
 #include "driver/i2s_std.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -40,6 +41,10 @@ static const uint8_t INIT[][2] = {
 
 static QueueHandle_t s_cues;
 static i2s_chan_handle_t s_tx;
+static volatile bool s_muted;
+
+#define NVS_SPACE "speaker"
+#define NVS_MUTED "muted"
 
 static bool codec_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value)
 {
@@ -101,6 +106,7 @@ static void speaker_task(void *arg)
         for (size_t at = 0, n; (n = sfx_render(playing, at, mono, CHUNK)); at += n) {
             write_chunk(mono, n);
             if (xQueueReceive(s_cues, &cue, 0) == pdTRUE) break;   /* a new cue cuts this one short */
+            if (s_muted) break;
         }
         for (size_t i = 0; i < CHUNK; ++i) mono[i] = 0;
         write_chunk(mono, CHUNK);   /* the DMA buffers end on silence, not on the cue's last samples */
@@ -109,6 +115,13 @@ static void speaker_task(void *arg)
 
 bool speaker_start(void)
 {
+    nvs_handle_t nvs;
+    uint8_t muted = 0;
+    if (nvs_open(NVS_SPACE, NVS_READONLY, &nvs) == ESP_OK) {   /* none yet: never muted */
+        nvs_get_u8(nvs, NVS_MUTED, &muted);
+        nvs_close(nvs);
+    }
+    s_muted = muted;
     if (!codec_start() || !i2s_start()) return false;
     s_cues = xQueueCreate(4, sizeof(uint8_t));
     return xTaskCreatePinnedToCore(speaker_task, "speaker", 3072, NULL, 1, NULL, configNUMBER_OF_CORES - 1) == pdPASS;
@@ -116,5 +129,16 @@ bool speaker_start(void)
 
 void speaker_play(uint8_t cue)
 {
-    if (s_cues && cue != SOUND_NONE && cue < SOUNDS) xQueueSend(s_cues, &cue, 0);
+    if (s_cues && !s_muted && cue != SOUND_NONE && cue < SOUNDS) xQueueSend(s_cues, &cue, 0);
+}
+
+bool speaker_toggle_mute(void)
+{
+    s_muted = !s_muted;
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u8(nvs, NVS_MUTED, s_muted) == ESP_OK) nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    return s_muted;
 }

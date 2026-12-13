@@ -387,3 +387,18 @@ def test_the_board_info_is_the_opens_hello_and_sends_no_other(monkeypatch):
         def hello(self):
             raise AssertionError("a second HELLO")
     assert esp32_wlan.board_info(Opened()) is Opened.info
+
+
+@needs_cc
+def test_a_notice_is_boxed_over_the_scene_and_then_goes(tmp_path):
+    import ctypes
+
+    from screen_preview import Scene
+    s = Scene(str(tmp_path))
+    s.lib.scene_notice.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+    plain = s.frame()
+    text = ctypes.c_char_p(b"Sound off")            # the scene keeps the pointer
+    s.lib.scene_notice(text, s.now)
+    assert s.frame() != plain
+    s.lib.scene_notice(text, s.now - 1500)          # one that has had its time
+    assert s.frame() == plain

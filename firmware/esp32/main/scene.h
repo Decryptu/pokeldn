@@ -62,3 +62,7 @@ bool scene_command(const uint8_t *payload, size_t length, uint32_t now_ms);
 void scene_reset(void);
 uint8_t scene_draw(uint8_t *fb, const scene_radio_t *radio, uint32_t now_ms);
 uint8_t scene_sound(void);
+/* A short message boxed over the scene for NOTICE_MS from `now`, which also wakes a dimmed screen.
+   `text` is kept, not copied: pass a literal. */
+#define NOTICE_MS 1500
+void scene_notice(const char *text, uint32_t now);

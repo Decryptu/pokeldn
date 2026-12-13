@@ -522,6 +522,7 @@ from [M5Stack's page](https://docs.m5stack.com/en/core/StickS3) and M5GFX.
 | backlight, lit while high | GPIO38, PWM at 256 Hz |
 | M5PM1 at 0x6E | SDA 47, SCL 48; its GPIO2 powers the LCD |
 | KEY1, in the BOOT button's role | GPIO11 |
+| KEY2, the side button: sounds off or on, kept across restarts | GPIO12 |
 | ES8311 at 0x18, I2S | MCLK 18, BCLK 17, WS 15, DOUT 14; amplifier on the M5PM1's GPIO3 |
 
 The panel is turned to landscape (240x135) and shows the 128x64 frame at 1.875x (240x120). It shows

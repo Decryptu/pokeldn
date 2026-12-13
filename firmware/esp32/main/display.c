@@ -1,6 +1,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(POKELDN_DISPLAY_STICKS3)
+#include "driver/gpio.h"
+#endif
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -25,6 +28,23 @@ static display_state_t s_state;
 static uint8_t s_frame[SCREEN_BYTES];
 static uint8_t s_power = SCENE_ON;   /* each panel_init's */
 
+#if defined(POKELDN_DISPLAY_STICKS3)
+#define KEY2_GPIO 12            /* the side button: low while pressed */
+
+/* A press turns the sounds off or on. Read once a frame, which also debounces it. */
+static void mute_button(uint32_t now)
+{
+    static bool was_down;
+    const bool down = !gpio_get_level(KEY2_GPIO);
+    if (down && !was_down) {
+        const bool muted = speaker_toggle_mute();
+        scene_notice(muted ? "Sound off" : "Sound on", now);
+        if (!muted) speaker_play(SOUND_LINKED);
+    }
+    was_down = down;
+}
+#endif
+
 static void display_task(void *arg)
 {
     TickType_t wake = xTaskGetTickCount();
@@ -36,6 +56,9 @@ static void display_task(void *arg)
             else scene_reset();
             free(msg.payload);
         }
+#if defined(POKELDN_DISPLAY_STICKS3)
+        mute_button(now);
+#endif
         scene_radio_t state = {0};
         if (s_state) s_state(&state);
         const uint8_t power = scene_draw(s_frame, &state, now);
@@ -55,6 +78,10 @@ bool display_start(display_state_t state)
     if (!panel_init()) return false;
 #if POKELDN_SPEAKER
     speaker_start();   /* a speaker that does not answer leaves the screen as it is */
+#if defined(POKELDN_DISPLAY_STICKS3)
+    gpio_set_direction(KEY2_GPIO, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(KEY2_GPIO, GPIO_PULLUP_ONLY);
+#endif
 #endif
     s_state = state;
     s_commands = xQueueCreate(8, sizeof(display_msg_t));

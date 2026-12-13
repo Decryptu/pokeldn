@@ -9,3 +9,5 @@
 bool speaker_start(void);
 /* Never blocks; SOUND_NONE does nothing. */
 void speaker_play(uint8_t cue);
+/* Turns the sounds off or back on, remembered in NVS across restarts; returns true when now off. */
+bool speaker_toggle_mute(void);
