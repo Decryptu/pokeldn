@@ -1,27 +1,41 @@
-/* The szpi board's speaker: an ES8311 codec on I2C 0x18 and I2S (MCLK 38, BCLK 14, WS 13, DOUT 45),
-   its amplifier behind the PCA9557 [xiaozhi-esp32 boards/lckfb/szpi-esp32s3]. Register values follow
-   Espressif's es8311 driver for slave mode, 16 bits, MCLK 256 fs at 16 kHz [esp-bsp components/es8311]. */
+/* An ES8311 codec on I2C 0x18 and I2S at 16 kHz, on the szpi board and the StickS3; each board's pins,
+   bus and amplifier are below [xiaozhi-esp32 boards/lckfb/szpi-esp32s3 and m5stack/stick-s3]. Register
+   values follow Espressif's es8311 driver for slave mode, 16 bits, MCLK 256 fs [esp-bsp
+   components/es8311]. */
 #include "driver/i2s_std.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "board_szpi.h"
 #include "scene.h"
 #include "sfx.h"
 #include "speaker.h"
+
+#if defined(POKELDN_DISPLAY_STICKS3)
+#include "board_sticks3.h"
+#define BOARD_BUS board_sticks3_bus
+#define BOARD_AMPLIFIER board_sticks3_amplifier
+#define I2S_PINS .mclk = 18, .bclk = 17, .ws = 15, .dout = 14
+#define DAC_VOLUME 0xb7     /* -4 dB: the stick's speaker is small */
+#else
+#include "board_szpi.h"
+#define BOARD_BUS board_szpi_bus
+#define BOARD_AMPLIFIER board_szpi_amplifier
+#define I2S_PINS .mclk = 38, .bclk = 14, .ws = 13, .dout = 45
+#define DAC_VOLUME 0xbf     /* 0 dB */
+#endif
 
 #define ES8311 0x18
 #define CHUNK 160           /* 10 ms */
 #define IDLE_MS 600         /* the amplifier goes off this long after the last cue */
 
 /* After the reset pair 00=1F, 00=00 (20 ms apart): clocks from MCLK, the 4.096 MHz / 16 kHz row of
-   the driver's coefficient table, slave I2S at 16 bits, DAC and output powered, DAC EQ bypassed, 0 dB,
+   the driver's coefficient table, slave I2S at 16 bits, DAC and output powered, DAC EQ bypassed, the board's volume,
    unmuted. */
 static const uint8_t INIT[][2] = {
     {0x00, 0x80}, {0x01, 0x3f}, {0x02, 0x00}, {0x03, 0x10}, {0x04, 0x10}, {0x05, 0x00}, {0x06, 0x03},
     {0x07, 0x00}, {0x08, 0xff}, {0x09, 0x0c}, {0x0a, 0x0c}, {0x0d, 0x01}, {0x0e, 0x02}, {0x12, 0x00},
-    {0x13, 0x10}, {0x1c, 0x6a}, {0x37, 0x08}, {0x32, 0xbf}, {0x31, 0x00},
+    {0x13, 0x10}, {0x1c, 0x6a}, {0x37, 0x08}, {0x32, DAC_VOLUME}, {0x31, 0x00},
 };
 
 static QueueHandle_t s_cues;
@@ -39,7 +53,7 @@ static bool codec_start(void)
         .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = ES8311, .scl_speed_hz = 400000,
     };
     i2c_master_dev_handle_t dev;
-    if (!board_szpi_bus() || i2c_master_bus_add_device(board_szpi_bus(), &config, &dev) != ESP_OK) return false;
+    if (!BOARD_BUS() || i2c_master_bus_add_device(BOARD_BUS(), &config, &dev) != ESP_OK) return false;
     if (!codec_write(dev, 0x00, 0x1f)) return false;
     vTaskDelay(pdMS_TO_TICKS(20));
     if (!codec_write(dev, 0x00, 0x00)) return false;
@@ -54,7 +68,7 @@ static bool i2s_start(void)
     i2s_std_config_t std = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(SFX_RATE),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
-        .gpio_cfg = {.mclk = 38, .bclk = 14, .ws = 13, .dout = 45, .din = I2S_GPIO_UNUSED},
+        .gpio_cfg = {I2S_PINS, .din = I2S_GPIO_UNUSED},
     };
     std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     return i2s_new_channel(&chan, &s_tx, NULL) == ESP_OK && i2s_channel_init_std_mode(s_tx, &std) == ESP_OK &&
@@ -77,10 +91,10 @@ static void speaker_task(void *arg)
     for (;;) {
         if (cue == SOUND_NONE) {
             if (xQueueReceive(s_cues, &cue, pdMS_TO_TICKS(IDLE_MS)) != pdTRUE) {
-                board_szpi_amplifier(false);
+                BOARD_AMPLIFIER(false);
                 xQueueReceive(s_cues, &cue, portMAX_DELAY);
             }
-            board_szpi_amplifier(true);
+            BOARD_AMPLIFIER(true);
         }
         const uint8_t playing = cue;
         cue = SOUND_NONE;

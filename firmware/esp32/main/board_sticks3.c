@@ -8,6 +8,7 @@
 #define SCL 48
 #define M5PM1 0x6E
 
+static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_pm1;
 
 static bool write(uint8_t reg, uint8_t value)
@@ -32,9 +33,8 @@ bool board_sticks3_start(void)
     const i2c_device_config_t config = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = M5PM1, .scl_speed_hz = 100000,
     };
-    i2c_master_bus_handle_t bus;
-    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK ||
-        i2c_master_bus_add_device(bus, &config, &s_pm1) != ESP_OK) return false;
+    if (i2c_new_master_bus(&bus_config, &s_bus) != ESP_OK ||
+        i2c_master_bus_add_device(s_bus, &config, &s_pm1) != ESP_OK) return false;
     /* Register sequence of M5GFX's sticks3_power_on. A sleeping M5PM1 misses its first transfer, so
        retry for 200 ms; 0x09 = 0 then keeps it awake. */
     bool awake = false;
@@ -49,4 +49,15 @@ bool board_sticks3_start(void)
         change(0x11, 0, 0x04);      /* high: L3B on */
     if (on) vTaskDelay(pdMS_TO_TICKS(100));   /* the rail settles before the panel's reset */
     return on;
+}
+
+i2c_master_bus_handle_t board_sticks3_bus(void) { return s_bus; }
+
+/* The speaker's amplifier [M5Unified _speaker_enabled_cb_sticks3, xiaozhi-esp32 m5stack/stick-s3]. */
+bool board_sticks3_amplifier(bool on)
+{
+    return change(0x16, 0xc0, 0) &&                 /* GPIO3: plain GPIO */
+        change(0x10, 0, 0x08) &&                    /* output */
+        change(0x13, 0x08, 0) &&                    /* push-pull */
+        change(0x11, on ? 0 : 0x08, on ? 0x08 : 0);
 }
