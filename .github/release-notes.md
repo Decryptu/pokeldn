@@ -1,15 +1,13 @@
-# pokeldn 0.70.2
+# pokeldn 0.70.3
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Trade queues: removed the 6-Pokemon session limit across all games (trades, simulated Mystery Gifts,
-  Bank bulk queueing, and MCP). On FireRed & LeafGreen, pokeldn now hot-swaps queued Pokemon beyond 6
-  into its 6-slot wire party between trades; on Let's Go, widened channel-kind parsing for long sessions.
-- UI fixes: fixed the missing icon on **New token** in Settings and fixed crushed dropdown chevrons
-  across the app.
+- Sword/Shield trades: the board's screen shows the offered Pokemon as soon as the session starts,
+  as the other games do, instead of waiting for a console to join. Trade-back sessions now show it too.
+  Thanks to SJ1133 for the report.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

@@ -687,6 +687,10 @@ def main(argv=None):
     if boss_pk8 is not None:
         party[0] = raid_host.RaidParty(host.constant, args.raid_console_serves)
     show_lobby(app_data, boss_pk8, args.lair_legendary, args.code)
+    if (boss_pk8 is None and not lairing and args.offer_file and not owned
+            and (partner is None or args.trade_back)):
+        # The file is the offer before any console joins: its snapshot only places it in a slot.
+        screen.offer("swsh", offer_record(args, args.offer_file[0], False, None))
     print(f"[sw] up at {transport.our_ip}; waiting for a console")
     deadline = time.time() + args.seconds
     closing = [None]    # when the session started to close: --hold-after-trade or --seconds
