@@ -379,18 +379,18 @@ def test_a_battle_set_reads_back_the_effort_it_was_built_with_and_its_showdown_s
     assert [ivs.get(s, 31) for s in ("hp", "atk", "def", "spa", "spd", "spe")] == battle["ivs"]
 
 
-def test_a_queue_with_two_offers_takes_four_more_and_refuses_the_fifth(tmp_path):
-    """The Bank's selection queues as many as the room left; an empty builder slot is not a trade."""
+def test_an_unlimited_queue_takes_more_than_six_offers_and_drops_empty_slots(tmp_path):
+    """The Bank's selection queues as many Pokemon as selected; an empty builder slot is not a trade."""
     tool = TOOLS["swsh-host"]
     field = next(f for f in tool.fields if f.kind == "pokemon")
     settings = Settings(keys="", received=str(tmp_path))
     settings.save = lambda: None
     values = settings.tool_values.setdefault(tool.key, {"values": {}, "extra": {}})["values"]
     values[field.key] = banked_queue(settings, "A") + [{}]
-    assert bank.room(settings, tool, field) == field.queue - 2 == 4
-    problems = [bank.enqueue(settings, tool, field, {"file": f"{n}.pk8", "bank": f"B{n}"}) for n in range(5)]
-    assert problems[:4] == [""] * 4 and problems[4]
-    assert bank.room(settings, tool, field) == 0 and len(values[field.key]) == 6
+    assert bank.room(settings, tool, field) is None
+    problems = [bank.enqueue(settings, tool, field, {"file": f"{n}.pk8", "bank": f"B{n}"}) for n in range(8)]
+    assert problems == [""] * 8
+    assert bank.room(settings, tool, field) is None and len(values[field.key]) == 10
 
 
 def test_a_non_legal_record_is_imported_only_under_the_bank_setting(service, vault, monkeypatch):

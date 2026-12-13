@@ -71,6 +71,9 @@ def app_theme() -> ft.Theme:
         card_theme=ft.CardTheme(margin=0),
         scrollbar_theme=ft.ScrollbarTheme(thickness=6, radius=3,
                                           thumb_color=ft.Colors.with_opacity(0.2, "#FFFFFF")),
+        # DropdownMenu wraps its trailingIcon in Padding(4) + IconButton(padding: 8); inside a 34px field where
+        # Flet constrains suffixIcon to 26x26, the default 8px IconButton padding crushes the 18px chevron to 2px.
+        icon_button_theme=ft.IconButtonTheme(style=ft.ButtonStyle(padding=ft.Padding.all(0))),
         tooltip_theme=ft.TooltipTheme(decoration=ft.BoxDecoration(bgcolor=HOVER, border_radius=8),
                                       text_style=ft.TextStyle(color=TEXT, size=12, font_family=font_family(),
                                                               font_family_fallback=FALLBACK_FONTS)),

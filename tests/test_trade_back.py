@@ -45,6 +45,79 @@ def test_a_firered_slot_is_offered_again_only_by_the_next_trade(slots, ok):
     assert trade.distinct_but_returned(slots) is ok
 
 
+def test_a_firered_host_hot_swaps_more_than_six_queued_pokemon():
+    """With >6 offers queued, HostTradeEngine hot-swaps reserve Pokemon into finished party slots
+    before the next BufferTradeParties so the console receives every queued Pokemon in order."""
+    ours = [_mon(0x11 + n) for n in range(8)]
+    theirs = [_mon(0x41 + n) for n in range(6)]
+    child_slots = [i % 6 for i in range(8)]
+    host = HostSession(ours, trades=8, anim_delay=1,
+                       reliable_kwargs={"ack_period_ms": 5, "rto_bootstrap_ms": 20},
+                       rfu_kwargs={"host_session_id": b"\xb7\xf2"})
+    child = ScriptedFireRedChild(theirs, offered=child_slots, trades=8)
+    radio = ImpairedRadio()
+    for emission in child.start(0):
+        radio.send("child", emission, 0)
+    for now in range(12000 * 8):
+        for packet in radio.deliver(now):
+            if packet.direction == "child":
+                host.receive_reliable(packet.wire, now)
+            else:
+                child.receive(packet.wire, now)
+        for emission in host.tick(now):
+            radio.send("host", emission, now)
+        for emission in child.advance(now):
+            radio.send("child", emission, now)
+        if host.trade.done and child.disconnect_seen and not radio.pending:
+            break
+    assert host.trade.commits == child.confirmed == 8
+    # Slots 0 and 1 were traded twice (first ours[0], ours[1], then hot-swapped ours[6], ours[7]),
+    # so child's final 6-slot party holds [ours[6], ours[7], ours[2], ours[3], ours[4], ours[5]].
+    assert [m.raw for m in child.party] == [ours[6].raw, ours[7].raw, ours[2].raw,
+                                            ours[3].raw, ours[4].raw, ours[5].raw]
+    # Host received theirs[0..5] on rounds 0..5, then ours[0] and ours[1] back on rounds 6..7.
+    assert [m.raw for m in host.trade.received_mons] == [
+        *(m.raw for m in theirs), ours[0].raw, ours[1].raw]
+
+
+def test_a_firered_host_hot_swaps_with_trade_back_for_seven_pokemon():
+    """With --trade-back and 7 offers (14 trades), slot 0 keeps the console's mon for the return
+    trade on round 1, then hot-swaps ours[6] into slot 0 for round 12."""
+    ours = [_mon(0x11 + n) for n in range(7)]
+    theirs = [_mon(0x41 + n) for n in range(6)]
+    host_slots = trade.trade_back_slots([i % 6 for i in range(7)])
+    child_slots = trade.trade_back_slots([i % 6 for i in range(7)])
+    host = HostSession(ours, trades=14, offered_slots=host_slots, anim_delay=1,
+                       reliable_kwargs={"ack_period_ms": 5, "rto_bootstrap_ms": 20},
+                       rfu_kwargs={"host_session_id": b"\xb7\xf3"})
+    child = ScriptedFireRedChild(theirs, offered=child_slots, trades=14)
+    radio = ImpairedRadio()
+    for emission in child.start(0):
+        radio.send("child", emission, 0)
+    for now in range(12000 * 14):
+        for packet in radio.deliver(now):
+            if packet.direction == "child":
+                host.receive_reliable(packet.wire, now)
+            else:
+                child.receive(packet.wire, now)
+        for emission in host.tick(now):
+            radio.send("host", emission, now)
+        for emission in child.advance(now):
+            radio.send("child", emission, now)
+        if host.trade.done and child.disconnect_seen and not radio.pending:
+            break
+    assert host.trade.commits == child.confirmed == 14
+    assert [m.raw for m in child.party] == [m.raw for m in theirs]
+    assert host.trade.received_mons[-1].raw == ours[6].raw
+
+
+def test_lgpe_parse_message_accepts_high_round_kinds():
+    from pokeldn.lgpe import pb7
+    msg = pb7.build_message(300, b"\x01\x00\x00\x00", 1)
+    parsed = pb7.parse_message(msg)
+    assert parsed is not None and parsed["kind"] == 300
+
+
 def test_rounds_alternate_the_queue_with_what_came_back():
     rounds = Rounds([b"A", b"B"], log=lambda *a: None)
     seen = []

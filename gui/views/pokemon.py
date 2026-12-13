@@ -522,9 +522,9 @@ class PokemonPicker:
 
 
 class OfferQueue:
-    """The Pokemon one session trades, in order: one picker per trade, up to `limit`."""
+    """The Pokemon one session trades, in order: one picker per trade, up to `limit` (None = unlimited)."""
 
-    def __init__(self, app, game: str, value, limit: int, on_change, version: str = ""):
+    def __init__(self, app, game: str, value, limit: int | None, on_change, version: str = ""):
         self.app, self.game, self.limit, self.on_change, self.version = app, game, limit, on_change, version
         self.slots: list[dict] = []
         self.rows = ft.Column(spacing=10)
@@ -566,11 +566,15 @@ class OfferQueue:
             slot["box"].border = ft.Border(top=ft.BorderSide(1, t.DIVIDER)) if n > 1 else None
             slot["box"].padding = ft.Padding(0, 12 if n > 1 else 0, 0, 4) if several else None
         self.rows.controls = [slot["box"] for slot in self.slots]
-        full = len(self.slots) >= self.limit
+        full = self.limit is not None and len(self.slots) >= self.limit
         self.add_box.disabled = full
         self.add_box.opacity = 0.5 if full else 1.0
-        self.count.value = (tr('pokemon.of_traded_in_this_order_62513d', '{value0} of {value1}, traded in this order', value0=len(self.slots), value1=self.limit) if several
-                            else tr('pokemon.up_to_pokemon_in_one_session_8ad4e5', 'Up to {value0} Pokemon in one session', value0=self.limit))
+        if self.limit is None:
+            self.count.value = (tr('pokemon.queued_in_order', '{value0} queued, traded in this order', value0=len(self.slots)) if several
+                                else tr('pokemon.add_more_pokemon_in_one_session', 'Queue as many Pokemon as you want in one session'))
+        else:
+            self.count.value = (tr('pokemon.of_traded_in_this_order_62513d', '{value0} of {value1}, traded in this order', value0=len(self.slots), value1=self.limit) if several
+                                else tr('pokemon.up_to_pokemon_in_one_session_8ad4e5', 'Up to {value0} Pokemon in one session', value0=self.limit))
         if drop.AVAILABLE and not full:
             self.count.value += tr('pokemon.or_drop_files_here_0ae5f0', '; or drop files here')
         self.count.color = t.MUTED
@@ -583,7 +587,7 @@ class OfferQueue:
             following = self.slots[at] if at < len(self.slots) else None
             if following is not None and not following["value"].get("species"):
                 placed.append((following, item))
-            elif len(self.slots) < self.limit:
+            elif self.limit is None or len(self.slots) < self.limit:
                 placed.append((self._slot({}, at), item))
             else:
                 break
@@ -632,7 +636,7 @@ class OfferQueue:
         self._save()
 
     def _add(self, e) -> None:
-        if len(self.slots) >= self.limit:
+        if self.limit is not None and len(self.slots) >= self.limit:
             return
         self._slot({})
         self._render()
@@ -643,7 +647,7 @@ class OfferQueue:
     def _duplicate(self, slot: dict, value: dict) -> None:
         """A copy of `slot` right after it. A built one is built again with the same choices: the same file
         twice carries one PID, which BDSP refuses once its save holds it."""
-        if len(self.slots) >= self.limit:
+        if self.limit is not None and len(self.slots) >= self.limit:
             self.count.value = tr('pokemon.queue_full', 'One session trades at most {value0}.', value0=self.limit)
             self.count.color = t.AMBER
             self.count.update()

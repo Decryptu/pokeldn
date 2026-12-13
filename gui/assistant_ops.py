@@ -223,7 +223,7 @@ def build_pokemon_item(game_key: str, game_name: str, trainer: dict, version: st
 
 
 def build_showdown_items(game_key: str, trainer: dict, version: str, paste: str,
-                         max_count: int) -> tuple[list[dict], list[dict], int]:
+                         max_count: int | None) -> tuple[list[dict], list[dict], int]:
     if not paste.strip():
         raise mcp.ToolError("paste is empty.")
     sets = pokemon.SERVICE.paste(game_key, paste, trainer, version)
@@ -234,7 +234,8 @@ def build_showdown_items(game_key: str, trainer: dict, version: str, paste: str,
     if errors:
         raise mcp.ToolError("Showdown paste errors: " + "; ".join(errors))
     built, details = [], []
-    for s in sets[:max(1, max_count)]:
+    chosen_sets = sets if max_count is None else sets[:max(1, max_count)]
+    for s in chosen_sets:
         info = pokemon.SERVICE.make(game_key, s["species_id"], trainer, level=int(s.get("level") or 0),
                                     shiny=bool(s.get("shiny")), nickname=s.get("nickname", ""),
                                     version=version, options=s.get("options") or {})

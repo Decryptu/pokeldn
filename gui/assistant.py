@@ -234,24 +234,27 @@ class Assistant:
         def put():
             stored = self.app.settings.tool_values.setdefault(tool.key, {"values": {}, "extra": {}})
             queue = [v for v in command.offers(stored["values"].get(field.key, field.default)) if v.get("file")]
-            if field.queue <= 1:
+            if not field.queued:
                 queue, batch = [], items[:1]
-            else:
+            elif field.queue is not None:
                 room = field.queue - len(queue)
                 if room <= 0:
                     raise mcp.ToolError(f"{tool.name} already has {field.queue} Pokemon queued; clear_offers first.")
                 batch = items[:room]
+            else:
+                batch = list(items)
             stored["values"][field.key] = queue + batch
             self.app.settings.save()
             self.redraw(tool)
             return len(queue) + len(batch), len(batch)
         count, added = self.call_ui(put)
-        return {"added": added, "in_queue": count, "queue_size": field.queue, "tool": tool.key}
+        size = field.queue if field.queue is not None else "unlimited"
+        return {"added": added, "in_queue": count, "queue_size": size, "tool": tool.key}
 
     def enqueue(self, tool, field, item: dict) -> dict:
         res = self.enqueue_many(tool, field, [item])
         return {"queued": item.get("summary", ""), "legal": item.get("legal"), "tool": tool.key,
-                "in_queue": res["in_queue"], "queue_size": field.queue}
+                "in_queue": res["in_queue"], "queue_size": res["queue_size"]}
 
     def redraw(self, tool=None) -> None:
         """On the UI loop: the Games page shows what changed when it shows that tool."""
@@ -543,7 +546,7 @@ class Assistant:
             if f.required:
                 entry["required"] = True
             if f.kind == "pokemon":
-                entry["queue_size"] = f.queue
+                entry["queue_size"] = f.queue if f.queue is not None else "unlimited"
                 entry["how"] = ("queue_mystery_gift" if f.events else
                                 "build_pokemon, import_showdown, queue_bank_pokemon or queue_pokemon_file")
                 if f.random:

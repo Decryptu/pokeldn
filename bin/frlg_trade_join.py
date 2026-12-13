@@ -401,9 +401,9 @@ def build_parser():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("party", nargs="+", metavar="MON",
-                    help="1..6 party mons, each a .pk3 or .ek3 file (gPlayerParty slots 0..5). The "
-                         "documented default supplies 2: a kept mon (slot 0) and the trade mon "
-                         "(slot 1).")
+                    help="party mons, each a .pk3 or .ek3 file (gPlayerParty slots 0..5; >6 "
+                         "hot-swap into the 6 party slots between trades). The documented default "
+                         "supplies 2: a kept mon (slot 0) and the trade mon (slot 1).")
     ap.add_argument("-o", "--out", default="received.pk3",
                     help="save the received mon here (trades=1); for trades>1 this is a base/prefix "
                          "and each received mon is saved as <stem>_trade<k>_<species>.pk3")
@@ -418,9 +418,10 @@ def build_parser():
     ap.add_argument("--slots", default="",
                     help="explicit comma list of 0-based party slots to offer, one per trade "
                          "(len must == --trades, distinct, each < party size), e.g. --slots 0,2,4")
-    ap.add_argument("--trades", type=int, default=1, choices=range(1, 7), metavar="N",
-                    help="number of sequential trades to perform, 1..6 (default 1; 6 = swap both "
-                         "entire parties). After the Nth trade the sim cancels-to-leave.")
+    ap.add_argument("--trades", type=int, default=1, metavar="N",
+                    help="number of sequential trades to perform (default 1; >6 hot-swaps the "
+                         "queued reserve into our 6 party slots between trades). After the Nth "
+                         "trade the sim cancels-to-leave.")
     trade_back.add_arguments(ap)
     for_receiver.add_owns_argument(ap)
     launcher.add_hold_after_trade_argument(ap)
@@ -470,19 +471,23 @@ def build_parser():
 
 def _build_run_config(ap, args):
     try:
+        if args.trades < 1:
+            raise ValueError(f"--trades must be >= 1, got {args.trades}")
         offered_slots = runtime.parse_slots(args.slots, args.trades, len(args.party))
         trades = args.trades
         if args.trade_back:
             offered_slots = trade.trade_back_slots(trade.resolve_offered_slots(
                 offered_slots, args.slot, trades, party_size=len(args.party)))
             trades *= 2
+        wire_party = min(len(args.party), trade.PARTY_SIZE)
+        trade_slot = args.slot if 0 <= args.slot < wire_party else 0
         profile = configmod.profile_from_overrides(
             ot=args.ot, version=args.version, language=args.language,
             trainer_id=args.id)
         plan = configmod.TradePlan(
             party_paths=tuple(args.party), output_path=args.out,
             output_size=args.out_size, output_format=args.out_format,
-            trade_slot=args.slot,
+            trade_slot=trade_slot,
             offered_slots=None if offered_slots is None else tuple(offered_slots),
             trades=trades, anim_delay=args.anim_delay,
             trust_pia=args.trust_pia, shown_path=args.save_shown,

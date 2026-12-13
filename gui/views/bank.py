@@ -34,7 +34,7 @@ def trade_tools(game_key: str) -> list:
     """(tool, its offer field) for each trade tool of a game."""
     game = next(g for g in GAMES if g.key == game_key)
     return [(tool, field) for tool in game.tools if not tool.unavailable
-            for field in tool.fields if field.kind == "pokemon" and field.queue > 1]
+            for field in tool.fields if field.kind == "pokemon" and field.queued]
 
 
 def game_icon(key: str, size: int = 20) -> ft.Control:
@@ -461,11 +461,15 @@ class BankView:
             buttons = []
             for n, (tool, field) in enumerate(trade_tools(self.picked_target)):
                 room = bank.room(self.app.settings, tool, field)
-                label = tr('bank.tool_room', '{tool}: queue {count} ({free} free)',
-                           tool=tool.name, count=min(room, len(going)), free=room) if room else \
-                    tr('bank.tool_full', '{tool}: queue full', tool=tool.name)
+                if room is None:
+                    label = tr('bank.tool_queue_n', '{tool}: queue {count}', tool=tool.name, count=len(going))
+                elif room:
+                    label = tr('bank.tool_room', '{tool}: queue {count} ({free} free)',
+                               tool=tool.name, count=min(room, len(going)), free=room)
+                else:
+                    label = tr('bank.tool_full', '{tool}: queue full', tool=tool.name)
                 buttons.append(t.button(label, lambda e, x=tool, f=field: self._send_picked(going, x, f),
-                                        "arrows-horizontal", filled=n == 0, disabled=self.working or not room,
+                                        "arrows-horizontal", filled=n == 0, disabled=self.working or room == 0,
                                         tooltip=tool_role(tool)))
             body.append(ft.Row(buttons, spacing=8, wrap=True))
         return ft.Column(body, spacing=10)

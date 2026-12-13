@@ -362,8 +362,10 @@ def _queue(settings, tool, field) -> list[dict]:
     return [v for v in offers(stored.get(field.key, field.default)) if v.get("file")]
 
 
-def room(settings, tool, field) -> int:
-    """How many more Pokemon a tool's queue takes."""
+def room(settings, tool, field) -> int | None:
+    """How many more Pokemon a tool's queue takes, or None when unlimited."""
+    if field.queue is None:
+        return None
     return max(0, field.queue - len(_queue(settings, tool, field)))
 
 
@@ -371,7 +373,7 @@ def enqueue(settings, tool, field, item: dict) -> str:
     """Append a moved Pokemon to a tool's queue; why it cannot be, or ""."""
     queue = _queue(settings, tool, field)
     stored = settings.tool_values.setdefault(tool.key, {"values": {}, "extra": {}})
-    if len(queue) >= field.queue:
+    if field.queue is not None and len(queue) >= field.queue:
         return f"{tool.name} already has {field.queue} Pokemon queued."
     stored["values"][field.key] = queue + [item]
     settings.save()

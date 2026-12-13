@@ -234,7 +234,7 @@ class SettingsView:
                      tr('settings.ai_add_claude', 'Add to Claude Desktop'), self._add_claude,
                      "check" if added else "plug", filled=not added),
             t.secondary_button(tr('settings.ai_other_apps', 'Other apps...'), self._assistant_setup, "copy"),
-            t.secondary_button(tr('settings.ai_rotate_token', 'New token'), self._rotate_token, "reload"),
+            t.secondary_button(tr('settings.ai_rotate_token', 'New token'), self._rotate_token, "refresh"),
         ]
         if added:
             buttons.append(t.secondary_button(tr('settings.ai_remove_claude', 'Remove from Claude'),

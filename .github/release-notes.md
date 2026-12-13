@@ -1,16 +1,15 @@
-# pokeldn 0.70.1
+# pokeldn 0.70.2
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Settings: reworked the **Your trainer** section with clean dropdown pickers instead of stacked tab bars,
-  removed the left border and collapsible disclosure, and kept the trainer profile always visible (relabeling
-  it to **Fallback trainer** when **Receiving console** is selected).
-- AI assistants (MCP): fixed cross-game GTS species lookup, made `gts_status` thread-safe without implicitly
-  starting relay connections, added resource and prompt `list_changed` notifications when the stdio bridge
-  comes online, and simplified the assistant and MCP internals.
+- Trade queues: removed the 6-Pokemon session limit across all games (trades, simulated Mystery Gifts,
+  Bank bulk queueing, and MCP). On FireRed & LeafGreen, pokeldn now hot-swaps queued Pokemon beyond 6
+  into its 6-slot wire party between trades; on Let's Go, widened channel-kind parsing for long sessions.
+- UI fixes: fixed the missing icon on **New token** in Settings and fixed crushed dropdown chevrons
+  across the app.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

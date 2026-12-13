@@ -88,10 +88,11 @@ def hover(event: dict) -> str:
 class EventGiftPicker:
     """An ordered queue of built Pokemon entries, each with its event's key and title."""
 
-    def __init__(self, app, game: str, value: dict | list[dict] | None, on_change, limit: int = 1):
+    def __init__(self, app, game: str, value: dict | list[dict] | None, on_change, limit: int | None = 1):
         self.app, self.game, self.on_change = app, game, on_change
         self.sprites = SpritePool(app)
-        self.limit = max(1, int(limit))
+        self.limit = None if limit is None else max(1, int(limit))
+        self.queued = self.limit is None or self.limit > 1
         self.values = [dict(v) for v in offers(value)[:self.limit] if v.get("file")]
         self.events: list[dict] | None = None
         self.shown = PAGE
@@ -146,14 +147,15 @@ class EventGiftPicker:
         """An illegal copy's tile has a red outline, chosen or not, and says why; one with a HOME tracker
         warning, an amber one."""
         chosen = sum(event["key"] == value.get("event") for value in self.values)
-        disabled = self.busy or (self.limit > 1 and len(self.values) >= self.limit)
+        full = self.limit is not None and len(self.values) >= self.limit
+        disabled = self.busy or (self.queued and full)
         shiny = event["shiny"] == "always"
         why, warned = problem(event), warning(event)
         head = [t.text(translate(event["title"]), 13, weight=ft.FontWeight.W_600, max_lines=1,
                        overflow=ft.TextOverflow.ELLIPSIS, expand=True)]
         if shiny:
             head.append(shiny_icon())
-        if chosen and self.limit > 1:
+        if chosen and self.queued:
             head.append(t.text(tr('event_gifts.queued_3dddf6', '{value0} queued', value0=chosen), 11, t.BLUE))
         lines = [ft.Row(head, spacing=6),
                  t.text(facts(event), 12, t.SOFT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
@@ -195,7 +197,7 @@ class EventGiftPicker:
         """Makes a fresh copy and adds it to the queue. A one-slot picker keeps the old single-value shape."""
         if self.busy:
             return
-        if self.limit > 1 and len(self.values) >= self.limit:
+        if self.queued and self.limit is not None and len(self.values) >= self.limit:
             self.status.content = t.text(tr('event_gifts.the_queue_is_full_one_session_carries_at_most_gifts_2e4715', 'The queue is full: one session carries at most {value0} gifts.', value0=self.limit),
                                          12, t.AMBER)
             self._refresh()
@@ -228,7 +230,7 @@ class EventGiftPicker:
                     self.status.content = t.text(error, 12, t.RED, selectable=True)
                 else:
                     self.status.content = None
-                    if self.limit == 1:
+                    if not self.queued:
                         self.values = [value]
                         self.on_change(dict(value))
                     else:
@@ -247,7 +249,7 @@ class EventGiftPicker:
         self.values.pop(index)
         if not self.busy:
             self.status.content = None
-        self.on_change([dict(v) for v in self.values] if self.limit > 1 else
+        self.on_change([dict(v) for v in self.values] if self.queued else
                        (dict(self.values[0]) if self.values else {}))
         self._render()
         self._show_result()
@@ -279,15 +281,23 @@ class EventGiftPicker:
 
     def _show_result(self) -> None:
         if not self.values:
-            self.result.content = (t.text(tr('event_gifts.choose_up_to_gifts_they_trade_in_this_order_e405ff', 'Choose up to {value0} gifts; they trade in this order.', value0=self.limit), 12, t.MUTED)
-                                   if self.limit > 1 else None)
+            if not self.queued:
+                self.result.content = None
+            elif self.limit is None:
+                self.result.content = t.text(tr('event_gifts.choose_gifts_they_trade_in_this_order', 'Choose gifts; they trade in this order.'), 12, t.MUTED)
+            else:
+                self.result.content = t.text(tr('event_gifts.choose_up_to_gifts_they_trade_in_this_order_e405ff', 'Choose up to {value0} gifts; they trade in this order.', value0=self.limit), 12, t.MUTED)
             return
-        if self.limit == 1:
+        if not self.queued:
             self.result.content = self._result_card(self.values[0])
             return
-        full = len(self.values) >= self.limit
-        note = (tr('event_gifts.of_gifts_queued_traded_in_this_order_35fe63', '{value0} of {value1} gifts queued, traded in this order', value0=len(self.values), value1=self.limit)
-                + (tr('event_gifts.queue_full_2a0ffa', ' · queue full') if full else ""))
+        if self.limit is None:
+            note = (tr('event_gifts.one_gift_queued', '1 gift queued') if len(self.values) == 1
+                    else tr('event_gifts.n_gifts_queued_traded_in_this_order', '{value0} gifts queued, traded in this order', value0=len(self.values)))
+        else:
+            full = len(self.values) >= self.limit
+            note = (tr('event_gifts.of_gifts_queued_traded_in_this_order_35fe63', '{value0} of {value1} gifts queued, traded in this order', value0=len(self.values), value1=self.limit)
+                    + (tr('event_gifts.queue_full_2a0ffa', ' · queue full') if full else ""))
         self.result.content = ft.Column([
             t.text(note, 12, t.MUTED),
             *[self._result_card(value, n) for n, value in enumerate(self.values, start=1)],

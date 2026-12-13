@@ -1809,24 +1809,21 @@ def test_event_queue_restores_a_single_saved_gift_and_keeps_duplicates_in_trade_
         calls.append(key)
         return dict(GIFT_COPIES[key], file=f"copy-{len(calls)}.pk9")
     monkeypatch.setattr(DISPLAY_SERVICE, "gift_event", make)
-    for name in ("Sprigatito", "Palafin", "Palafin", "Sprigatito", "Palafin"):
+    for name in ("Sprigatito", "Palafin", "Palafin", "Sprigatito", "Palafin", "Sprigatito"):
         gift_tile(control, name).on_click(None)
         run()
-    assert [v["file"] for v in saved[-1]] == ["palafin.pk9", *[f"copy-{n}.pk9" for n in range(1, 6)]]
-    assert "6 of 6 gifts queued, traded in this order · queue full" in gift_texts(control)
-    assert gift_tile(control, "Palafin").disabled
-    gift_tile(control, "Palafin").on_click(None)
-    assert len(calls) == 5
+    assert [v["file"] for v in saved[-1]] == ["palafin.pk9", *[f"copy-{n}.pk9" for n in range(1, 7)]]
+    assert "7 gifts queued, traded in this order" in gift_texts(control)
+    assert not gift_tile(control, "Palafin").disabled
     remove_gift(control, 2)
     assert [v["file"] for v in saved[-1]] == ["palafin.pk9", "copy-1.pk9", "copy-3.pk9",
-                                              "copy-4.pk9", "copy-5.pk9"]
-    assert not gift_tile(control, "Palafin").disabled
+                                              "copy-4.pk9", "copy-5.pk9", "copy-6.pk9"]
     gift_tile(control, "Sprigatito").on_click(None)
     run()
-    assert saved[-1][-1]["file"] == "copy-6.pk9"
-    for _ in range(6):
+    assert saved[-1][-1]["file"] == "copy-7.pk9"
+    for _ in range(7):
         remove_gift(control)
-    assert saved[-1] == [] and "Choose up to 6 gifts; they trade in this order." in gift_texts(control)
+    assert saved[-1] == [] and "Choose gifts; they trade in this order." in gift_texts(control)
 
 
 def test_removing_a_gift_while_another_is_being_made_keeps_the_progress_visible(monkeypatch):
@@ -2657,3 +2654,38 @@ def test_the_board_screen_panel_leaves_a_trade_once_the_run_exits():
     idle.reset()
     expected, _ = idle.draw(*board.radio, now + 1000)
     assert after != trading and after == expected
+
+
+def test_every_gui_icon_exists_and_dropdown_chevrons_keep_room():
+    """Every literal icon name in gui/ must exist in gui/assets/icons/, and app_theme zeroes IconButton
+    padding so 34px dropdowns do not crush their 18px trailing chevron to 2px."""
+    import ast
+    from pathlib import Path
+    import flet as ft
+    from gui import theme as t
+
+    root = Path(__file__).resolve().parent.parent / "gui"
+    available = {p.stem for p in (root / "assets" / "icons").glob("*.svg")}
+    missing = []
+    for path in sorted([*root.glob("*.py"), *(root / "views").glob("*.py")]):
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func.attr if isinstance(node.func, ast.Attribute) else (
+                node.func.id if isinstance(node.func, ast.Name) else "")
+            candidates = []
+            if fn in ("pixel_icon", "icon_button") and node.args:
+                candidates.append(node.args[0])
+            elif fn in ("button", "secondary_button") and len(node.args) >= 3:
+                candidates.append(node.args[2])
+            for kw in node.keywords:
+                if kw.arg == "icon":
+                    candidates.append(kw.value)
+            for arg in candidates:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value not in available:
+                    missing.append(f"{path.name}:{node.lineno} {fn}({arg.value!r})")
+    assert missing == []
+    theme = t.app_theme()
+    assert theme.icon_button_theme is not None
+    assert theme.icon_button_theme.style.padding == ft.Padding.all(0)

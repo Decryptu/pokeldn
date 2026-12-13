@@ -140,7 +140,11 @@ class HostTradeEngine:
                  union_room=False, union_room_chat=False, chat_messages=None,
                  union_room_battle=False, battle_forfeit=True, battle_move_slot=0,
                  colosseum=False, card_flag_id=0, log=lambda *a: None, partner=None, owned=()):
-        self.party = list(party)
+        all_party = list(party)
+        if not all_party:
+            raise ValueError("party must contain at least 1 Pokémon")
+        self.party = all_party[:trade.PARTY_SIZE]
+        self._reserve = deque(all_party[trade.PARTY_SIZE:])
         self.owned = set(owned)     # made the console's save's own once its LinkPlayer names it
         self.on_party = None    # called with the console's 600-byte party once it has all arrived
         # Online (pokeldn.online): the partner's console's blocks answer this console's, pair by
@@ -150,13 +154,11 @@ class HostTradeEngine:
         self._held = None                  # the block of ours waiting for the partner's
         self._refused = None
         self._set_mons_sent = self._console_yes = False
-        if not 1 <= len(self.party) <= 6:
-            raise ValueError("party must contain 1..6 Pokémon")
-        if not 1 <= trades <= trade.MAX_TRADES:
-            raise ValueError(f"trades must be 1..{trade.MAX_TRADES}")
+        if trades < 1:
+            raise ValueError(f"trades must be >= 1, got {trades}")
         self.trades = trades
         self.offered_slots = trade.resolve_offered_slots(
-            offered_slots, trade_slot, trades, party_size=len(self.party))
+            offered_slots, trade_slot, trades, party_size=len(all_party))
         if any(i >= len(self.party) for i in self.offered_slots):
             raise ValueError("offered slot exceeds party size")
         if link_player is not None and profile is not None:
@@ -536,7 +538,11 @@ class HostTradeEngine:
             self.child_link_player = lp
             console_trainer.from_link_player("frlg", lp)
             if self.owned:
-                self.party, self.owned = trade_runtime.console_party(self.party, lp, self.owned, self.info), set()
+                combined = trade_runtime.console_party(
+                    self.party + list(self._reserve), lp, self.owned, self.info)
+                self.party = combined[:len(self.party)]
+                self._reserve = deque(combined[len(self.party):])
+                self.owned = set()
             self._expected = "warp0"
             self._queue_block(self._link_player_block, "host:link_player")
             self.info(f"Console identified as {lp.name!r}; sending the host LinkPlayer block now.")
@@ -1096,6 +1102,14 @@ class HostTradeEngine:
         if host_slot is not None:
             self.party[host_slot] = received
         self.round += 1
+        if host_slot is not None:
+            returning_same_slot = (self.round < len(self.offered_slots)
+                                   and self.offered_slots[self.round] == host_slot)
+            if not returning_same_slot and self._reserve:
+                next_mon = self._reserve.popleft()
+                self.party[host_slot] = next_mon
+                self.log(f"party hot-swap: slot {host_slot} -> {next_mon.describe()} "
+                         f"({len(self._reserve)} left in reserve)")
         if self.partner is not None:
             self.partner.done()
         self.commits += 1
@@ -1134,8 +1148,8 @@ class HostTradeEngine:
         if lp.version != linkplayer.VERSION_EMERALD:
             return
         from pokeldn.rse.constants import refuses_offer
-        for slot in sorted(set(self.offered_slots)):
-            mon_ = self.party[slot]
+        mons = [self.party[slot] for slot in sorted(set(self.offered_slots))] + list(self._reserve)
+        for mon_ in mons:
             if refuses_offer(lp.progress_flags, mon_.species or 0, bool(mon_.raw[19] & 4)):
                 self.info(f"The console has no National Dex: Emerald refuses {mon_.species_name} "
                           "(an egg, or outside the Hoenn Pokedex) and returns to the trade menu.")

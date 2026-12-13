@@ -94,7 +94,7 @@ def parse_message(data):
         return None
     kind, size, step, flags = struct.unpack_from("<IIII", data, 0)
     # Every kind is accepted: narrowing to the kinds already seen has hidden a protocol step twice.
-    if not 1 <= kind <= 0xFF or len(data) != HEADER_SIZE + size:
+    if not 1 <= kind <= 0xFFFF or len(data) != HEADER_SIZE + size:
         return None
     return {"kind": kind, "size": size, "step": step, "flags": flags,
             "body": data[HEADER_SIZE:]}

@@ -2,6 +2,8 @@
 blocks and reacts to SET_MONS -> START -> CONFIRM_FINISH; it never emits Leader broadcasts
 [trade.c:1637-1666]. By REQ size: 200 LinkPlayerBlock then party, 100 card, 220 mail, 40 ribbons."""
 
+from collections import deque
+
 from pokeldn import console_trainer
 from pokeldn.frlg.link import linkplayer, trade_runtime
 from pokeldn.frlg.save import mon as monmod
@@ -142,18 +144,17 @@ def linkcmd_block(cmd, cursor=0):
         + b"\x00" * 16
 
 
-MAX_TRADES = 12    # six party slots, each offered and then returned (pokeldn.trade_back)
-
-
-def distinct_but_returned(slots):
+def distinct_but_returned(slots, party_size=None):
     """TradeMons swaps the received mon into the offered slot [trade_scene.c:1054-1083], so a slot
-    offered again gives away a just-received mon. Only the very next trade may: trade back
-    (pokeldn.trade_back) returns it. Otherwise the slots are distinct."""
+    offered again gives away a just-received mon unless hot-swapped from reserve (>6 queued) or
+    returned on the very next trade (pokeldn.trade_back)."""
     firsts, i = [], 0
     while i < len(slots):
         firsts.append(slots[i])
         i += 2 if i + 1 < len(slots) and slots[i + 1] == slots[i] else 1
-    return len(set(firsts)) == len(firsts)
+    extra_reuses = len(firsts) - len(set(firsts))
+    reserve = max(0, (party_size or 0) - PARTY_SIZE)
+    return extra_reuses <= reserve
 
 
 def trade_back_slots(slots):
@@ -168,12 +169,13 @@ def resolve_offered_slots(offered_slots, trade_slot, trades, party_size=None):
             raise ValueError(f"offered_slots must have {trades} entries, got {len(slots)}")
         if any(s < 0 for s in slots):
             raise ValueError(f"offered_slots must be non-negative, got {slots}")
-        if not distinct_but_returned(slots):
+        if not distinct_but_returned(slots, party_size=party_size):
             raise ValueError(f"offered_slots must be distinct (no slot re-offered), got {slots}")
         return slots
     seeded = [trade_slot + i for i in range(trades)]
-    if party_size is not None and any(s >= party_size for s in seeded):
-        return list(range(trades))      # full-party-swap default (trade_slot left default)
+    wire_size = min(party_size, PARTY_SIZE) if party_size is not None else None
+    if wire_size is not None and any(s >= wire_size for s in seeded):
+        return [i % PARTY_SIZE for i in range(trades)]      # full-party-swap / hot-swap default
     return seeded
 
 
@@ -248,7 +250,11 @@ class TradeEngine:
         """mpid must be 1 (the Follower, right seat). Each round replays exchange -> select ->
         confirm -> anim -> commit; after the last, cancel-to-leave."""
         assert mpid == 1, f"sim must be the RIGHT-seat Follower (mpId==1), got mpId={mpid}"
-        self.party = list(party)
+        all_party = list(party)
+        if not all_party:
+            raise ValueError("party must contain at least 1 Pokémon")
+        self.party = all_party[:PARTY_SIZE]
+        self._reserve = deque(all_party[PARTY_SIZE:])
         self.owned = set(owned)     # made the host's save's own once its LinkPlayer names it
         self.on_party = None    # called with the host's 600-byte party once it has all arrived
         self.trade_slot = trade_slot
@@ -264,11 +270,11 @@ class TradeEngine:
         self.log = log
         self.info = getattr(log, "info", log)
 
-        if not 1 <= trades <= MAX_TRADES:
-            raise ValueError(f"trades must be 1..{MAX_TRADES}, got {trades}")
+        if trades < 1:
+            raise ValueError(f"trades must be >= 1, got {trades}")
         self.trades = trades
         self.offered_slots = resolve_offered_slots(offered_slots, trade_slot, trades,
-                                                   party_size=len(self.party))
+                                                   party_size=len(all_party))
         if any(s >= len(self.party) for s in self.offered_slots):
             raise ValueError(f"offered_slots {self.offered_slots} exceed party size {len(self.party)}")
         self.round = 0
@@ -570,8 +576,12 @@ class TradeEngine:
         self._begin_send(buf)
 
     def _own_party(self, lp):
-        """The party with its marked entries made the host's save's own (trade_runtime.console_party)."""
-        self.party, self.owned = trade_runtime.console_party(self.party, lp, self.owned, self.info), set()
+        """The party (and any hot-swap reserve) with marked entries made the host's save's own."""
+        combined = trade_runtime.console_party(
+            self.party + list(self._reserve), lp, self.owned, self.info)
+        self.party = combined[:len(self.party)]
+        self._reserve = deque(combined[len(self.party):])
+        self.owned = set()
         self._party600 = monmod.build_player_party(self.party)
         self._party_blocks = monmod.party_blocks(self._party600)
 
@@ -805,6 +815,13 @@ class TradeEngine:
             self.party[offered_slot] = received
         self._offered.add(offered_slot)
         self.round += 1
+        returning_same_slot = (self.round < len(self.offered_slots)
+                               and self.offered_slots[self.round] == offered_slot)
+        if not returning_same_slot and self._reserve:
+            next_mon = self._reserve.popleft()
+            self.party[offered_slot] = next_mon
+            self.log(f"party hot-swap: slot {offered_slot} -> {next_mon.describe()} "
+                     f"({len(self._reserve)} left in reserve)")
         self.state = S8_DONE
 
         # Post-trade save chain [trade_scene.c:2566-2725]; ends when the host re-exchanges.

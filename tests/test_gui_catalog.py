@@ -29,7 +29,7 @@ def test_the_tool_builds_arguments_its_entry_point_accepts(tool):
             _check(tool, {**base, choice.key: key})
 
 
-TRADES = [tool for tool in TOOLS if any(f.kind == "pokemon" and f.queue > 1 and not f.events for f in tool.fields)]
+TRADES = [tool for tool in TOOLS if any(f.kind == "pokemon" and f.queued and not f.events for f in tool.fields)]
 
 
 @pytest.mark.parametrize("tool", TRADES, ids=[t.key for t in TRADES])
@@ -111,20 +111,20 @@ def test_pla_sends_the_apps_trainer_gender_in_its_data_exchange_record(key):
     assert parser_of(tool.script).parse_args(args).gender == 1
 
 
-QUEUES = [(tool, f) for tool in TOOLS for f in tool.fields if f.kind == "pokemon" and f.queue > 1]
+QUEUES = [(tool, f) for tool in TOOLS for f in tool.fields if f.kind == "pokemon" and f.queued]
 
 
 @pytest.mark.parametrize("tool, field", QUEUES, ids=[t.key for t, _ in QUEUES])
 def test_a_queue_reaches_the_entry_point_as_every_offer_in_order(tool, field):
-    files = [f"/offers/queued-{n}.bin" for n in range(1, field.queue + 1)]
-    args = build(tool, {field.key: [{"file": f} for f in files] + [{"file": "/offers/past-the-limit"}]},
-                 {}, Settings())
+    count = 10 if field.queue is None else field.queue
+    files = [f"/offers/queued-{n}.bin" for n in range(1, count + 1)]
+    args = build(tool, {field.key: [{"file": f} for f in files]}, {}, Settings())
     parsed = vars(parser_of(tool.script).parse_args(args))
     given = [v for value in parsed.values() for v in (value if isinstance(value, list) else [value])
              if isinstance(v, str) and v.startswith("/offers/")]
     assert given == files
     if field.count:
-        assert parsed[field.count.lstrip("-")] == field.queue
+        assert parsed[field.count.lstrip("-")] == count
 
 
 def test_one_offer_from_an_older_settings_file_still_builds():
@@ -289,8 +289,8 @@ def test_the_simulated_gift_queue_reaches_each_hosts_parser_in_trade_order(game,
     args = parser_of(gift.script).parse_args(build(gift, {gift.fields[0].key: chosen}, {}, Settings(),
                                                   stamp="fixed"))
     offers = [args.offer, *args.next_offer] if game == "lgpe" else getattr(args, attribute)
-    assert offers == [f"gift-{n}.bin" for n in range(1, 7)]
-    assert args.gift_event == [f"event-{n}" for n in range(1, 7)] and args.for_receiver
+    assert offers == [f"gift-{n}.bin" for n in range(1, 8)]
+    assert args.gift_event == [f"event-{n}" for n in range(1, 8)] and args.for_receiver
 
 
 def test_a_gift_with_its_own_trainer_holds_made_for_the_receiving_player_off():
@@ -324,7 +324,7 @@ def test_the_other_switch_games_simulate_their_mystery_gifts_through_their_trade
     assert host.key == f"{game}-host" and tools[-1] is gift and gift.name == "Mystery Gift - Simulated"
     assert (gift.script, gift.fixed, gift.doc) == (host.script, host.fixed, "gift_simulated.md")
     field, receiver = gift.fields[:2]
-    assert (field.key, field.events, field.required, field.queue) == (offer, True, True, 6)
+    assert (field.key, field.events, field.required, field.queue) == (offer, True, True, None)
     assert (receiver.key, receiver.kind, receiver.default) == ("--for-receiver", "switch", True)
     # Trade back would return the console's own Pokemon in place of the next gift (pokeldn.trade_back).
     assert [f.key for f in gift.fields[2:]] == [f.key for f in host.fields

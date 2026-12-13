@@ -48,10 +48,12 @@ def parse_slots(spec, trades, party_len):
         raise ValueError(f"--slots must be a comma list of integers, got {spec!r}") from exc
     if len(slots) != trades:
         raise ValueError(f"--slots must have {trades} entries (== --trades), got {len(slots)}")
-    if len(set(slots)) != len(slots):
+    wire_party = min(party_len, 6)
+    extra_reuses = len(slots) - len(set(slots))
+    if extra_reuses > max(0, party_len - 6):
         raise ValueError(f"--slots must be distinct (a slot can't be offered twice): {slots}")
-    if any(not 0 <= slot < party_len for slot in slots):
-        raise ValueError(f"--slots must each be 0..{party_len - 1} (party size): {slots}")
+    if any(not 0 <= slot < wire_party for slot in slots):
+        raise ValueError(f"--slots must each be 0..{wire_party - 1} (party size): {slots}")
     return slots
 
 

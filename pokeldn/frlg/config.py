@@ -155,16 +155,17 @@ class TradePlan:
     owned: tuple = ()                # --receiver-owns: party entries made the console's save's own
 
     def __post_init__(self):
-        if not 1 <= len(self.party_paths) <= 6:
-            raise ValueError("party must contain 1..6 Pokemon files")
-        if (not 1 <= self.trades <= trade.MAX_TRADES
-                or (self.offered_slots is None and self.trades > min(6, len(self.party_paths)))):
-            raise ValueError("trades must be 1..6 and cannot exceed party size")
+        if len(self.party_paths) < 1:
+            raise ValueError("party must contain at least 1 Pokemon file")
+        if (self.trades < 1
+                or (self.offered_slots is None and self.trades > len(self.party_paths))):
+            raise ValueError("trades must be >= 1 and cannot exceed party size")
+        wire_party = min(len(self.party_paths), trade.PARTY_SIZE)
         if self.output_size not in (80, 100):
             raise ValueError("output_size must be 80 or 100")
         if self.output_format not in ("pk3", "ek3"):
             raise ValueError("output_format must be pk3 or ek3")
-        if type(self.trade_slot) is not int or not 0 <= self.trade_slot < len(self.party_paths):
+        if type(self.trade_slot) is not int or not 0 <= self.trade_slot < wire_party:
             raise ValueError("trade_slot must reference the configured party")
         if self.anim_delay is not None \
                 and (type(self.anim_delay) is not int or self.anim_delay < 0):
@@ -183,9 +184,10 @@ class TradePlan:
         if self.offered_slots is not None:
             if len(self.offered_slots) != self.trades:
                 raise ValueError("offered_slots must contain one slot per trade")
-            if not trade.distinct_but_returned(list(self.offered_slots)):
+            if not trade.distinct_but_returned(list(self.offered_slots),
+                                               party_size=len(self.party_paths)):
                 raise ValueError("offered_slots must be distinct")
-            if any(type(slot) is not int or not 0 <= slot < len(self.party_paths)
+            if any(type(slot) is not int or not 0 <= slot < wire_party
                    for slot in self.offered_slots):
                 raise ValueError("offered_slots must reference the configured party")
 

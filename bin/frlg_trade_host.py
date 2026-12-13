@@ -32,7 +32,7 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
     if file_config is None:
         file_config = configmod.load_project_host_file_config()
     parser.add_argument("party", nargs="*", metavar="MON",
-                        help="1..6 host party .pk3/.ek3 files")
+                        help="host party .pk3/.ek3 files (>6 hot-swap into the 6 party slots between trades)")
     parser.add_argument("-o", "--out", default="received.pk3",
                         help="received-mon output path")
     launcher.add_save_shown_argument(parser)
@@ -42,7 +42,7 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
                         help="0-based host party slot offered for one trade (default: 1)")
     parser.add_argument("--slots", default="",
                         help="comma-separated 0-based offered slots for multiple trades")
-    parser.add_argument("--trades", type=int, default=1, choices=range(1, 7), metavar="N")
+    parser.add_argument("--trades", type=int, default=1, metavar="N")
     parser.add_argument(
         "--union-room", action="store_true",
         help="host for the Union Room (the middle NPC on Pokemon Center 2F) instead of the trade "
@@ -130,12 +130,20 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
 
 
 def _offered_slots(parser, args):
+    if args.trades < 1:
+        parser.error(f"--trades must be >= 1, got {args.trades}")
     try:
         explicit = trade_runtime.parse_slots(args.slots, args.trades, len(args.party))
     except ValueError as exc:
         parser.error(str(exc))
     if explicit is not None:
         return tuple(explicit)
+    if len(args.party) > tradeproto.PARTY_SIZE:
+        if args.trades > len(args.party):
+            parser.error(
+                f"--trades ({args.trades}) exceeds queued party size {len(args.party)}")
+        return tuple(tradeproto.resolve_offered_slots(
+            None, args.slot, args.trades, party_size=len(args.party)))
     slots = tuple(range(args.slot, args.slot + args.trades))
     if any(slot < 0 or slot >= len(args.party) for slot in slots):
         parser.error(
