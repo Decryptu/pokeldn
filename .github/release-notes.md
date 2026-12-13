@@ -1,13 +1,12 @@
-# pokeldn 0.69.27
+# pokeldn 0.69.28
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- The board's screen shows the offered Pokémon again when you stop a session and start it again.
-  The offer was drawn before the board opened and was lost whenever the Pokémon and its sprite were
-  ready first, the usual case on a second start. Thanks to SJ1133 for the report.
+- The board's screen in the Session panel goes back to the ready screen when a session stops.
+  It kept the last scene, such as a trade's, until the next start. Thanks to SJ1133 for the report.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

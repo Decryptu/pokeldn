@@ -68,6 +68,13 @@ class BoardScreen:
                     pass
         return True
 
+    def ended(self) -> None:
+        """The run's process exited, so no `[screen] radio` line will come: the board itself goes
+        back to MODE_IDLE once its host leaves (radio.c), and its scene follows (scene.c)."""
+        with self.lock:
+            _, _, rx, tx, presses = self.radio
+            self.radio = (screen_render.IDLE, 0, rx, tx, presses)
+
     def show(self, on: bool) -> None:
         self.control.visible = on
         if on and not self.running:

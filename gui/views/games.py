@@ -1504,6 +1504,7 @@ class SessionPanel:
 
     def _exited(self, code: int) -> None:
         self.app.ldnd_run_line = None
+        self.board_screen.ended()
         def done():
             self.failure = self.watch.verdict(code, self.stopping) if self.watch else None
             if self.failure is not None or (code and not self.stopping):

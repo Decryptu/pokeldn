@@ -748,7 +748,7 @@ def test_a_runs_progress_lines_draw_a_bar_with_rate_and_time_left_and_stay_out_o
     monkeypatch.setattr(games.time, "monotonic", lambda: next(clock))
     logged = []
     panel = SessionPanel.__new__(SessionPanel)
-    panel.board_screen = types.SimpleNamespace(take=lambda line: False)
+    panel.board_screen = types.SimpleNamespace(take=lambda line: False, ended=lambda: None)
     panel.__dict__.update(app=SimpleNamespace(ui=lambda fn: fn()), log=SimpleNamespace(add=logged.append),
                           transfer=ft.Container(visible=False), rates={}, partner_state=None, traded=0,
                           watch=failure.Watch(False))
@@ -777,7 +777,7 @@ def test_a_runs_panel_lines_are_kept_for_its_plugin_and_drawn_on_its_page(monkey
     (tmp_path / "Updates" / "Game 1.0.2.nsp").write_bytes(b"nsp")
     changed, logged = [], []
     session = SessionPanel.__new__(SessionPanel)
-    session.board_screen = types.SimpleNamespace(take=lambda line: False)
+    session.board_screen = types.SimpleNamespace(take=lambda line: False, ended=lambda: None)
     session.__dict__.update(app=SimpleNamespace(ui=lambda fn: fn()), log=SimpleNamespace(add=logged.append),
                             running_tool=SimpleNamespace(key="updates-tool"),
                             games=SimpleNamespace(plugin_changed=changed.append), watch=failure.Watch(False))
@@ -2249,7 +2249,7 @@ def test_a_failed_trade_run_retries_on_the_offers_it_has_not_traded(tmp_path, mo
         offers.append({"file": str(tmp_path / f"offer{n}.pk8"), "summary": f"Mon {n}", "species": n})
     stored = {"values": {"--offer-file": offers}, "extra": {}}
     panel = SessionPanel.__new__(SessionPanel)
-    panel.board_screen = types.SimpleNamespace(take=lambda line: False)
+    panel.board_screen = types.SimpleNamespace(take=lambda line: False, ended=lambda: None)
     panel.__dict__.update(app=FakeApp(), games=SimpleNamespace(
         values=stored["values"], stored=lambda tool: stored, visible=False, show_run_cards=lambda: None,
         panes=SimpleNamespace(show=lambda *a, **k: None), game=SimpleNamespace(name="game", key="swsh")),
@@ -2587,3 +2587,23 @@ def test_a_new_species_replaces_the_shown_options_with_their_skeleton(monkeypatc
     options.species_changed()
     assert options.body.controls[0].data == WAITING
 
+
+
+def test_the_board_screen_panel_leaves_a_trade_once_the_run_exits():
+    """A run that exits sends no more `[screen] radio` lines: the panel goes idle as the board does (#89)."""
+    from gui.views.board_screen import BoardScreen
+    from pokeldn.app import screen_render
+    from pokeldn.ldn import esp32
+    board = BoardScreen(types.SimpleNamespace(ui=lambda fn: fn()))
+    board.take("[screen] reset")
+    board.take("[screen] cmd " + esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu").hex())
+    board.take("[screen] radio 3 1 10 10 0")
+    now = board._now()
+    trading, _ = board.scene.draw(*board.radio, now)
+    board.ended()
+    assert board.radio[:2] == (screen_render.IDLE, 0)
+    after, _ = board.scene.draw(*board.radio, now + 1000)
+    idle = screen_render.Scene()
+    idle.reset()
+    expected, _ = idle.draw(*board.radio, now + 1000)
+    assert after != trading and after == expected
