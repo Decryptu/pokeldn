@@ -8,6 +8,7 @@ import os
 import queue
 import threading
 import unicodedata
+from collections import Counter
 
 from pokeldn.app.sprite_forms import sprite_key
 from pokeldn.app.sprites import BASE, SpriteCache, pixels
@@ -91,8 +92,44 @@ def to_bits(png: bytes, size: int = 64) -> list[list[bool]] | None:
     return lines
 
 
-def sprite_bits(species: int, size: int = 64, *, form: int = 0,
-                gigantamax: bool = False) -> list[list[bool]] | None:
+def _rgb565(p) -> int:
+    return (p[0] >> 3) << 11 | (p[1] >> 2) << 5 | p[2] >> 3
+
+
+def _rgb888(c: int) -> tuple[int, int, int]:
+    return (c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31
+
+
+def to_colours(png: bytes, size: int = 64) -> tuple[list[int], list[list[int]]] | None:
+    """A sprite as (15 RGB565 colours at most, rows of colour numbers, 0 clear), cropped and scaled to
+    the size `to_bits` gives: the nearest pixel, so no colour is invented along an edge."""
+    image = pixels(png)
+    if image is None:
+        return None
+    rows = image[2]
+    seen = [(x, y) for y, row in enumerate(rows) for x, p in enumerate(row) if p[3]]
+    if not seen:
+        return None
+    x0, x1 = min(x for x, _ in seen), max(x for x, _ in seen) + 1
+    y0, y1 = min(y for _, y in seen), max(y for _, y in seen) + 1
+    rows = [row[x0:x1] for row in rows[y0:y1]]
+    height, width = len(rows), len(rows[0])
+    if max(height, width) > size:
+        f = max(height, width) / size
+        rows = [[rows[int((ty + 0.5) * f)][int((tx + 0.5) * f)] for tx in range(int(width / f))]
+                for ty in range(int(height / f))]
+    counts = Counter(_rgb565(p) for row in rows for p in row if p[3])
+    palette = [c for c, _ in counts.most_common(15)]
+
+    def distance(a: int, b: int) -> int:
+        return sum((x - y) ** 2 for x, y in zip(_rgb888(a), _rgb888(b)))
+
+    number = {c: 1 + min(range(len(palette)), key=lambda i: distance(c, palette[i])) for c in counts}
+    return palette, [[number[_rgb565(p)] if p[3] else 0 for p in row] for row in rows]
+
+
+def sprite_png(species: int, *, form: int = 0, gigantamax: bool = False,
+               download: bool = True) -> bytes | None:
     key = sprite_key(species, form, gigantamax)
     if key is None:
         return None
@@ -102,9 +139,25 @@ def sprite_bits(species: int, size: int = 64, *, form: int = 0,
     except Exception:
         online = True
     cache = GBA if isinstance(key, int) and key <= GBA_LAST else LATER
-    cache.online = online
-    data = cache.get(key) or (LATER.get(key) if cache is GBA else None)
+    cache.online = online and download
+    return cache.get(key) or (LATER.get(key) if cache is GBA else None)
+
+
+def sprite_bits(species: int, size: int = 64, *, form: int = 0,
+                gigantamax: bool = False) -> list[list[bool]] | None:
+    data = sprite_png(species, form=form, gigantamax=gigantamax)
     return to_bits(data, size) if data else None
+
+
+def _send_colours(slot: str, species: int, size: int = 64, **form) -> None:
+    """After the slot's sprite: the same in colour, from what sprite_bits left in the cache. A board
+    without colour never receives it (esp32_wlan._send_display)."""
+    from pokeldn.ldn import esp32
+    data = sprite_png(species, download=False, **form)
+    colours = to_colours(data, size) if data else None
+    if colours:
+        for payload in esp32.display_colour_payloads(slot, *colours):
+            _send(payload)
 
 
 def describe(game: str, record: bytes) -> dict:
@@ -153,6 +206,8 @@ def _pokemon(slot: str, show: str, hold_s: int, game: str, record: bytes | None,
     species = species or info.get("species_id")
     bits = sprite_bits(species) if species else None
     _send(esp32.display_sprite_payload(slot, bits or []))   # an empty slot draws a Poke Ball
+    if bits:
+        _send_colours(slot, species)
     _send(esp32.display_show_payload(show, hold_s, TITLES.get(game, game), name or _name(info)))
 
 
@@ -185,8 +240,11 @@ def gift_payloads(title: str, line: str, *, species: int | None = None) -> list[
 def gift(title: str, line: str, *, species: int | None = None) -> bool:
     """A Mystery Gift on offer: its card, with the Pokemon it carries when it carries one."""
     def job():
-        for payload in gift_payloads(title, line, species=species):
-            _send(payload)
+        sprite, show = gift_payloads(title, line, species=species)
+        _send(sprite)
+        if species:
+            _send_colours("gift", species, 40)
+        _send(show)
     return _submit(job)
 
 
@@ -208,6 +266,8 @@ def lobby(title: str, species: int, name: str, seats: int, *, stars: int = 0, co
         from pokeldn.ldn import esp32
         bits = sprite_bits(species, form=form, gigantamax=gigantamax)
         _send(esp32.display_sprite_payload("ours", bits or []))   # an empty slot draws a Poke Ball
+        if bits:
+            _send_colours("ours", species, form=form, gigantamax=gigantamax)
         _send(esp32.display_lobby_payload(ascii_text(title), ascii_text(name), 0, seats, stars, shown_code))
     return _submit(job)
 

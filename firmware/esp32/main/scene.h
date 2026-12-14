@@ -23,8 +23,10 @@ enum scene_power { SCENE_ON, SCENE_DIM, SCENE_OFF };
    comes in), title, NUL, line, NUL. ARRIVED cuts a traded show's wait short.
    SPRITE: u8 slot, u8 width <= 64, u8 height <= 64, rows of (width + 7) / 8 bytes, MSB first.
    LOBBY: u8 stars (0: none), u8 joined, u8 seats (1..3), title, NUL, name, NUL, code, NUL; slot 0 is
-   its Pokemon. JOINED: u8 joined, at most the lobby's seats. */
-enum { DISPLAY_OP_SHOW, DISPLAY_OP_SPRITE, DISPLAY_OP_LOBBY, DISPLAY_OP_JOINED };
+   its Pokemon. JOINED: u8 joined, at most the lobby's seats. COLOUR: u8 slot, u8 y0, u8 rows, 16 RGB565
+   colours (LE), rows of (width + 1) / 2 bytes, a colour number a pixel, high nibble first, 0 clear:
+   the slot's sprite in colour, after its SPRITE and from row 0 on; only the full-colour build takes it. */
+enum { DISPLAY_OP_SHOW, DISPLAY_OP_SPRITE, DISPLAY_OP_LOBBY, DISPLAY_OP_JOINED, DISPLAY_OP_COLOUR };
 /* SHOW selects the shows before SHOWS; LOBBY starts its own. */
 enum { SHOW_AUTO, SHOW_TRADE, SHOW_TRADED, SHOW_GIFT, SHOW_GIFTED, SHOW_ARRIVED, SHOWS, SHOW_LOBBY };
 enum { SLOT_OURS, SLOT_THEIRS, SLOT_GIFT, SLOTS };
@@ -66,3 +68,11 @@ uint8_t scene_sound(void);
    `text` is kept, not copied: pass a literal. */
 #define NOTICE_MS 1500
 void scene_notice(const char *text, uint32_t now);
+
+#ifdef POKELDN_HD
+/* The 240x135 colour picture of what the last scene_draw showed, `rows` rows from `y0`, into HD_W *
+   rows RGB565 pixels (scene_hd.inc). */
+#define HD_W 240
+#define HD_H 135
+void scene_hd_band(uint16_t *px, int y0, int rows);
+#endif

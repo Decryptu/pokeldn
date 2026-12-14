@@ -82,6 +82,28 @@ def display_sprite_payload(slot: str, rows: list[list[bool]]) -> bytes:
     return struct.pack("<BBBB", 1, DISPLAY_SLOTS.index(slot), width, height) + bytes(bits)
 
 
+# The displays whose build takes colour sprites (INFO's display=NAME), and the op that carries them.
+COLOUR_DISPLAYS = ("sticks3",)
+DISPLAY_OP_COLOUR = 4
+COLOUR_ROWS = 30            # rows in one command: a command holds 1024 bytes
+
+
+def display_colour_payloads(slot: str, palette: list[int], rows: list[list[int]]) -> list[bytes]:
+    """COLOUR: the slot's sprite, sent before it, again as colour numbers (0 clear) into up to 15
+    RGB565 colours; `palette[0]` is number 1."""
+    if len(palette) > 15:
+        raise ValueError(f"{len(palette)} colours; a sprite has 15")
+    table = struct.pack("<16H", 0, *palette, *[0] * (15 - len(palette)))
+    payloads = []
+    for y in range(0, len(rows), COLOUR_ROWS):
+        chunk = rows[y:y + COLOUR_ROWS]
+        pixels = bytes(row[x] << 4 | (row[x + 1] if x + 1 < len(row) else 0)
+                       for row in chunk for x in range(0, len(row), 2))
+        payloads.append(struct.pack("<BBBB", DISPLAY_OP_COLOUR, DISPLAY_SLOTS.index(slot), y, len(chunk))
+                        + table + pixels)
+    return payloads
+
+
 def display_lobby_payload(title: str, name: str, joined: int, seats: int, stars: int = 0,
                           code: str = "") -> bytes:
     """LOBBY: a hosted raid or adventure, its Pokemon in the ours slot; stars 0 draws none."""

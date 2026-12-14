@@ -399,6 +399,7 @@ DISPLAY (`0x0E`) carries one op:
 | `1` SPRITE | u8 slot (0 ours, 1 theirs, 2 gift), u8 width <= 64, u8 height <= 64, rows of `(width + 7) / 8` bytes, MSB first; width 0 empties the slot |
 | `2` LOBBY | u8 stars (0..7, 0: none), u8 joined, u8 seats (1..3, at least joined), title, NUL, name, NUL, Link Code, NUL; starts the lobby show |
 | `3` JOINED | u8 joined, at most the lobby's seats; refused without a lobby show |
+| `4` COLOUR | u8 slot, u8 first row, u8 rows, 16 RGB565 colours, two pixels a byte; sent after the slot's SPRITE, to a `display=sticks3` board only (`scene.h`) |
 
 | show | id | drawn |
 |---|---|---|
@@ -525,7 +526,9 @@ from [M5Stack's page](https://docs.m5stack.com/en/core/StickS3) and M5GFX.
 | KEY2, the side button: sounds off or on, kept across restarts | GPIO12 |
 | ES8311 at 0x18, I2S | MCLK 18, BCLK 17, WS 15, DOUT 14; amplifier on the M5PM1's GPIO3 |
 
-The panel is turned to landscape (240x135) and shows the 128x64 frame at 1.875x (240x120). It shows
+The panel is turned to landscape and draws its own full-colour 240x135 scenes (`scene_hd.inc`, DejaVu
+text from `hd_fonts.h`), with the same states, timings and cues as the one-bit ones, a 27-row band at a
+time. Sprites are shown at twice their size in their own colours, at most 15 each. The panel shows
 nothing, backlight lit, unless CS rises after every command. GPIO21 is its reset, so this build has no
 LED. To flash by hand, hold the power button until the green LED blinks, then release.
 

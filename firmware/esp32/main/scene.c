@@ -25,6 +25,11 @@
 typedef struct {
     uint8_t w, h;
     uint8_t bits[STRIDE * SPRITE_H];
+#ifdef POKELDN_HD
+    uint8_t coloured;       /* rows of `pixels` received; in colour once it reaches h */
+    uint16_t palette[16];
+    uint8_t pixels[(SPRITE_W + 1) / 2 * SPRITE_H];
+#endif
 } sprite_t;
 
 typedef struct {
@@ -599,8 +604,25 @@ bool scene_command(const uint8_t *p, size_t n, uint32_t now)
         sprite->w = p[2];
         sprite->h = p[3];
         memcpy(sprite->bits, p + 4, size);
+#ifdef POKELDN_HD
+        sprite->coloured = 0;
+#endif
         return true;
     }
+#ifdef POKELDN_HD
+    if (p[0] == DISPLAY_OP_COLOUR) {
+        if (n < 36 || p[1] >= SLOTS) return false;
+        sprite_t *sprite = &s.sprite[p[1]];
+        const size_t stride = (size_t)(sprite->w + 1) / 2;
+        const unsigned y0 = p[2], rows = p[3];
+        if (!sprite->w || (y0 && y0 != sprite->coloured) || y0 + rows > sprite->h || n != 36 + stride * rows)
+            return false;
+        for (int i = 0; i < 16; ++i) sprite->palette[i] = (uint16_t)(p[4 + 2 * i] | p[5 + 2 * i] << 8);
+        memcpy(sprite->pixels + y0 * stride, p + 36, stride * rows);
+        sprite->coloured = (uint8_t)(y0 + rows);
+        return true;
+    }
+#endif
     if (p[0] == DISPLAY_OP_LOBBY) {
         if (n < 7 || p[1] > 7 || p[3] < 1 || p[3] > 3 || p[2] > p[3]) return false;
         show_t show = {.show = SHOW_LOBBY};
@@ -684,6 +706,9 @@ static void notice_box(uint8_t *fb)
     fb_rect(fb, x, y, w, 15);
     fb_text(fb, x + 6, y + 4, notice.text, 1);
 }
+#ifdef POKELDN_HD
+#include "scene_hd.inc"
+#endif
 
 uint8_t scene_draw(uint8_t *fb, const scene_radio_t *radio, uint32_t now)
 {
@@ -717,6 +742,10 @@ uint8_t scene_draw(uint8_t *fb, const scene_radio_t *radio, uint32_t now)
     if (v->compact) to_window(fb);
     if (notice.text && now - notice.at >= NOTICE_MS) notice.text = NULL;
     if (notice.text) notice_box(fb);
+#ifdef POKELDN_HD
+    s_hd_now = now;
+    s_hd_radio = *radio;
+#endif
     return power(radio, now);
 }
 

@@ -651,6 +651,11 @@ def display(payload: bytes) -> bool:
 
 
 def _send_display(radio: esp32.Radio, payload: bytes) -> None:
+    if payload[:1] == bytes((esp32.DISPLAY_OP_COLOUR,)):
+        info = getattr(radio, "info", None)
+        text = info.text.split() if info is not None else []
+        if not any(f"display={name}" in text for name in esp32.COLOUR_DISPLAYS):
+            return                          # a one-bit board: the sprite it has is enough
     if mirroring():
         print(f"{MIRROR_PREFIX}cmd {payload.hex()}", flush=True)
     radio.send(esp32.CMD_DISPLAY, payload)

@@ -85,7 +85,7 @@ bool display_start(display_state_t state)
 #endif
     s_state = state;
     s_commands = xQueueCreate(8, sizeof(display_msg_t));
-    xTaskCreatePinnedToCore(display_task, "display", 3072, NULL, 1, NULL, configNUMBER_OF_CORES - 1);
+    xTaskCreatePinnedToCore(display_task, "display", 4096, NULL, 1, NULL, configNUMBER_OF_CORES - 1);
     return true;
 }
 

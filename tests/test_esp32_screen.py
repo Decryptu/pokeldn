@@ -402,3 +402,68 @@ def test_a_notice_is_boxed_over_the_scene_and_then_goes(tmp_path):
     assert s.frame() != plain
     s.lib.scene_notice(text, s.now - 1500)          # one that has had its time
     assert s.frame() == plain
+
+
+def hd_picture(scene):
+    """The full-colour build's 240x135 picture, band by band as panel_spi.c takes it."""
+    import ctypes
+
+    scene.frame()
+    out = []
+    for y in range(0, 135, 27):
+        band = (ctypes.c_uint16 * (240 * 27))()
+        scene.lib.scene_hd_band(band, y, 27)
+        out += list(band)
+    return out
+
+
+@needs_cc
+def test_the_full_colour_build_draws_the_sprite_at_twice_its_size_in_its_colours(tmp_path):
+    from screen_preview import Scene
+    s = Scene(str(tmp_path), flags=["-DPOKELDN_HD=1", "-lm"])
+    rows = [[1 + (x + y) % 2 for x in range(13)] for y in range(40)]
+    assert s.command(esp32.display_sprite_payload("ours", [[True] * 13] * 40))
+    payloads = esp32.display_colour_payloads("ours", [0xF800, 0x07E0], rows)
+    assert len(payloads) == 2 and all(len(p) <= 1024 for p in payloads)
+    assert not s.command(payloads[1])                 # rows out of order
+    assert all(s.command(p) for p in payloads)
+    assert s.command(esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu"))
+    picture = hd_picture(s)
+    x0, y0 = 174 - 13, 126 - 80
+    assert [[picture[x0 + x + 240 * (y0 + y)] for x in range(26)] for y in range(80)] == \
+        [[(0xF800, 0x07E0)[(x // 2 + y // 2) % 2] for x in range(26)] for y in range(80)]
+
+
+def test_only_a_colour_board_is_sent_colour_sprites():
+    from types import SimpleNamespace
+
+    from pokeldn.ldn import esp32_wlan
+    sent = []
+    colour = esp32.display_colour_payloads("ours", [0xFFFF], [[1]])[0]
+    for text, expected in (("pokeldn-radio esp32s3", 0), ("pokeldn-radio esp32s3 display=sticks3", 1)):
+        sent.clear()
+        board = SimpleNamespace(info=SimpleNamespace(text=text), send=lambda kind, data: sent.append(data))
+        esp32_wlan._send_display(board, colour)
+        assert len(sent) == expected
+
+
+def test_colour_numbers_match_the_one_bit_sprites_size_and_keep_its_colours(monkeypatch):
+    image = [[(255, 0, 0, 255) if x < 50 else (0, 0, 255, 255) for x in range(100)] for _ in range(80)]
+    monkeypatch.setattr(screen, "pixels", lambda data: (100, 80, image))
+    palette, rows = screen.to_colours(b"")
+    bits = screen.to_bits(b"")
+    assert (len(rows[0]), len(rows)) == (len(bits[0]), len(bits))
+    assert sorted(palette) == [0x001F, 0xF800] and palette[rows[0][0] - 1] == 0xF800
+
+
+@needs_cc
+def test_the_full_colour_build_boxes_a_notice_too(tmp_path):
+    import ctypes
+
+    from screen_preview import Scene
+    s = Scene(str(tmp_path), flags=["-DPOKELDN_HD=1", "-lm"])
+    s.lib.scene_notice.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+    plain = hd_picture(s)
+    text = ctypes.c_char_p(b"Sound off")            # the scene keeps the pointer
+    s.lib.scene_notice(text, s.now)
+    assert hd_picture(s) != plain
