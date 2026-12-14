@@ -514,7 +514,7 @@ after the last one.
 
 The M5Stack StickS3 is an ESP32-S3-PICO-1 (8 MB flash) with a 1.14-inch 135x240 ST7789P3 panel. Its
 firmware is `POKELDN_DISPLAY=STICKS3` on the esp32s3 target; the release carries it as
-`pokeldn-radio-sticks3.bin`. The host link is the S3's own USB. The speaker plays the same cues as the szpi board. Pins are
+`pokeldn-radio-sticks3.bin`. The host link is the S3's own USB. The speaker plays the szpi board's cues at the same moments, voiced with bell and pad tones (`sfx_hd.inc`). Pins are
 from [M5Stack's page](https://docs.m5stack.com/en/core/StickS3) and M5GFX.
 
 | part | pins |

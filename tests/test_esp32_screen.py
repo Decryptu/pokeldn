@@ -467,3 +467,13 @@ def test_the_full_colour_build_boxes_a_notice_too(tmp_path):
     text = ctypes.c_char_p(b"Sound off")            # the scene keeps the pointer
     s.lib.scene_notice(text, s.now)
     assert hd_picture(s) != plain
+
+
+@needs_cc
+def test_the_full_colour_builds_cues_sound_end_and_never_clip(tmp_path):
+    from screen_preview import SOUNDS, Scene
+    s = Scene(str(tmp_path), flags=["-DPOKELDN_HD=1", "-lm"])
+    for cue, name in enumerate(SOUNDS, 1):
+        samples = s.sound(cue)
+        assert len(samples) == s.lib.sfx_length(cue) > 0, name
+        assert 0 < max(map(abs, samples)) < 32767, name

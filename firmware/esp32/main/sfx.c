@@ -1,6 +1,9 @@
 #include "scene.h"
 #include "sfx.h"
 
+#ifdef POKELDN_HD
+#include "sfx_hd.inc"
+#else
 #define PEAK 9000           /* full volume; two notes never sound together, so no sum can clip */
 #define RELEASE_MS 12       /* every note fades out over its last ms, so none ends in a click */
 
@@ -89,3 +92,4 @@ size_t sfx_render(uint8_t cue, size_t from, int16_t *out, size_t max)
     }
     return written;
 }
+#endif
