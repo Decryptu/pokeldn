@@ -2,6 +2,7 @@
 NestholeAsyncDataHolder`, each field a holder of one `bytes` field (main `0x1bfde43`, `0x20677b0`).
 A joining guest sends PlayerInfo, BattleReady and SelectPokemon after the snapshot; the host adds
 the time limit and, at the start, BattleStart, BossPokemon, Rewards and BattleSeed (docs/swsh_raid.md)."""
+import functools
 import json
 import struct
 from pathlib import Path
@@ -109,8 +110,7 @@ DYNAMAX_KIND = gen8.OFF_DYNAMAX_TYPE   # 1 normal, 2 Gigantamax: what the guest 
 def den_entry(version, species, form, gigantamax):
     """-> the base den slot row [table, slot, species, form, gigantamax, drop id, bonus id] of `version`
     (1 Sword, 2 Shield) holding this Pokemon, or None."""
-    slots = json.loads(NEST_SLOTS.read_text())["slots"][str(version)]
-    return next((row for row in slots
+    return next((row for row in _nest()[0][str(version)]
                  if (row[2], row[3], bool(row[4])) == (species, form, bool(gigantamax))), None)
 
 
@@ -127,14 +127,14 @@ def den_of(advert):
     table, slot = struct.unpack_from("<HH", advert, ADVERT_TABLE)
     if advert[ADVERT_DEN:ADVERT_DEN + 8] == bytes(8):
         return None, rank
-    slots = json.loads(NEST_SLOTS.read_text())["slots"][str(version)]
+    slots = _nest()[0][str(version)]
     return next((row for row in slots if row[:2] == [table, slot]), None), rank
 
 
 def den_rewards(row, rank):
     """-> the reward pairs a guest accepts for this den slot at `rank` (0x01032570): each bonus row at
     exactly its count for the rank, and every drop with a chance at the rank, one each."""
-    tables = json.loads(NEST_REWARDS.read_text())
+    tables = _nest()[1]
     bonus = [(item, values[rank]) for item, *values in tables["bonus"].get(row[6], []) if values[rank]]
     drops = [(item, 1) for item, *values in tables["drop"].get(row[5], []) if values[rank]]
     return bonus + drops
@@ -143,7 +143,7 @@ def den_rewards(row, rank):
 def reward_choices(row, rank):
     """-> {item: count}: what a guest accepts for this den slot at `rank` (0x01032570), a bonus row's
     item at its exact count, a drop's item at None (any count). No item is in both tables of a slot."""
-    tables = json.loads(NEST_REWARDS.read_text())
+    tables = _nest()[1]
     out = {item: values[rank] for item, *values in tables["bonus"].get(row[6], []) if values[rank]}
     out.update({item: None for item, *values in tables["drop"].get(row[5], []) if values[rank]})
     return out
@@ -154,6 +154,68 @@ def fitting_rewards(row, rank, wanted):
     choices = reward_choices(row, rank)
     kept = [(item, n) for item, n in wanted if item in choices and choices[item] in (None, n)]
     return kept, [pair for pair in wanted if pair not in kept]
+
+
+NEST_RANKS = Path(__file__).with_name("data") / "nest_ranks.json"
+
+
+@functools.cache
+def _nest():
+    """-> (slots by version, reward tables, {(species, form, gigantamax): rank mask}), read once."""
+    slots = json.loads(NEST_SLOTS.read_text())["slots"]
+    ranks = {(s, f, bool(g)): mask for s, f, g, mask in json.loads(NEST_RANKS.read_text())["ranks"]}
+    return slots, json.loads(NEST_REWARDS.read_text()), ranks
+
+
+@functools.cache
+def _advert_version_bit():
+    return DEN_ADVERT.read_bytes()[ADVERT_VERSION] & 2
+
+
+def hosted_row(species, form, gigantamax):
+    """-> the base den slot row a hosted raid of this boss advertises (`den_advert`): the shipped
+    advertisement's version's, or the other's when only it holds the boss; None for neither."""
+    own = 2 if _advert_version_bit() else 1
+    return den_entry(own, species, form, gigantamax) or den_entry(3 - own, species, form, gigantamax)
+
+
+def reward_bosses(item):
+    """-> [(species, form, gigantamax, rank, count or None)]: every boss a hosted raid can show and each
+    star rank (0 to 4) a den holds it at whose rewards a guest accepts `item` in (`reward_choices`), a
+    bonus row at its fixed count or a drop at any count (None). Highest rank first, then by species."""
+    _, _, ranks = _nest()
+    out = []
+    for (species, form, gigantamax), mask in ranks.items():
+        row = hosted_row(species, form, gigantamax)
+        for rank in range(5):
+            if row is not None and mask >> rank & 1:
+                choices = reward_choices(row, rank)
+                if item in choices:
+                    out.append((species, form, gigantamax, rank, choices[item]))
+    return sorted(out, key=lambda b: (-b[3], b[0], b[1], b[2]))
+
+
+def den_bosses():
+    """-> (species, form, gigantamax) of every boss a base den holds."""
+    return tuple(_nest()[2])
+
+
+@functools.cache
+def reward_items():
+    """-> every item some hosted den boss gives at a rank a den holds it at: what `reward_bosses` finds."""
+    _, tables, ranks = _nest()
+    items = set()
+    for (species, form, gigantamax), mask in ranks.items():
+        row = hosted_row(species, form, gigantamax)
+        for rank in range(5):
+            if row is not None and mask >> rank & 1:
+                items.update(reward_choices(row, rank))
+    return frozenset(items)
+
+
+def rank_level(rank):
+    """-> the lowest level `rank_for_level` reads as `rank`."""
+    return (15, *RANK_FLOORS)[rank]
 
 
 def boss_den(boss_pk8, rank=None):

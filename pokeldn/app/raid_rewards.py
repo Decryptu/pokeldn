@@ -41,3 +41,40 @@ def swsh_den(boss_file: str = "", gigantamax: bool = False, event=None, event_bo
     except (OSError, ValueError, KeyError, IndexError, BuilderError):
         return None
     return None if row is None else raid.reward_choices(row, rank)
+
+
+def bosses_giving(item: int, event=None) -> list[tuple]:
+    """-> (species, form, gigantamax, rank, count or None, event boss key or "") for each Sword/Shield
+    boss a hosted raid can show whose den rewards a guest accepts `item` in (docs/swsh_raid.md, The boss
+    record), highest rank first. With `event`, its hostable bosses at their own rank, each with the key
+    the Event boss field takes ("version:stars:number:area"); else every base den boss at each rank a den
+    holds it at. A count of None is a drop, sent at any count; a number is the bonus row's fixed count."""
+    from pokeldn.swsh import raid, raid_event
+    if event is None:
+        return [(*boss, "") for boss in raid.reward_bosses(item)]
+    out = []
+    for version, stars, number, area, boss in raid_event.hostable(event):
+        row = raid.hosted_row(boss.species, boss.form, boss.gigantamax)
+        choices = raid.reward_choices(row, stars - 1) if row is not None else {}
+        if item in choices:
+            out.append((boss.species, boss.form, bool(boss.gigantamax), stars - 1, choices[item],
+                        f"{version}:{stars}:{number}:{area}"))
+    return sorted(out, key=lambda b: (-b[3], b[0], b[1], b[2], b[5]))
+
+
+def with_wanted(rows: list[dict], choices: dict, own: list[tuple], item: int, count: int | None) -> list[dict]:
+    """-> the Rewards field's rows for a new boss chosen to give `item`: the rows its den `choices` accept
+    (a bonus at its count), with `item` among them. No rows (the den's own, `own`, the first SWSH_ROWS a
+    host sends) stays so when `item` is one of those; else the den's own are written out with `item` in
+    place of the last that does not fit."""
+    kept = [dict(row) for row in rows
+            if str(row.get("item_id", "")).isdigit() and int(row["item_id"]) in choices
+            and choices[int(row["item_id"])] in (None, int(row["quantity"]) if str(row.get("quantity", "")).isdigit() else -1)]
+    if not rows or not kept:
+        if any(i == item for i, _ in own[:SWSH_ROWS]):
+            return []
+        kept = [{"item_id": str(i), "quantity": str(n)} for i, n in own[:SWSH_ROWS]]
+    if any(int(row["item_id"]) == item for row in kept):
+        return kept
+    wanted = {"item_id": str(item), "quantity": str(count or 1)}
+    return kept[:SWSH_ROWS - 1] + [wanted]

@@ -1,13 +1,14 @@
-# pokeldn 0.70.3
+# pokeldn 0.70.4
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Sword/Shield trades: the board's screen shows the offered Pokemon as soon as the session starts,
-  as the other games do, instead of waiting for a console to join. Trade-back sessions now show it too.
-  Thanks to SJ1133 for the report.
+- Sword/Shield Max Raids: **Find by reward** on the raid host's Boss card lists every boss whose den
+  can give an item, by star rating. Picking one sets up the boss and adds the item to the rewards.
+- Legends Z-A and BD/SP trades: the board's screen shows the offered Pokemon as soon as the session
+  starts, as the other games do, instead of a placeholder. Thanks to SJ1133 for the report.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 
