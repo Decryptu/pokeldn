@@ -1,17 +1,25 @@
-# pokeldn 0.70.5
+# pokeldn 0.71.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
+- The M5Stack StickS3 is supported: its 1.14-inch screen shows each trade, raid lobby and Mystery Gift
+  like the other screen boards, with sounds. The side button turns the sounds off or on, and the front
+  button does what BOOT does elsewhere. Install "Wireless, 1.14-inch screen and speaker" on the Board
+  page. Contributed by beloso.
+- Plugins can bring their own board firmware, for another board or their own screen design (plugin API
+  1.14). It is listed, installed and updated on the Board page like the built-in ones.
+- Installing a screen or Bluetooth firmware from a file no longer ends with "the board runs a different
+  firmware" when the install worked.
 - Mystery Gift – Simulated on Sword/Shield: 79 gifts that were met on the day you made them now carry
   the day their original distribution opened, such as 22 October 2021 for shiny Zacian and Zamazenta
-  and autumn 2020 for the cap Pikachu. The gift list shows these dates.
-- Mystery Gifts sent over local wireless still get the console's own date: the game writes it, and the
-  card has no field for it.
+  and autumn 2020 for the cap Pikachu. The gift list shows these dates. Gifts sent over local wireless
+  still get the console's own date: the game writes it, and the card has no field for it.
 
-The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
+The radio firmware is 1.14.0, which changes nothing on the boards already supported; the controller
+firmware stays at 1.3.0.
 
 pokeldn is an unofficial fan project, not affiliated with Nintendo or The Pokemon Company. It is not
 meant for commercial or promotional use; see the License section of the README.
