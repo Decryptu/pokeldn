@@ -390,6 +390,28 @@ def test_a_screen_board_is_offered_its_own_image_and_never_the_plain_one(tmp_pat
     assert Facts("COM4", kind="radio_other", version="1.7.0", chip="ESP32", state="ready").update == ""
 
 
+@pytest.mark.parametrize("info, project, kind", [
+    (b"pokeldn-radio esp32 version=%s idf=v6.1", b"pokeldn_radio", "radio"),
+    (b"pokeldn-radio esp32c6 version=%s idf=v6.1 link=ble", b"pokeldn_radio", "radio_ble"),
+    (b"pokeldn-radio esp32s3 version=%s idf=v6.1 display=sticks3", b"pokeldn_radio", "radio_sticks3"),
+    (b"", b"pokeldn_pad", "pad"),
+    (b"", b"blink", ""),
+])
+def test_an_image_file_says_which_board_it_is_for(tmp_path, info, project, kind):
+    """Installed from a file, a screen or Bluetooth build was taken for the plain one and the page then
+    said the board runs a different firmware."""
+    path = _app_image(tmp_path / "file.bin", project, b"1.0.0")
+    with open(path, "ab") as out:
+        out.write(b"\0" + info + b"\0other")
+    assert board.image_kind(path) == kind
+
+
+def test_the_screen_builds_are_the_displays_a_plugin_may_not_take():
+    from pokeldn.ldn import esp32
+    assert {f"radio_{d}" for d in esp32.DISPLAYS} == set(board.FIRMWARE_SCREEN)
+    assert set(board.FIRMWARE_SCREEN) <= set(board.FIRMWARE_BY_KIND)
+
+
 def test_a_board_that_never_takes_a_write_ends_the_check(monkeypatch):
     """A blank ESP32-C3 on Windows: its USB Serial/JTAG port opens but no firmware drains it, so a write
     with no write_timeout never returns and the Board page stayed on Checking with Install disabled."""

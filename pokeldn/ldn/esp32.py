@@ -70,6 +70,13 @@ def display_show_payload(show: str, hold_s: int = 0, title: str = "", line: str 
     return struct.pack("<BBH", 0, DISPLAY_SHOWS.index(show), hold_s) + text
 
 
+# The colour screen boards this repository builds, INFO's display=NAME (firmware radio.c send_info).
+DISPLAYS = ("e32r40t", "ideaspark19", "szpi", "sticks3")
+# DISPLAY ops from here up are a plugin firmware's own; the built-in firmware refuses them.
+PLUGIN_DISPLAY_OP = 0x80
+DISPLAY_LIMIT = 1024        # firmware display.c display_command
+
+
 def display_sprite_payload(slot: str, rows: list[list[bool]]) -> bytes:
     """SPRITE: one-bit rows, MSB first, each padded to whole bytes."""
     height, width = len(rows), len(rows[0]) if rows else 0

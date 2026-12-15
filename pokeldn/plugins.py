@@ -31,7 +31,7 @@ def __getattr__(name):
 
 # docs/plugins.md, Versions: a removal or a change of meaning raises the major, an addition the level.
 API_VERSION = 1                    # the major this pokeldn serves
-API_LEVEL = 13                     # 1.13 run_launcher, switch.cartridge; docs/plugins.md, Versions
+API_LEVEL = 14                     # 1.14 add_firmware; docs/plugins.md, Versions
 API_OLDEST = 1                     # an older major is refused
 DEPRECATED: dict[int, str] = {}    # a served major due for removal -> the release that drops it
 ENTRY_POINT_GROUP = "pokeldn.plugins"
@@ -63,6 +63,7 @@ class Plugin:
     radios: list = field(default_factory=list)   # scheme names
     battle_servers: list = field(default_factory=list)   # (game, name)
     offer_edits: list = field(default_factory=list)      # game keys
+    firmwares: list = field(default_factory=list)        # display names
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,17 @@ class OfferEdit:
     game: str
     label: str
     edit: Callable[[bytes], bytes]   # a record PKHeX reads -> the record to offer (docs/plugins.md, Offer edits)
+    plugin: str = ""
+
+
+@dataclass(frozen=True)
+class Firmware:
+    display: str           # INFO's display=NAME, which tells the board runs this build
+    name: str
+    summary: str
+    chip: str
+    image: str
+    sprite: Callable | None = None   # (slot, rows of (r, g, b, a)) -> DISPLAY commands (docs/plugins.md, A board firmware)
     plugin: str = ""
 
 
@@ -173,6 +185,25 @@ class API:
         _offer_edits.append(OfferEdit(game, label or self.plugin.name, edit, self.plugin.id))
         self.plugin.offer_edits.append(game)
 
+    def add_firmware(self, display: str, name: str, image: str, chip: str, summary: str = "",
+                     sprite: Callable | None = None) -> None:
+        """Lists `image`, a merged build of the radio firmware for `chip` whose INFO says
+        display=`display`, on the Board page. `sprite(slot, rows)` returns the DISPLAY commands that
+        board is sent after each sprite (1.14)."""
+        from pokeldn.ldn import esp32
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", display) or display in (*esp32.DISPLAYS, "ble") \
+                or display in _firmwares:
+            raise ValueError(f"display {display!r} is already taken or not a plain lowercase name")
+        if chip not in FIRMWARE_CHIPS:
+            raise ValueError(f"no chip {chip!r}; one of {', '.join(FIRMWARE_CHIPS)}")
+        if sprite is not None and not callable(sprite):
+            raise ValueError("sprite is a function from (slot, rows) to DISPLAY commands")
+        path = self._script(image)
+        if not os.path.isfile(path):
+            raise ValueError(f"no firmware image {image!r}")
+        _firmwares[display] = Firmware(display, name, summary, chip, path, sprite, self.plugin.id)
+        self.plugin.firmwares.append(display)
+
 
 def run_launcher(script: str, argv) -> int:
     """Runs a built-in launcher (`bin/NAME.py`) inside this run, as the app would, and returns its exit
@@ -228,6 +259,8 @@ _radios: dict[str, Radio] = {}
 _battle_servers: dict[tuple, BattleServer] = {}
 BATTLE_GAMES = ("sv",)
 _offer_edits: list[OfferEdit] = []
+_firmwares: dict[str, Firmware] = {}
+FIRMWARE_CHIPS = ("ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C6")
 OFFER_GAMES = ("frlg", "lgpe", "swsh", "bdsp", "pla", "sv", "za")
 _done = False
 generation = 0          # counts reloads, so a view knows its catalog is stale
@@ -456,6 +489,7 @@ def load() -> list[Plugin]:
         if plugin.error:          # plugin.toml did not parse, or names another's library
             continue
         radios_before, servers_before, edits_before = dict(_radios), dict(_battle_servers), list(_offer_edits)
+        firmwares_before = dict(_firmwares)
         if watch:
             _marker().write_text(plugin.id, encoding="utf-8")
         try:
@@ -473,6 +507,9 @@ def load() -> list[Plugin]:
             _battle_servers.update(servers_before)
             plugin.offer_edits.clear()
             _offer_edits[:] = edits_before
+            plugin.firmwares.clear()
+            _firmwares.clear()
+            _firmwares.update(firmwares_before)
         finally:
             if watch:
                 _marker().unlink(missing_ok=True)
@@ -576,6 +613,17 @@ def offer_edits(game: str) -> list[OfferEdit]:
     return [e for e in _offer_edits if e.game == game]
 
 
+def firmwares() -> list[Firmware]:
+    load()
+    return list(_firmwares.values())
+
+
+def firmware(display: str) -> Firmware | None:
+    """The loaded plugins' build for a board whose INFO says display=`display`."""
+    load()
+    return _firmwares.get(display)
+
+
 def _reset() -> None:
     """Forgets every loaded plugin; for tests."""
     global _done
@@ -585,6 +633,7 @@ def _reset() -> None:
     _radios.clear()
     _battle_servers.clear()
     _offer_edits.clear()
+    _firmwares.clear()
     plugin_guard.clear()
 
 

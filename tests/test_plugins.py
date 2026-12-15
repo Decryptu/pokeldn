@@ -974,3 +974,42 @@ def test_a_plugin_script_runs_a_launcher_and_gets_its_exit_status(tmp_path):
     assert sys.argv == argv
     with pytest.raises(ValueError):
         run_launcher("tools/rse/rom_mod.py", [])
+
+
+FIRMWARE_PLUGIN = '''
+def register(api):
+    api.add_firmware("my_colour", "My colour screen", "radio.bin", "ESP32-S3", "Full colour on my board.")
+'''
+
+
+def test_a_plugins_firmware_joins_the_board_page_and_leaves_with_the_plugin(isolated, tmp_path, monkeypatch):
+    from gui import board
+    from gui.views.boards import Facts
+    folder = make(tmp_path, "colour", FIRMWARE_PLUGIN, api='"1.14"')
+    image = folder / "radio.bin"
+    image.write_bytes(b"\xff" * 64 + bytes.fromhex("3254cdab") + bytes(12) + b"2.0.0".ljust(32, b"\0")
+                      + b"pokeldn_radio".ljust(32, b"\0"))
+    monkeypatch.setenv("POKELDN_PLUGINS", str(folder))
+    added = board.firmwares()[-1]
+    assert (added.kind, added.name, added.chips) == ("radio_my_colour", "My colour screen", ("ESP32-S3",))
+    assert added.summary == "Plugin: Colour. Full colour on my board."
+    assert board.image_for(added.kind, "ESP32-S3") == str(image)
+    facts = Facts("COM4", kind=added.kind, version="1.0.0", chip="ESP32-S3", state="ready")
+    assert facts.firmware == added and facts.update == "2.0.0"
+
+    monkeypatch.delenv("POKELDN_PLUGINS")
+    plugins.reload()
+    assert board.firmwares() == board.FIRMWARES and facts.firmware is None and facts.update == ""
+
+
+@pytest.mark.parametrize("old, new, reason", [
+    ("my_colour", "sticks3", "already taken"), ("my_colour", "ble", "already taken"),
+    ("my_colour", "My Colour", "plain lowercase"), ("radio.bin", "gone.bin", "no firmware image"),
+    ("ESP32-S3", "ESP32-H2", "no chip"),
+])
+def test_a_firmware_the_board_page_could_not_install_is_refused(isolated, tmp_path, monkeypatch, old, new, reason):
+    folder = make(tmp_path, "colour", FIRMWARE_PLUGIN.replace(f'"{old}"', f'"{new}"'), api='"1.14"')
+    (folder / "radio.bin").write_bytes(b"image")
+    monkeypatch.setenv("POKELDN_PLUGINS", str(folder))
+    plugin, = plugins.load()
+    assert reason in plugin.error and not plugins.firmwares() and not plugin.firmwares

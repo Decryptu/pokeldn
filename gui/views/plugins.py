@@ -252,6 +252,7 @@ class PluginsView:
         chips += [t.chip(tr('plugins.in_8e5a60', '{value0} in {value1}', value0=tool.name, value1=names.get(game, game)), "arrows-horizontal", t.BLUE)
                   for game, tool in state.tools]
         chips += [t.chip(tr('plugins.radio_78fa73', 'Radio: {value0}', value0=plugins.radio(r).label), "cpu", t.AMBER) for r in state.radios]
+        chips += [t.chip(tr('plugins.board_firmware', 'Board firmware: {value0}', value0=plugins.firmware(d).name), "cpu", t.AMBER) for d in state.firmwares]
         return chips
 
     def _radio_card(self) -> list[ft.Control]:

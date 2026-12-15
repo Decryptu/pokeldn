@@ -3,7 +3,7 @@ title: Plugins
 ---
 # Plugins
 
-A plugin adds tools, games, radios and battle servers to pokeldn, and can join or host an LDN network
+A plugin adds tools, games, radios, board firmware and battle servers to pokeldn, and can join or host an LDN network
 of its own. It is a folder of Python files with a `plugin.toml`, shipped as one `.pokeplugin` file.
 Third-party plugins are not distributed, reviewed or supported by pokeldn.
 
@@ -238,6 +238,37 @@ api.add_game(Game("my-game", "My game", "Mine", "", (tool_one, tool_two)), icon=
 `pokeldn/ldn/esp32_wlan.py` is the reference. The app runs it as `POKELDN_RADIO=myradio:`; on the
 command line the argument follows the colon.
 
+### A board firmware (1.14)
+
+A plugin can bring its own build of the radio firmware, for a board or a screen design pokeldn does not
+ship. It is listed on the Board page under the plugin's name and installed, recognised and updated like
+the built-in ones.
+
+```python
+def sprite(slot, rows):          # slot: "ours", "theirs", "gift"; rows of (r, g, b, a)
+    return my_colour_commands(slot, rows)
+
+def register(api):
+    api.add_firmware("my_colour", "My colour screen", "radio.bin", "ESP32-S3",
+                     "Full colour on my board.", sprite=sprite)
+```
+
+| argument | what it is |
+|---|---|
+| `display` | the NAME in the build's `display=NAME` ([The screen](hardware_esp32.md#the-screen)): `POKELDN_DISPLAY` in lower case, letters, digits and `_`; not a built-in display |
+| `name`, `summary` | the Board page's row |
+| `image` | the merged image (`idf.py merge-bin`) in the plugin's folder; its version decides updates |
+| `chip` | `ESP32`, `ESP32-S2`, `ESP32-S3`, `ESP32-C3` or `ESP32-C6`; an install on another is refused |
+| `sprite` | optional: more DISPLAY commands after each sprite |
+
+Build it from `firmware/esp32` and keep its serial protocol: the board is still the radio. It receives
+every built-in DISPLAY command (shows, one-bit sprites, lobbies, texts) and may draw them its own way;
+the sounds are the build's too. `sprite(slot, rows)` gets the sprite's own pixels, uncropped, and
+returns at most 4 commands of up to 1024 bytes whose first byte, the op, is `0x80` or above. They are
+sent after the SPRITE command and before its show, only to a board running this build. One that raises
+or returns anything else is logged and adds nothing; the session goes on. A portable beacon's stored
+screen carries no plugin commands.
+
 ### LDN networks (1.7)
 
 `pokeldn.ldn.network` joins or hosts a network with the radio's IPv4 stack (ESP32 board or the USB Wi-Fi adapter through ldnd).
@@ -438,6 +469,7 @@ major still served is listed in `DEPRECATED` with its last release; one dropped 
 | 1.11 | FireRed/LeafGreen RNG: `lcg`, `rng_countdown.mon_from`, `scan`, `buffer_script.read_rng_trace` |
 | 1.12 | a `Tool`'s `activity` and `variant` ([A tool's row](#a-tools-row-112)) |
 | 1.13 | `run_launcher`, `pokeldn.switch.cartridge.read`, the ROM flags of `bin/frlg_mg_host.py` ([Running a launcher](#running-a-launcher-113)) |
+| 1.14 | `add_firmware` ([A board firmware](#a-board-firmware-114)) |
 
 ## The API, version 1
 
@@ -447,6 +479,7 @@ major still served is listed in `DEPRECATED` with its last release; one dropped 
 | `api.add_game(game, icon="")` | a game section |
 | `api.add_radio(scheme, install, label="")` | a radio |
 | `api.add_battle_server(game, name, factory, label="")` | a raid battle server (1.6) |
+| `api.add_firmware(display, name, image, chip, summary="", sprite=None)` | a radio firmware for a board (1.14, [A board firmware](#a-board-firmware-114)) |
 | `api.add_offer_edit(game, edit, label="")` | an edit to every offer of a built-in launcher, before PKHeX's check (1.10, [Offer edits](#offer-edits-110)) |
 | `api.folder` | the plugin's folder, or None for a package |
 | `api.version`, `api.level` | the API major and level served by this installation |

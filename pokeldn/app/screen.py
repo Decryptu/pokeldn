@@ -91,8 +91,7 @@ def to_bits(png: bytes, size: int = 64) -> list[list[bool]] | None:
     return lines
 
 
-def sprite_bits(species: int, size: int = 64, *, form: int = 0,
-                gigantamax: bool = False) -> list[list[bool]] | None:
+def sprite_png(species: int, *, form: int = 0, gigantamax: bool = False) -> bytes | None:
     key = sprite_key(species, form, gigantamax)
     if key is None:
         return None
@@ -103,7 +102,12 @@ def sprite_bits(species: int, size: int = 64, *, form: int = 0,
         online = True
     cache = GBA if isinstance(key, int) and key <= GBA_LAST else LATER
     cache.online = online
-    data = cache.get(key) or (LATER.get(key) if cache is GBA else None)
+    return cache.get(key) or (LATER.get(key) if cache is GBA else None)
+
+
+def sprite_bits(species: int, size: int = 64, *, form: int = 0,
+                gigantamax: bool = False) -> list[list[bool]] | None:
+    data = sprite_png(species, form=form, gigantamax=gigantamax)
     return to_bits(data, size) if data else None
 
 
@@ -124,6 +128,19 @@ def _name(info: dict) -> str:
 def _send(payload: bytes) -> None:
     from pokeldn.ldn import esp32_wlan
     esp32_wlan.display(payload)
+
+
+def _send_sprite(slot: str, species: int | None, size: int = 64, **form) -> None:
+    """An empty slot draws a Poke Ball, or a gift box. The sprite's own pixels go with it for a
+    plugin's firmware (esp32_wlan.display)."""
+    from pokeldn.ldn import esp32, esp32_wlan
+    bits = sprite_bits(species, size, **form) if species else None
+
+    def rows():
+        image = pixels(sprite_png(species, **form) or b"")
+        return image[2] if image else None
+
+    esp32_wlan.display(esp32.display_sprite_payload(slot, bits or []), (slot, rows) if bits else None)
 
 
 def _run() -> None:
@@ -151,8 +168,7 @@ def _pokemon(slot: str, show: str, hold_s: int, game: str, record: bytes | None,
     from pokeldn.ldn import esp32
     info = describe(game, record) if record else {}
     species = species or info.get("species_id")
-    bits = sprite_bits(species) if species else None
-    _send(esp32.display_sprite_payload(slot, bits or []))   # an empty slot draws a Poke Ball
+    _send_sprite(slot, species)
     _send(esp32.display_show_payload(show, hold_s, TITLES.get(game, game), name or _name(info)))
 
 
@@ -185,8 +201,8 @@ def gift_payloads(title: str, line: str, *, species: int | None = None) -> list[
 def gift(title: str, line: str, *, species: int | None = None) -> bool:
     """A Mystery Gift on offer: its card, with the Pokemon it carries when it carries one."""
     def job():
-        for payload in gift_payloads(title, line, species=species):
-            _send(payload)
+        _send_sprite("gift", species, 40)
+        _send(gift_payloads(title, line)[-1])
     return _submit(job)
 
 
@@ -206,8 +222,7 @@ def lobby(title: str, species: int, name: str, seats: int, *, stars: int = 0, co
 
     def job():
         from pokeldn.ldn import esp32
-        bits = sprite_bits(species, form=form, gigantamax=gigantamax)
-        _send(esp32.display_sprite_payload("ours", bits or []))   # an empty slot draws a Poke Ball
+        _send_sprite("ours", species, form=form, gigantamax=gigantamax)
         _send(esp32.display_lobby_payload(ascii_text(title), ascii_text(name), 0, seats, stars, shown_code))
     return _submit(job)
 
