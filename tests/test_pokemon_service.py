@@ -737,6 +737,22 @@ def test_every_scarlet_violet_mystery_gift_pokemon_is_made_for_a_trade(service, 
         assert offer["legal"], event["title"]
 
 
+def test_a_sword_shield_gift_is_met_while_its_card_was_given(service):
+    """The met date (docs/gift_simulated.md): the day services/pkhex/GiftDates.cs names where PKHeX holds no window,
+    still on the copy the host offers under a new PID. A Poke Ball Plus's Mew has no such day."""
+    events = {e["key"]: e for e in service.gift_events("swsh", TRAINER)}
+    assert {key for key, e in events.items() if not e["date"]} == {"2001-151-0"}
+    assert {key: events[key]["date"] for key in ("1627-25-1", "1634-25-9", "1639-888-0", "0001-145-1")} == {
+        "1627-25-1": "2020-09-29", "1634-25-9": "2020-10-30", "1639-888-0": "2021-10-22", "0001-145-1": "2022-03-14"}
+    for key, event in events.items():
+        built = service.gift_event("swsh", key, TRAINER)
+        raw = Path(pokemon.prepare_file("swsh", built["file"], fresh=True)).read_bytes()
+        assert built["legal"] and service.check_bytes("swsh", raw)["legal"], event["title"]
+        if event["date"] and event["card_id"] < 9000:      # PKHeX picks the day inside its own windows
+            year, month, day = gen8.read(gen8.load(raw))["met_date"]
+            assert f"20{year:02}-{month:02}-{day:02}" == event["date"], event["title"]
+
+
 OTHER_HOME_GIFTS = {"lgpe": set(), "bdsp": {9015, 9016, 9017, 9026}, "pla": {9018, 9019, 9020, 9027},
                     "za": {9031, 9032, 9033, 9034}}   # at PKHeX.Core 26.8.26
 CHINESE_ONLY = {"1501-808-0", "1502-809-0"}     # Let's Go's Chinese Meltan and Melmetal, for the receiver's trainer
