@@ -1,13 +1,15 @@
-# pokeldn 0.70.3
+# pokeldn 0.70.5
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Sword/Shield trades: the board's screen shows the offered Pokemon as soon as the session starts,
-  as the other games do, instead of waiting for a console to join. Trade-back sessions now show it too.
-  Thanks to SJ1133 for the report.
+- Mystery Gift – Simulated on Sword/Shield: 79 gifts that were met on the day you made them now carry
+  the day their original distribution opened, such as 22 October 2021 for shiny Zacian and Zamazenta
+  and autumn 2020 for the cap Pikachu. The gift list shows these dates.
+- Mystery Gifts sent over local wireless still get the console's own date: the game writes it, and the
+  card has no field for it.
 
 The radio firmware is 1.13.0; the controller firmware stays at 1.3.0.
 

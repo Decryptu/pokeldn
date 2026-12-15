@@ -254,6 +254,10 @@ class PokemonPicker:
             self.control.update()
         self.app.ui(show)
 
+    def build(self) -> None:
+        """Builds what the form holds, as the Build button does."""
+        self._build(None)
+
     def _build(self, e) -> None:
         if not self.value.get("species"):
             self._message(tr('pokemon.pick_a_species_first_48ebb5', 'Pick a species first.'), t.RED)

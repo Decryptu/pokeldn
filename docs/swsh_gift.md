@@ -676,8 +676,14 @@ Only a local-wireless card keeps its date. Every other route overwrites the eigh
 `0x01900050`, GOT `0x0260fbb8`), packed by `0x016cbfd0` and `0x016cc1d0`.
 
 The distributor fills an empty date with the computer's current UTC time before sending and reseals
-the checksum; a nonzero date is kept, and exported files keep their original date. The Pokemon's met
-date is separate from the album date.
+the checksum; a nonzero date is kept, and exported files keep their original date.
+
+The Pokemon's met date is the console's clock, and no record field sets it. After the build, the
+redemption calls `0x013b4900` with reason 2 (`0x01015a88`). Its case `0x013b4c04` reads
+`nn::time::StandardUserSystemClock::GetCurrentTime` (`0x005c5800`), takes `localtime`, and
+`0x013b5ce0` writes year, month and day through the memo setter `0x00778f70` (fields 4 to 6, PK8
+`+0x11C..+0x11E`; an egg gets them as its egg date, fields 0 to 2). A 2020 card redeemed in 2026 is
+met in 2026, whatever its album date.
 
 ## Where the album keeps a card
 

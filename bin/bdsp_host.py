@@ -25,6 +25,7 @@ from pokeldn import pokemon as pokemon_service
 from pokeldn.ldn import hold_after_trade_over, left_after_trade
 from pokeldn.online import session as online
 from pokeldn import for_receiver, trade_back
+from pokeldn.app import screen
 from pokeldn.bdsp import pokemon, room
 from pokeldn.bdsp.host import (APP_VERSION, MAX_PARTICIPANTS, SCENE_UNION_ROOM,
                                SCENE_UNION_ROOM_PASSWORD, Advertisement,
@@ -168,6 +169,9 @@ def main(argv=None):
                            shown=lambda raw: pokemon_service.save_shown("bdsp", args.save_shown, raw),
                            record=record,
                            remote=remote)
+    if offers and (args.trade_back or receiving is not None):
+        # Before any console joins: a stand-in partner's pick is drawn only once the console asks.
+        screen.offer("bdsp", offers[0])
     trading = bool(offers) or remote is not None
     on_game = partner.game if trading else None
 

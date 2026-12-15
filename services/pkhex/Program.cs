@@ -1912,14 +1912,16 @@ static partial class Program
             var seen = new HashSet<string>();
             foreach (var gift in table.Where(g => g.IsEntity && !g.IsEgg))
             {
-                var key = $"{gift.CardID:0000}-{gift.Species}-{gift.Form}"
-                          + (gift is ITeraTypeReadOnly tera ? $"-{(int)tera.TeraType}" : "");
+                var key = GiftKey(gift);
                 if (seen.Add(key))
                     yield return (key, gift);
             }
         }
 
-        // The day a card's distribution opened, where PKHeX holds it.
+        static string GiftKey(MysteryGift gift) => $"{gift.CardID:0000}-{gift.Species}-{gift.Form}"
+                                                   + (gift is ITeraTypeReadOnly tera ? $"-{(int)tera.TeraType}" : "");
+
+        // The day a card's distribution opened, where PKHeX holds it or, for Sword/Shield, GiftDates does.
         static DateOnly? GiftDate(MysteryGift gift)
         {
             var window = default(DistributionWindow);
@@ -1933,7 +1935,9 @@ static partial class Program
                 WA9 g => EncounterServerDate.GetDistributionWindow(g, out window),
                 _ => false,
             };
-            return known && window.Start.Year > 1 ? window.Start : null;
+            if (known && window.Start.Year > 1)
+                return window.Start;
+            return gift is WC8 ? GiftDates.Opened(GiftKey(gift)) : null;
         }
 
         // The game's Mystery Gift Pokemon, each made as the request's trainer would receive it: its OT, trainer ID and
@@ -2208,6 +2212,9 @@ static partial class Program
                 for (var roll = 0; roll < 8; roll++)
                 {
                     pk = gift.ConvertToPKM(receiver, EncounterCriteria.Unrestricted);
+                    // PKHeX dates a card it holds no window for today.
+                    if (gift is WC8 && GiftDates.Opened(GiftKey(gift)) is { } opened)
+                        pk.MetDate = opened;
                     SetHomeIVs(gift, pk);
                     la = MendGift(pk, receiver);
                     if (Accepted(pk, la))

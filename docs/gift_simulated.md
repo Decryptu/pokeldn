@@ -57,6 +57,26 @@ Two HOME gifts need fixes in `services/pkhex/Program.cs`:
 - Legends Z-A's Chikorita, Tepig and Totodile (9031 to 9033) get HOME's IVs, three perfect and 20 in
   the rest (`WA9.HomeBaseIV`, `SetHomeIVs`).
 
+### The met date
+
+A gift PKHeX holds a distribution window for is met inside it; PKHeX dates the others today. For
+Sword/Shield, `services/pkhex/GiftDates.cs` gives those the day their distribution opened, from
+Serebii's event pages ([2019](https://www.serebii.net/events/2019.shtml),
+[2020](https://www.serebii.net/events/2020.shtml), [2021](https://www.serebii.net/events/2021.shtml),
+[2022](https://www.serebii.net/events/2022.shtml),
+[serial codes](https://www.serebii.net/swordshield/serialcode.shtml)), matched by species, level and
+the card's trainer ID. Where those pages disagree, the table takes the day that fits:
+
+| gift | pages | table |
+|---|---|---|
+| Partner Cap Pikachu (1633) | 23 and 29 September 2020 | 29 September |
+| Gigantamax Snorlax (107), Jump Festa | 21 November and 21 December 2019 | 21 December |
+| Gigantamax Coalossal and Lapras (115, 116), World Hobby Fair | 21 December 2019 and 19 January 2020 | 19 January |
+| Dialga and Palkia (144) | 25 and 26 August 2022 | 26 August |
+
+Mew (2001) comes from a Poke Ball Plus, not a dated distribution, and keeps today. A card redeemed
+over local wireless takes the console's date instead ([The card's date](swsh_gift.md#the-cards-date)).
+
 ## The copy a trade offers
 
 `gift_event` makes a fresh copy for the Settings trainer on each of the game's versions until one is

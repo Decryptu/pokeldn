@@ -10,9 +10,9 @@ import flet as ft
 
 from gui.app import keys_problem
 from pokeldn import console_trainer, panel, progress
-from pokeldn.app import bank, command, failure, panels, events_gallery, gift_builder, online, received, runner
+from pokeldn.app import bank, command, raid_rewards, failure, panels, events_gallery, gift_builder, online, received, runner
 from pokeldn.ldn import LINK_PREFIX, ldnd, ldnd_daemon
-from pokeldn.swsh import raid_event as swsh_raid_event
+from pokeldn.swsh import raid as swsh_raid, raid_event as swsh_raid_event
 from pokeldn.sv import raid_event as raid_events
 from gui import board, theme as t
 from pokeldn import plugins
@@ -30,6 +30,7 @@ from gui.views.raid_partners import RaidPartnersPicker
 from gui.views.raid_seed import RaidSeedPicker
 from gui.views.lair_seed import LairSeedPicker
 from gui.views.rewards import RewardPicker
+from gui.views.reward_boss import RewardBossFinder
 from gui.views.gifts import GiftBuilder
 from gui.views.board_screen import BoardScreen
 from gui.views.library import LibraryCard
@@ -45,7 +46,9 @@ RETRY_DELAY, RETRIES = 15, 3   # Settings, Retry failed trades: the wait before 
 # The Tera Raid host's event fields (pokeldn/app/catalog.py) and the context fields an event narrows.
 RAID_EVENT, RAID_DEN, RAID_CATCH = "--raid-event", "--raid-event-group", "--raid-catch-normal"
 SETTLE_S = 0.25   # a pause in typing that saves the settings and redraws the session panel
-REWARD_DEN_KEYS = ("--raid-boss", "--raid-gigantamax")   # a Max Raid's den follows its boss
+RAID_BOSS, GIGANTAMAX, EVENT_BOSS, REWARDS = "--raid-boss", "--raid-gigantamax", "--raid-version", "--raid-reward"
+REWARD_DEN_KEYS = (RAID_BOSS, GIGANTAMAX)   # a Max Raid's den follows its boss
+WANTED_REWARD = "#wanted-reward"            # the finder's last item, offered again when it reopens
 RAID_CONTEXT = {"--raid-version": ("version", "violet"), "--raid-map": ("map_name", "paldea"),
                 "--raid-progress": ("progress", "4star"), "--raid-content": ("content", "standard")}
 ADVANCED_NOTE = tr('games.the_tested_defaults_work_for_most_players_change_these__1815f2', 'Overrides the Basic tab.')
@@ -273,6 +276,36 @@ class GamesView:
             self.values[FOLDED] = self.values.pop(RAID_EVENT)
         self.redraw()
 
+    # Max Raid (Host), Sword/Shield: a boss found by its reward
+
+    def reward_finder(self, field: Field) -> ft.Control | None:
+        """The boss card's "Find by reward", on a Sword/Shield Max Raid host's boss or event boss."""
+        if self.tool.key not in command.SWSH_RAID_HOSTS or field.key not in (RAID_BOSS, EVENT_BOSS):
+            return None
+        return t.pill_button(tr('games.find_by_reward', 'Find by reward'),
+                             lambda _e: RewardBossFinder(self.app, self.pick_reward_boss, self.raid_event(),
+                                                         self.values.get(WANTED_REWARD, "")).open(),
+                             tooltip=tr('games.find_by_reward_tip', 'Find the bosses whose den gives an item'))
+
+    def pick_reward_boss(self, species, form, gigantamax, rank, count, event_key, item) -> None:
+        """Hosts the boss the finder picked, with `item` among the rewards its den accepts."""
+        row = swsh_raid.hosted_row(species, form, gigantamax)
+        rows = command.value_of(next(f for f in self.tool.fields if f.key == REWARDS), self.values)
+        self.values[REWARDS] = raid_rewards.with_wanted(
+            rows if isinstance(rows, list) else [], swsh_raid.reward_choices(row, rank),
+            swsh_raid.den_rewards(row, rank), item, count)
+        self.values[WANTED_REWARD] = str(item)
+        if event_key:
+            self.values[EVENT_BOSS] = event_key
+            self.redraw()
+            return
+        self.values[RAID_BOSS] = {"species": species, "level": str(swsh_raid.rank_level(rank)),
+                                  "options": {"form": form} if form else {}}
+        self.values[GIGANTAMAX] = bool(gigantamax)
+        self.redraw()
+        if getattr(self, "boss_picker", None) is not None:
+            self.boss_picker.build()
+
     # NPC partners
 
     def show_raid_partners(self, unfolded: bool) -> None:
@@ -428,7 +461,7 @@ class GamesView:
         self.select(self.game, self.tool)
 
     def render_body(self) -> None:
-        self.raid_partners = self.reward_picker = None
+        self.raid_partners = self.reward_picker = self.boss_picker = None
         self.sprite_pool.sweep()
         self.show_run_cards(update=False)
         if self.tool.unavailable:
@@ -516,7 +549,7 @@ class GamesView:
                 out.append(queue.footer)
             elif kind == "field":
                 out.append(t.card(item.label, self.input(item), self.description(item),
-                                  trailing=self.species_sprite([item])))
+                                  trailing=self.species_sprite([item]) or self.reward_finder(item)))
             else:
                 fields = groups[item]
                 sprite = self.species_sprite(fields)
@@ -644,9 +677,12 @@ class GamesView:
             return self.offer_queue(field).control
         if field.kind == "pokemon":
             first = command.offers(value)
-            return PokemonPicker(self.app, self.game.key, first[0] if first else {},
-                                 lambda v: self.set_value(field, v),
-                                 version=self.selected_version()).control
+            picker = PokemonPicker(self.app, self.game.key, first[0] if first else {},
+                                   lambda v: self.set_value(field, v),
+                                   version=self.selected_version())
+            if field.key == RAID_BOSS:
+                self.boss_picker = picker
+            return picker.control
         if field.kind == "rewards":
             den = (lambda: command.reward_den(self.tool, self.values)) if self.tool.key in command.SWSH_RAID_HOSTS else None
             self.reward_picker = RewardPicker(self.app, self.game.key, value, lambda v: self.set_value(field, v), den=den)

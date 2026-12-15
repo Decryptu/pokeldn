@@ -222,6 +222,10 @@ guest's. `--raid-reward ITEM:COUNT` fills Rewards and `--raid-seed` BattleSeed; 
 row the advertised den slot does not give at its rank and prints what the slot gives.
 
 The desktop **Max Raid (Host)** tool filters the rewards to those of the selected den slot.
+Its **Find by reward** turns this around: `raid.reward_bosses` lists every boss and star rank whose
+hosted den slot (`raid.hosted_row`, the one `den_advert` names) accepts an item, at the ranks a base
+den holds the boss (`pokeldn/swsh/data/nest_ranks.json`, from PKHeX's den encounters through
+`scripts/swsh_nest_ranks`). Picking one fills the boss and puts the item in the rewards.
 
 A retail Sword served a whole raid this way, won it and received the host's Rewards, then sent the
 mesh leave request.

@@ -26,6 +26,7 @@ from pokeldn.ldn.ldn_mitm_host import IpHostTransport
 from pokeldn.ldn.transport import HostTransport, find_ap_phy
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
+from pokeldn.app import screen
 
 
 # The departure's longest path (docs/za.md, A host leaving), plus a second.
@@ -139,6 +140,9 @@ def main(argv=None):
     # A gift made for the receiving player stands in for an online partner, one per console
     # (pokeldn.for_receiver).
     receiving = None if args.online else for_receiver.setup("za", args, offers, gift_offer, fresh=renew_offer)
+    if offers and not args.online:
+        # Before any console joins: HostSession draws it again when one takes a seat.
+        screen.offer("za", offers[0])
     phy = None
     if not args.ip_host:
         phy = find_ap_phy(log=print) if args.phy == "auto" else args.phy
