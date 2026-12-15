@@ -9,5 +9,6 @@
 bool speaker_start(void);
 /* Never blocks; SOUND_NONE does nothing. */
 void speaker_play(uint8_t cue);
-/* Turns the sounds off or back on, remembered in NVS across restarts; returns true when now off. */
-bool speaker_toggle_mute(void);
+/* Once a frame: a press of the board's mute button, where it has one, turns the sounds off or back on,
+   kept in NVS across restarts. */
+void speaker_mute_button(void);

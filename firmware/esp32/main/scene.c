@@ -665,26 +665,6 @@ static uint8_t power(const scene_radio_t *radio, uint32_t now)
     return quiet < DIM_MS ? SCENE_ON : quiet < OFF_MS ? SCENE_DIM : SCENE_OFF;
 }
 
-static struct {
-    const char *text;
-    uint32_t at;
-} notice;
-
-void scene_notice(const char *text, uint32_t now)
-{
-    notice.text = text;
-    notice.at = now;
-    wake.pending = true;
-}
-
-static void notice_box(uint8_t *fb)
-{
-    const int w = fb_text_width(notice.text, 1) + 12, x = (SCREEN_W - w) / 2, y = (SCREEN_H - 15) / 2;
-    fb_fill(fb, x - 2, y - 2, w + 4, 19, false);
-    fb_rect(fb, x, y, w, 15);
-    fb_text(fb, x + 6, y + 4, notice.text, 1);
-}
-
 uint8_t scene_draw(uint8_t *fb, const scene_radio_t *radio, uint32_t now)
 {
     if (ends() && elapsed(now) >= ends()) {
@@ -715,8 +695,6 @@ uint8_t scene_draw(uint8_t *fb, const scene_radio_t *radio, uint32_t now)
     default: radio_scene(fb, v, radio, now); break;
     }
     if (v->compact) to_window(fb);
-    if (notice.text && now - notice.at >= NOTICE_MS) notice.text = NULL;
-    if (notice.text) notice_box(fb);
     return power(radio, now);
 }
 

@@ -11,8 +11,8 @@ endif()
 
 # The screen's panel, POKELDN_DISPLAY in the environment of idf.py: OLED (the default, an SSD1306 on
 # I2C, probed), E32R40T (that board's ST7796S, classic ESP32), IDEASPARK19 (the ideaspark board's ST7789,
-# classic ESP32) or SZPI (the LCKFB szpi board's ST7789 and its ES8311 speaker, ESP32-S3) or STICKS3 (the M5Stack
-# StickS3's ST7789P3 and its ES8311 speaker, ESP32-S3).
+# classic ESP32), SZPI (the LCKFB szpi board's ST7789 and its ES8311 speaker, ESP32-S3) or STICKS3 (the
+# M5Stack StickS3's ST7789P3 and its ES8311 speaker, ESP32-S3).
 # docs/hardware_esp32.md, The screen.
 set(POKELDN_DISPLAY "$ENV{POKELDN_DISPLAY}")
 if(idf_target STREQUAL "esp32s2" AND NOT POKELDN_DISPLAY)

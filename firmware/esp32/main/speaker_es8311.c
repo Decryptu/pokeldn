@@ -2,11 +2,12 @@
    bus and amplifier are below [xiaozhi-esp32 boards/lckfb/szpi-esp32s3 and m5stack/stick-s3]. Register
    values follow Espressif's es8311 driver for slave mode, 16 bits, MCLK 256 fs [esp-bsp
    components/es8311]. */
+#include "driver/gpio.h"
 #include "driver/i2s_std.h"
-#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "nvs.h"
 
 #include "scene.h"
 #include "sfx.h"
@@ -18,6 +19,7 @@
 #define BOARD_AMPLIFIER board_sticks3_amplifier
 #define I2S_PINS .mclk = 18, .bclk = 17, .ws = 15, .dout = 14
 #define DAC_VOLUME 0xb7     /* -4 dB: the stick's speaker is small */
+#define MUTE_GPIO 12        /* KEY2, the side button: low while pressed */
 #else
 #include "board_szpi.h"
 #define BOARD_BUS board_szpi_bus
@@ -27,12 +29,14 @@
 #endif
 
 #define ES8311 0x18
+#define NVS_SPACE "speaker"
+#define NVS_MUTED "muted"
 #define CHUNK 160           /* 10 ms */
 #define IDLE_MS 600         /* the amplifier goes off this long after the last cue */
 
 /* After the reset pair 00=1F, 00=00 (20 ms apart): clocks from MCLK, the 4.096 MHz / 16 kHz row of
-   the driver's coefficient table, slave I2S at 16 bits, DAC and output powered, DAC EQ bypassed, the board's volume,
-   unmuted. */
+   the driver's coefficient table, slave I2S at 16 bits, DAC and output powered, DAC EQ bypassed, the
+   board's volume, unmuted. */
 static const uint8_t INIT[][2] = {
     {0x00, 0x80}, {0x01, 0x3f}, {0x02, 0x00}, {0x03, 0x10}, {0x04, 0x10}, {0x05, 0x00}, {0x06, 0x03},
     {0x07, 0x00}, {0x08, 0xff}, {0x09, 0x0c}, {0x0a, 0x0c}, {0x0d, 0x01}, {0x0e, 0x02}, {0x12, 0x00},
@@ -42,9 +46,6 @@ static const uint8_t INIT[][2] = {
 static QueueHandle_t s_cues;
 static i2s_chan_handle_t s_tx;
 static volatile bool s_muted;
-
-#define NVS_SPACE "speaker"
-#define NVS_MUTED "muted"
 
 static bool codec_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value)
 {
@@ -122,6 +123,12 @@ bool speaker_start(void)
         nvs_close(nvs);
     }
     s_muted = muted;
+#ifdef MUTE_GPIO
+    const gpio_config_t button = {
+        .pin_bit_mask = 1ULL << MUTE_GPIO, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&button);
+#endif
     if (!codec_start() || !i2s_start()) return false;
     s_cues = xQueueCreate(4, sizeof(uint8_t));
     return xTaskCreatePinnedToCore(speaker_task, "speaker", 3072, NULL, 1, NULL, configNUMBER_OF_CORES - 1) == pdPASS;
@@ -132,13 +139,21 @@ void speaker_play(uint8_t cue)
     if (s_cues && !s_muted && cue != SOUND_NONE && cue < SOUNDS) xQueueSend(s_cues, &cue, 0);
 }
 
-bool speaker_toggle_mute(void)
+/* The display's 50 ms frame debounces it. */
+void speaker_mute_button(void)
 {
-    s_muted = !s_muted;
-    nvs_handle_t nvs;
-    if (nvs_open(NVS_SPACE, NVS_READWRITE, &nvs) == ESP_OK) {
-        if (nvs_set_u8(nvs, NVS_MUTED, s_muted) == ESP_OK) nvs_commit(nvs);
-        nvs_close(nvs);
+#ifdef MUTE_GPIO
+    static bool was_down;
+    const bool down = !gpio_get_level(MUTE_GPIO);
+    if (down && !was_down && s_cues) {
+        s_muted = !s_muted;
+        speaker_play(SOUND_LINKED);   /* heard only when the sounds are back on */
+        nvs_handle_t nvs;
+        if (nvs_open(NVS_SPACE, NVS_READWRITE, &nvs) == ESP_OK) {
+            if (nvs_set_u8(nvs, NVS_MUTED, s_muted) == ESP_OK) nvs_commit(nvs);
+            nvs_close(nvs);
+        }
     }
-    return s_muted;
+    was_down = down;
+#endif
 }
