@@ -56,7 +56,7 @@ def test_packer_uses_tracked_defaults_and_requires_firmware(monkeypatch, tmp_pat
     monkeypatch.setattr(pack, "FIRMWARE_BLE", tmp_path / "absent-ble.bin")
     monkeypatch.setattr(pack, "FIRMWARE_BLE_C6", tmp_path / "absent-ble-c6.bin")
     monkeypatch.setattr(pack, "FIRMWARE_SCREEN", (tmp_path / "absent-e32r40t.bin", tmp_path / "absent-ideaspark19.bin",
-                                                tmp_path / "absent-szpi.bin"))
+                                                tmp_path / "absent-szpi.bin", tmp_path / "absent-sticks3.bin"))
     monkeypatch.setattr(sys, "argv", ["pack_app.py"])
     import pytest
     with pytest.raises(SystemExit, match="Missing"):

@@ -478,7 +478,7 @@ def default_port_factory():
 _radio: esp32.Radio | None = None
 # DISPLAY commands queued before the board opens: a launcher shows its offer first and opens the board
 # only when it creates the network, so `use` sends them after the open's HELLO resets the screen.
-_pending_display: list[bytes] = []
+_pending_display: list[tuple] = []   # display() arguments
 PENDING_DISPLAY_LIMIT = 16
 _display_lock = threading.Lock()   # the screen's thread queues while `use` opens the board
 station_mac: wlan.MACAddress | None = None
@@ -576,8 +576,8 @@ def use(port: str | None = None, *, radio: esp32.Radio | None = None, port_facto
     with _display_lock:
         pending = _pending_display[:]
         _pending_display.clear()
-        for payload in pending:
-            _send_display(radio, payload)
+        for payload, sprite in pending:
+            _send_display(radio, payload, sprite)
 
     @contextlib.asynccontextmanager
     async def factory():
@@ -638,22 +638,52 @@ def forget() -> esp32.Radio | None:
     return radio
 
 
-def display(payload: bytes) -> bool:
+def display(payload: bytes, sprite: tuple | None = None) -> bool:
     """Queues a DISPLAY command (esp32.display_*_payload) and never waits; a board without a screen
-    answers ESP_ERR_NOT_FOUND. Before the board opens it is kept for `use` to send, and False."""
+    answers ESP_ERR_NOT_FOUND. Before the board opens it is kept for `use` to send, and False.
+    `sprite`: (slot, a function -> its RGBA rows) of a SPRITE payload, for a plugin's firmware."""
     with _display_lock:
         if _radio is None:
-            _pending_display.append(payload)
+            _pending_display.append((payload, sprite))
             del _pending_display[:-PENDING_DISPLAY_LIMIT]
             return False
-        _send_display(_radio, payload)
+        _send_display(_radio, payload, sprite)
     return True
 
 
-def _send_display(radio: esp32.Radio, payload: bytes) -> None:
+def _send_display(radio: esp32.Radio, payload: bytes, sprite: tuple | None = None) -> None:
     if mirroring():
         print(f"{MIRROR_PREFIX}cmd {payload.hex()}", flush=True)
     radio.send(esp32.CMD_DISPLAY, payload)
+    if sprite:
+        for extra in _plugin_sprite(radio, *sprite):
+            radio.send(esp32.CMD_DISPLAY, extra)
+
+
+PLUGIN_SPRITE_COMMANDS = 4      # with the sprite and its show, below the 8 the board queues
+
+
+def _plugin_sprite(radio: esp32.Radio, slot: str, rows) -> list[bytes]:
+    """What the plugin whose firmware runs on this board adds to a sprite; nothing on any other board,
+    and nothing from a plugin that fails (docs/plugins.md, A board firmware)."""
+    info = getattr(radio, "info", None)
+    name = next((w[8:] for w in info.text.split() if w.startswith("display=")), "") if info is not None else ""
+    if not name or name in esp32.DISPLAYS:
+        return []
+    from pokeldn import plugins
+    firmware = plugins.firmware(name)
+    if firmware is None or firmware.sprite is None:
+        return []
+    try:
+        commands = [bytes(c) for c in firmware.sprite(slot, rows()) or ()]
+        if len(commands) > PLUGIN_SPRITE_COMMANDS or any(
+                not 0 < len(c) <= esp32.DISPLAY_LIMIT or c[0] < esp32.PLUGIN_DISPLAY_OP for c in commands):
+            raise ValueError(f"at most {PLUGIN_SPRITE_COMMANDS} commands of 1 to {esp32.DISPLAY_LIMIT} bytes, "
+                             f"each starting at {esp32.PLUGIN_DISPLAY_OP:#x} or above")
+        return commands
+    except Exception as error:      # the screen never stops a trade
+        print(f"[plugin] {firmware.name}: its sprite function failed: {type(error).__name__}: {error}", flush=True)
+        return []
 
 
 def show_done() -> bool:

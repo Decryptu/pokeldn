@@ -387,3 +387,63 @@ def test_the_board_info_is_the_opens_hello_and_sends_no_other(monkeypatch):
         def hello(self):
             raise AssertionError("a second HELLO")
     assert esp32_wlan.board_info(Opened()) is Opened.info
+
+
+
+# 3 by 2: the sprite a plugin is handed, uncropped
+RED_ROWS = [[(255, 0, 0, 255)] * 3] * 2
+
+COLOUR_PLUGIN = """
+def sprite(slot, rows):
+    if slot == "gift":
+        raise RuntimeError("no card art")
+    height, width = len(rows), len(rows[0])
+    return [bytes((0x80, height, width)) + bytes(rows[0][0])]
+
+def register(api):
+    api.add_firmware("my_colour", "My colour screen", "radio.bin", "ESP32-S3", sprite=sprite)
+"""
+
+
+@pytest.mark.parametrize("display, before_open", [("my_colour", False), ("my_colour", True), ("sticks3", False), ("", False)])
+def test_a_plugins_firmware_gets_each_sprites_pixels_and_no_other_board_does(tmp_path, monkeypatch, capsys, display,
+                                                                             before_open):
+    from ldn import wlan
+    from pokeldn import plugins
+    from pokeldn.ldn import esp32_sim, esp32_wlan
+    folder = tmp_path / "colour"
+    folder.mkdir()
+    (folder / "plugin.toml").write_text('id = "colour"\nname = "Colour"\napi = "1.14"\n')
+    (folder / "plugin.py").write_text(COLOUR_PLUGIN)
+    (folder / "radio.bin").write_bytes(b"image")
+    monkeypatch.setenv("POKELDN_PLUGINS", str(folder))
+    monkeypatch.setenv("POKELDN_RADIO", "esp32:sim")
+    monkeypatch.setattr(screen, "sprite_png", lambda species, **form: b"png")
+    monkeypatch.setattr(screen, "pixels", lambda data: (3, 2, RED_ROWS))
+    monkeypatch.setattr(esp32_wlan, "_radio", None)
+    monkeypatch.setattr(esp32_wlan, "_pending_display", [])
+    plugins._reset()
+    board = esp32_sim.SimulatedBoard(esp32_sim.Air())
+    radio = esp32.Radio(board.host_stream())
+    radio.info = esp32.Info(1, b"", b"", 0, text=f"pokeldn-radio esp32s3 version=1.0.0 idf=v6.1 display={display}".removesuffix(" display="))
+    try:
+        if not before_open:
+            esp32_wlan.use(radio=radio)
+        assert screen.offer("swsh", species=25, name="Pikachu")
+        assert screen.gift("Mystery Gift", "Mew", species=151)
+        assert screen.drain(5)
+        if before_open:
+            esp32_wlan.use(radio=radio)
+        radio.drain()
+    finally:
+        esp32_wlan.forget()
+        radio.close()
+        wlan.set_factory(None)
+        plugins._reset()
+    sprite = screen.to_bits(b"png")
+    expected = [esp32.display_sprite_payload("ours", sprite), esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu"),
+                *screen.gift_payloads("Mystery Gift", "Mew", species=151)]
+    if display == "my_colour":
+        expected.insert(1, bytes((0x80, 2, 3, 255, 0, 0, 255)))
+    assert board.displays == expected
+    assert ("no card art" in capsys.readouterr().out) == (display == "my_colour")

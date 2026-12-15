@@ -1,6 +1,6 @@
 /* The LED: LEDC PWM on GPIO2 (classic ESP32; GPIO17 in the E32R40T build, none in the IDEASPARK19 build,
    whose GPIO2 is the screen's DC), GPIO21 (XIAO ESP32S3; none in the SZPI build, whose GPIO48 is a
-   WS2812) or GPIO15 (XIAO ESP32C6),
+   WS2812, nor in the STICKS3 one, whose GPIO21 is the LCD's reset) or GPIO15 (XIAO ESP32C6),
    recomputed every 10 ms by a priority-1 task on the last core, below the wire tasks (19 to 21).
    It reads counters the radio already keeps. docs/hardware_esp32.md, The board's LED and buttons. */
 #include <math.h>
@@ -20,14 +20,16 @@
 #elif CONFIG_IDF_TARGET_ESP32 && !defined(POKELDN_DISPLAY_IDEASPARK19)
 #define LED_GPIO 2
 #define LED_INVERT 0
-#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI)
+#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI) && !defined(POKELDN_DISPLAY_STICKS3)
 #define LED_GPIO 21     /* the XIAO ESP32S3's yellow LED, lit while low */
 #define LED_INVERT 1
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define LED_GPIO 15     /* the XIAO ESP32C6's yellow LED, lit while low */
 #define LED_INVERT 1
 #endif
-#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
+#if defined(POKELDN_DISPLAY_STICKS3)
+#define BUTTON_GPIO 11  /* the StickS3's KEY1, its front button */
+#elif CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
 #define BUTTON_GPIO 9
 #else
 #define BUTTON_GPIO 0   /* BOOT: low while pressed, pulled up */

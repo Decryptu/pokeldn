@@ -40,6 +40,7 @@ static void display_task(void *arg)
         if (s_state) s_state(&state);
         const uint8_t power = scene_draw(s_frame, &state, now);
 #if POKELDN_SPEAKER
+        speaker_mute_button();
         speaker_play(scene_sound());
 #endif
         /* The frame goes before the panel lights, so waking never shows the last one. */

@@ -42,7 +42,7 @@ class Facts:
 
     @property
     def firmware(self) -> board.Firmware | None:
-        return board.FIRMWARE_BY_KIND.get(self.kind)
+        return board.firmware_of(self.kind)
 
     @property
     def update(self) -> str:
@@ -277,7 +277,7 @@ class BoardView:
         busy = self.app.busy or bool(self.installing)
         action: list[ft.Control] = []
         if self.installing:
-            icon, color, title, detail = None, t.BLUE, tr('boards.installing_firmware_298596', 'Installing {value0} firmware', value0=board.FIRMWARE_BY_KIND[self.installing].name), \
+            icon, color, title, detail = None, t.BLUE, tr('boards.installing_firmware_298596', 'Installing {value0} firmware', value0=board.firmware_of(self.installing).name), \
                 tr('boards.keep_the_board_plugged_in_about_a_minute_e30db9', 'Keep the board plugged in. About a minute.')
         elif f.state == "checking":
             icon, color, title, detail = None, t.BLUE, tr('boards.checking_the_board_f7ce4a', 'Checking the board'), ""
@@ -339,7 +339,7 @@ class BoardView:
     def firmware_card(self, f: Facts) -> ft.Control:
         busy = self.app.busy or bool(self.installing) or f.state in ("checking", "busy", "denied")
         rows = []
-        for fw in board.FIRMWARES:
+        for fw in board.firmwares():
             installed = fw.kind == f.kind and f.state in ("ready", "old")
             fits = not f.chip or f.chip in fw.chips
             if installed:
@@ -648,7 +648,7 @@ class BoardView:
             args.append("--from-loader")
         if image:
             args += ["--firmware", image]
-        self.log.add(f'[app] Installing {board.FIRMWARE_BY_KIND[kind].name} firmware on {self.selected}.')
+        self.log.add(f'[app] Installing {board.firmware_of(kind).name} firmware on {self.selected}.')
         self.progress_text.value = tr('boards.connecting_5f04ae', 'Connecting...')
         env = dict(os.environ, NO_COLOR="1", PYTHONUNBUFFERED="1")
         env.pop("POKELDN_RADIO", None)
@@ -745,12 +745,11 @@ class BoardView:
             self._confirm_file(files[0].path)
 
     def _confirm_file(self, path: str) -> None:
-        project, version = board.image_info(path)
-        kind = board.PROJECTS.get(project)
-        if kind is None:
-            self.log.add(f'[app] {os.path.basename(path)} is not a pokeldn firmware image.')
+        fw = board.firmware_of(board.image_kind(path))
+        if fw is None:
+            self.log.add(f'[app] {os.path.basename(path)} is not a firmware this app can install.')
             return
-        self.confirm(board.FIRMWARE_BY_KIND[kind], path)
+        self.confirm(fw, path)
 
     def _download(self, e) -> None:
         self.downloading = True

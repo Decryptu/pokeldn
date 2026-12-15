@@ -399,6 +399,7 @@ DISPLAY (`0x0E`) carries one op:
 | `1` SPRITE | u8 slot (0 ours, 1 theirs, 2 gift), u8 width <= 64, u8 height <= 64, rows of `(width + 7) / 8` bytes, MSB first; width 0 empties the slot |
 | `2` LOBBY | u8 stars (0..7, 0: none), u8 joined, u8 seats (1..3, at least joined), title, NUL, name, NUL, Link Code, NUL; starts the lobby show |
 | `3` JOINED | u8 joined, at most the lobby's seats; refused without a lobby show |
+| `80` to `ff` | a plugin firmware's own ([A board firmware](plugins.md#a-board-firmware-114)); refused by the built-in firmware |
 
 | show | id | drawn |
 |---|---|---|
@@ -508,6 +509,29 @@ after the last one.
 - Never drive the backlight with a constant level: its boost converter needs a switching signal and
   stays dark.
 - SPI mode 0 leaves the panel black; it needs mode 2.
+
+### The StickS3
+
+The M5Stack StickS3 is an ESP32-S3-PICO-1 (8 MB flash) with a 1.14-inch 135x240 ST7789P3 panel, an
+ES8311 codec driving a speaker and an M5PM1 power chip. Its firmware is `POKELDN_DISPLAY=STICKS3` on the
+esp32s3 target; the release carries it as `pokeldn-radio-sticks3.bin`. The host link is the S3's own
+USB. Pins are from [M5Stack's page](https://docs.m5stack.com/en/core/StickS3), M5GFX and the
+xiaozhi-esp32 board files.
+
+| part | pins |
+|---|---|
+| ST7789P3 on SPI3, mode 0 | MOSI 39, SCLK 40, DC 45, CS 41, RST 21; MADCTL `60`, inversion on |
+| backlight, lit while high | GPIO38, PWM at 256 Hz |
+| M5PM1 at 0x6E | SDA 47, SCL 48; its GPIO2 powers the LCD, its GPIO3 the speaker's amplifier |
+| ES8311 at 0x18, I2S | MCLK 18, BCLK 17, WS 15, DOUT 14 |
+| KEY1, in the BOOT button's role | GPIO11 |
+| KEY2, the side button: sounds off or on, kept across restarts | GPIO12 |
+
+The panel is turned to landscape (240x135) and shows the 128x64 frame at 1.875x (240x120): at 2x a
+21-character line would lose its ends. It shows nothing, backlight lit, unless CS rises after every
+command. GPIO21 is its reset, so this build has no LED. The codec plays the szpi board's cues at -4 dB.
+To flash by hand, hold the power button until the green LED blinks, then release. A contributor's
+StickS3 shows the scenes, plays the cues and has traded with a Switch.
 
 ## Building and flashing
 
@@ -751,3 +775,5 @@ Board page's log, which Copy board details includes.
   not stated in its published files.
 - The E32R40T build's PWM backlight and its two new colours are unmeasured on that board.
 - A trade over the ideaspark board's ESP-WROOM-32 module is unmeasured.
+- The StickS3's KEY2 without an on-screen message, and an install from the Board page, are unmeasured on
+  that board.

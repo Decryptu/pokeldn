@@ -1,4 +1,4 @@
-/* A colour SPI panel (ST7796S or ST7789) that draws the 128x64 frame at a whole scale in the middle, in
+/* A colour SPI panel (ST7796S or ST7789) that draws the 128x64 frame scaled up in the middle, in
    screen.h's two colours, with the backlight on LEDC PWM for the dim step. One driver for every colour
    board: POKELDN_DISPLAY picks the board's numbers below. docs/hardware_esp32.md, The screen. */
 #include <string.h>
@@ -44,6 +44,29 @@
 #define LCD_H 240
 #define SCALE 2
 #define MADCTL 0x60             /* swap_xy (MV) and mirror_x (MX), RGB */
+#elif defined(POKELDN_DISPLAY_STICKS3)
+/* 135x240 ST7789P3 on the M5Stack StickS3, in landscape: its glass sits 40, 53 into the controller's
+   320x240 [M5GFX, xiaozhi-esp32 boards/m5stack/stick-s3]. The M5PM1 powers it (board_sticks3.c). The
+   frame fills the width at 1.875x, so no column of a 21-character line is lost. */
+#include "board_sticks3.h"
+#define LCD_HOST SPI3_HOST
+#define LCD_CS 41
+#define LCD_DC 45
+#define LCD_SCK 40
+#define LCD_MOSI 39
+#define LCD_RST 21
+#define LCD_CS_PER_COMMAND 1    /* the panel stays blank unless CS rises after every command */
+#define LCD_MODE 0
+#define LCD_BACKLIGHT 38
+#define BACKLIGHT_INVERT 0      /* lit while high */
+#define BACKLIGHT_HZ 256        /* M5GFX's */
+#define LCD_W 240
+#define LCD_H 135
+#define LCD_X_OFFSET 40
+#define LCD_Y_OFFSET 53
+#define OUT_W 240
+#define OUT_H 120
+#define MADCTL 0x60             /* swap_xy (MV) and mirror_x (MX), RGB */
 #elif defined(POKELDN_DISPLAY_IDEASPARK19)
 /* 170x320 ST7789 on the ideaspark ESP32 board's 1.9-inch screen, in landscape: its 170 rows sit 35 into
    the controller's 240. It stays black unless CS rises after every command. GPIO2 is its DC: no LED. */
@@ -63,11 +86,21 @@
 #define SCALE 2
 #define MADCTL 0x60             /* swap_xy (MV) and mirror_x (MX), RGB */
 #else
-#error "panel_spi.c needs POKELDN_DISPLAY=E32R40T, IDEASPARK19 or SZPI"
+#error "panel_spi.c needs POKELDN_DISPLAY=E32R40T, IDEASPARK19, SZPI or STICKS3"
 #endif
 
 #ifndef LCD_RST
 #define LCD_RST -1              /* no reset line: the software reset alone */
+#endif
+#ifndef LCD_X_OFFSET
+#define LCD_X_OFFSET 0          /* the panel's first column in the controller's RAM */
+#endif
+#ifndef OUT_W                   /* the frame's size on the panel: a whole SCALE unless the board says */
+#define OUT_W (SCREEN_W * SCALE)
+#define OUT_H (SCREEN_H * SCALE)
+#endif
+#ifndef BACKLIGHT_HZ
+#define BACKLIGHT_HZ 5000
 #endif
 #ifndef LCD_Y_OFFSET
 #define LCD_Y_OFFSET 0          /* the panel's first row in the controller's RAM */
@@ -76,8 +109,11 @@
 #define LCD_CS_PER_COMMAND 0    /* CS low from select_panel(true) to select_panel(false) */
 #endif
 
-#define LEFT ((LCD_W - SCREEN_W * SCALE) / 2)
-#define TOP ((LCD_H - SCREEN_H * SCALE) / 2)
+#define LEFT ((LCD_W - OUT_W) / 2)
+#define TOP ((LCD_H - OUT_H) / 2)
+/* The first panel pixel of frame pixel n, for an axis of `in` pixels shown on `out`. */
+#define EDGE(n, out, in) (((n) * (out) + (in) - 1) / (in))
+#define ROWS EDGE(1, OUT_H, SCREEN_H)   /* the most panel rows a frame row takes */
 #define RGB565(c) ((uint16_t)(((c) >> 8 & 0xf800) | ((c) >> 5 & 0x07e0) | ((c) >> 3 & 0x001f)))
 /* The panel reads each pixel high byte first. */
 #define WIRE(c) ((uint16_t)(RGB565(c) >> 8 | RGB565(c) << 8))
@@ -89,7 +125,7 @@
 static const uint32_t BACKLIGHT[] = {DUTY_MAX * 95 / 100, DUTY_MAX * 12 / 100, 0};
 
 static spi_device_handle_t s_spi;
-static uint16_t s_rows[SCREEN_W * SCALE * SCALE];   /* one frame row, SCALE panel rows */
+static uint16_t s_rows[OUT_W * ROWS];   /* one frame row */
 static uint8_t s_shown[SCREEN_BYTES];
 static bool s_any_shown;
 
@@ -119,6 +155,7 @@ static bool command(uint8_t op, const uint8_t *args, size_t length)
 
 static bool window(int x, int y, int w, int h)
 {
+    x += LCD_X_OFFSET;
     y += LCD_Y_OFFSET;
     const uint8_t cols[] = {x >> 8, x & 0xff, (x + w - 1) >> 8, (x + w - 1) & 0xff};
     const uint8_t rows[] = {y >> 8, y & 0xff, (y + h - 1) >> 8, (y + h - 1) & 0xff};
@@ -129,7 +166,7 @@ static bool backlight_start(void)
 {
     const ledc_timer_config_t timer = {
         .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_13_BIT,
-        .timer_num = LEDC_TIMER_1, .freq_hz = 5000, .clk_cfg = LEDC_AUTO_CLK,
+        .timer_num = LEDC_TIMER_1, .freq_hz = BACKLIGHT_HZ, .clk_cfg = LEDC_AUTO_CLK,
     };
     const ledc_channel_config_t channel = {
         .gpio_num = LCD_BACKLIGHT, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1,
@@ -148,6 +185,8 @@ bool panel_init(void)
 {
 #if defined(POKELDN_DISPLAY_SZPI)
     if (!board_szpi_start()) return false;
+#elif defined(POKELDN_DISPLAY_STICKS3)
+    if (!board_sticks3_start()) return false;
 #endif
     const gpio_config_t io = {
         .pin_bit_mask = (LCD_CS >= 0 ? 1ULL << LCD_CS : 0) | (LCD_RST >= 0 ? 1ULL << LCD_RST : 0) |
@@ -179,9 +218,9 @@ bool panel_init(void)
     vTaskDelay(pdMS_TO_TICKS(120));
     ok = ok && command(0x3a, &rgb565, 1) && command(0x36, &madctl, 1) &&
          command(0x21, NULL, 0) && window(0, 0, LCD_W, LCD_H);   /* 0x21: these IPS modules need inversion */
-    for (int i = 0; i < SCREEN_W * SCALE * SCALE; ++i) s_rows[i] = DARK;
+    for (int i = 0; i < OUT_W * ROWS; ++i) s_rows[i] = DARK;
     for (size_t left = LCD_W * LCD_H; ok && left; ) {
-        const size_t n = left < SCREEN_W * SCALE * SCALE ? left : SCREEN_W * SCALE * SCALE;
+        const size_t n = left < OUT_W * ROWS ? left : OUT_W * ROWS;
         ok = send(s_rows, n * 2);
         left -= n;
     }
@@ -196,15 +235,15 @@ void panel_present(const uint8_t *frame)
 {
     if (s_any_shown && !memcmp(frame, s_shown, SCREEN_BYTES)) return;
     select_panel(true);
-    bool ok = window(LEFT, TOP, SCREEN_W * SCALE, SCREEN_H * SCALE);
+    bool ok = window(LEFT, TOP, OUT_W, OUT_H);
     for (int y = 0; ok && y < SCREEN_H; ++y) {
         for (int x = 0; x < SCREEN_W; ++x) {
             const uint16_t colour = fb_get(frame, x, y) ? LIT : DARK;
-            for (int k = 0; k < SCALE; ++k) s_rows[x * SCALE + k] = colour;
+            for (int k = EDGE(x, OUT_W, SCREEN_W); k < EDGE(x + 1, OUT_W, SCREEN_W); ++k) s_rows[k] = colour;
         }
-        for (int k = 1; k < SCALE; ++k)
-            memcpy(s_rows + k * SCREEN_W * SCALE, s_rows, SCREEN_W * SCALE * sizeof(s_rows[0]));
-        ok = send(s_rows, sizeof(s_rows));
+        const int rows = EDGE(y + 1, OUT_H, SCREEN_H) - EDGE(y, OUT_H, SCREEN_H);
+        for (int k = 1; k < rows; ++k) memcpy(s_rows + k * OUT_W, s_rows, OUT_W * sizeof(s_rows[0]));
+        ok = send(s_rows, rows * OUT_W * sizeof(s_rows[0]));
     }
     select_panel(false);
     memcpy(s_shown, frame, SCREEN_BYTES);

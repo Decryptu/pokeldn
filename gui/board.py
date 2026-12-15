@@ -59,7 +59,8 @@ FIRMWARE_PAD_ESP32 = os.path.join(ROOT, "gui", "firmware", "pokeldn-pad.bin")
 # the kind is radio_NAME.
 FIRMWARE_SCREEN = {"radio_e32r40t": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-e32r40t.bin"),
                    "radio_ideaspark19": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-ideaspark19.bin"),
-                   "radio_szpi": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-szpi.bin")}
+                   "radio_szpi": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-szpi.bin"),
+                   "radio_sticks3": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-sticks3.bin")}
 
 
 
@@ -81,10 +82,33 @@ FIRMWARES = (
     Firmware("radio_e32r40t", tr('board.wireless_e32r40t', 'Wireless, 4-inch screen'), tr('board.wireless_e32r40t_summary', 'The radio for the E32R40T board, its 4-inch screen showing each trade and Mystery Gift.'), "monitor", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_ideaspark19", tr('board.wireless_ideaspark19', 'Wireless, 1.9-inch screen'), tr('board.wireless_ideaspark19_summary', 'The radio for the ideaspark ESP32 board, its 1.9-inch screen showing each trade and Mystery Gift.'), "monitor", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_szpi", tr('board.wireless_szpi', 'Wireless, 2-inch screen and speaker'), tr('board.wireless_szpi_summary', 'The radio for the LCKFB szpi ESP32-S3 board, its 2-inch screen showing each trade and Mystery Gift, with sounds.'), "monitor", ("ESP32-S3",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
+    Firmware("radio_sticks3", tr('board.wireless_sticks3', 'Wireless, 1.14-inch screen and speaker'), tr('board.wireless_sticks3_summary', 'The radio for the M5Stack StickS3, its 1.14-inch screen showing each trade and Mystery Gift, with sounds.'), "monitor", ("ESP32-S3",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("pad", tr('board.controller_31df66', 'Controller'), tr('board.the_board_is_a_controller_for_the_switch_this_computer__6feaec', 'The board is a controller for the Switch: this computer presses its buttons and plays macros from the Control page.'), "joystick", ("ESP32-S3", "ESP32"),
              tr('board.a_controller_for_the_switch_889ffc', 'a controller for the Switch')),
 )
 FIRMWARE_BY_KIND = {f.kind: f for f in FIRMWARES}
+
+
+def _plugin_firmwares() -> dict[str, tuple[Firmware, str]]:
+    """The builds plugins add (docs/plugins.md, A board firmware), with their images."""
+    from pokeldn import plugins
+    added = {}
+    for fw in plugins.firmwares():
+        by = tr('games.plugin_c37b59', 'Plugin: {value0}', value0=next((p.name for p in plugins.load() if p.id == fw.plugin), fw.plugin))
+        added[f"radio_{fw.display}"] = (Firmware(f"radio_{fw.display}", fw.name, f"{by}. {fw.summary}".strip(), "monitor",
+                                                 (fw.chip,), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')), fw.image)
+    return added
+
+
+def firmwares() -> tuple[Firmware, ...]:
+    """Every firmware the Board page lists: the app's, then the plugins'."""
+    return (*FIRMWARES, *(fw for fw, _ in _plugin_firmwares().values()))
+
+
+def firmware_of(kind: str) -> Firmware | None:
+    return FIRMWARE_BY_KIND.get(kind) or _plugin_firmwares().get(kind, (None, ""))[0]
+
+
 CHIP_NAMES = {"esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3", "esp32c3": "ESP32-C3", "esp32c6": "ESP32-C6"}
 
 
@@ -95,6 +119,8 @@ def image_for(kind: str, chip: str) -> str:
         return FIRMWARE_BLE[chip]
     if kind in FIRMWARE_SCREEN:
         return FIRMWARE_SCREEN[kind]
+    if added := _plugin_firmwares().get(kind):
+        return added[1]
     return bundled_firmware(chip)
 
 
@@ -122,13 +148,27 @@ def image_version(path: str) -> str:
 PROJECTS = {"pokeldn_radio": "radio", "pokeldn_pad": "pad"}   # firmware/*/CMakeLists.txt project()
 
 
+def image_kind(path: str) -> str:
+    """The firmware kind in an image: its project, and for a radio the link= and display= words its INFO
+    text is built with (firmware radio.c send_info). "" for an image that is not pokeldn's."""
+    kind = PROJECTS.get(image_info(path)[0], "")
+    if kind != "radio":
+        return kind
+    with open(path, "rb") as f:
+        info = re.search(rb"pokeldn-radio esp32\w* version=%s[^\0]*", f.read(IMAGE_BYTES))
+    words = info[0].decode(errors="replace").split() if info else []
+    display = next((w[8:] for w in words if w.startswith("display=")), "")
+    return "radio_ble" if "link=ble" in words else f"radio_{display}" if display else "radio"
+
+
 def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(n) if n.isdigit() else 0 for n in re.split(r"[.\-]", version)) if version else ()
 
 
 def update_for(installed: str, kind: str, chip: str) -> str:
     """The included version when it is newer than the installed one, else ""."""
-    if kind not in FIRMWARE_BY_KIND or chip not in FIRMWARE_BY_KIND[kind].chips:
+    fw = firmware_of(kind)
+    if fw is None or chip not in fw.chips:
         return ""
     included = image_version(image_for(kind, chip))
     return included if installed and version_key(included) > version_key(installed) else ""
@@ -443,8 +483,9 @@ def flash(port: str, firmware: str = "", kind: str = "radio", from_loader: bool 
         pad_image = FIRMWARE_PAD if chip.CHIP_NAME == "ESP32-S3" else FIRMWARE_PAD_ESP32
         if kind == "radio_ble" and chip.CHIP_NAME not in FIRMWARE_BLE:
             raise esptool.FatalError(tr('board.bluetooth_firmware_chips', 'The Bluetooth firmware is built for an ESP32 or an ESP32-C6, not an {value0}.', value0=chip.CHIP_NAME))
-        if kind in FIRMWARE_SCREEN and chip.CHIP_NAME not in FIRMWARE_BY_KIND[kind].chips:
-            raise esptool.FatalError(tr('board.screen_firmware_chips', 'The {value0} firmware is built for an {value1}, not an {value2}.', value0=FIRMWARE_BY_KIND[kind].name, value1=FIRMWARE_BY_KIND[kind].chips[0], value2=chip.CHIP_NAME))
+        fw = firmware_of(kind)
+        if kind not in ("radio", "pad", "radio_ble") and chip.CHIP_NAME not in fw.chips:
+            raise esptool.FatalError(tr('board.screen_firmware_chips', 'The {value0} firmware is built for an {value1}, not an {value2}.', value0=fw.name, value1=fw.chips[0], value2=chip.CHIP_NAME))
         path = firmware or (pad_image if kind == "pad" else image_for(kind, chip.CHIP_NAME))
         if not os.path.isfile(path):
             raise esptool.FatalError(tr('board.missing_firmware_for_c62c63', 'Missing firmware for {value0}: {value1}', value0=chip.CHIP_NAME, value1=path))
@@ -504,7 +545,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=tr('board.flash_pokeldn_firmware_for_the_connected_chip_6c0357', 'Flash pokeldn firmware for the connected chip.'))
     parser.add_argument("--port", required=True)
     parser.add_argument("--firmware", default="", help=tr('board.custom_merged_image_default_bundled_firmware_8495cf', 'custom merged image; default: bundled firmware'))
-    parser.add_argument("--kind", choices=tuple(FIRMWARE_BY_KIND), default="radio",
+    parser.add_argument("--kind", choices=tuple(f.kind for f in firmwares()), default="radio",
                         help=tr('board.radio_wireless_trades_pad_the_s3_as_a_switch_controller_04c7e1', 'radio: wireless trades; pad: the S3 as a Switch controller'))
     parser.add_argument("--from-loader", action="store_true",
                         help=tr('board.the_controller_firmware_already_restarted_the_board_int_fc7961', 'the controller firmware already restarted the board into its ROM loader'))

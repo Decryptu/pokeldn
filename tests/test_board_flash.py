@@ -40,10 +40,11 @@ BOOTLOADERS = {
     (2, b"pokeldn-radio esp32 version=2.0.0 idf=v6.1", "2.0.0", False, False, "radio"),
     # What a XIAO ESP32C6 running the Bluetooth build answered over USB.
     (1, b"pokeldn-radio esp32c6 version=1.6.2 idf=v6.1-dirty link=ble", "1.6.2", True, True, "radio_ble"),
-    # radio.c send_info in a POKELDN_DISPLAY=E32R40T, IDEASPARK19 and SZPI build.
+    # radio.c send_info in a POKELDN_DISPLAY=E32R40T, IDEASPARK19, SZPI and STICKS3 build.
     (1, b"pokeldn-radio esp32 version=1.7.0 idf=v6.1 display=e32r40t", "1.7.0", True, False, "radio_e32r40t"),
     (1, b"pokeldn-radio esp32 version=1.7.0 idf=v6.1 display=ideaspark19", "1.7.0", True, False, "radio_ideaspark19"),
     (1, b"pokeldn-radio esp32s3 version=1.7.0 idf=v6.1 display=szpi", "1.7.0", True, False, "radio_szpi"),
+    (1, b"pokeldn-radio esp32s3 version=1.7.0 idf=v6.1 display=sticks3", "1.7.0", True, False, "radio_sticks3"),
 ])
 def test_identify_preserves_release_and_protocol_across_serial(monkeypatch, protocol, text, release, compatible, ble,
                                                                kind):
@@ -387,6 +388,28 @@ def test_a_screen_board_is_offered_its_own_image_and_never_the_plain_one(tmp_pat
     assert board.image_for("radio_e32r40t", "ESP32") == screen
     # a build for a screen this app does not know is offered nothing
     assert Facts("COM4", kind="radio_other", version="1.7.0", chip="ESP32", state="ready").update == ""
+
+
+@pytest.mark.parametrize("info, project, kind", [
+    (b"pokeldn-radio esp32 version=%s idf=v6.1", b"pokeldn_radio", "radio"),
+    (b"pokeldn-radio esp32c6 version=%s idf=v6.1 link=ble", b"pokeldn_radio", "radio_ble"),
+    (b"pokeldn-radio esp32s3 version=%s idf=v6.1 display=sticks3", b"pokeldn_radio", "radio_sticks3"),
+    (b"", b"pokeldn_pad", "pad"),
+    (b"", b"blink", ""),
+])
+def test_an_image_file_says_which_board_it_is_for(tmp_path, info, project, kind):
+    """Installed from a file, a screen or Bluetooth build was taken for the plain one and the page then
+    said the board runs a different firmware."""
+    path = _app_image(tmp_path / "file.bin", project, b"1.0.0")
+    with open(path, "ab") as out:
+        out.write(b"\0" + info + b"\0other")
+    assert board.image_kind(path) == kind
+
+
+def test_the_screen_builds_are_the_displays_a_plugin_may_not_take():
+    from pokeldn.ldn import esp32
+    assert {f"radio_{d}" for d in esp32.DISPLAYS} == set(board.FIRMWARE_SCREEN)
+    assert set(board.FIRMWARE_SCREEN) <= set(board.FIRMWARE_BY_KIND)
 
 
 def test_a_board_that_never_takes_a_write_ends_the_check(monkeypatch):
