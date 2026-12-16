@@ -12,6 +12,7 @@ from pokeldn import gen8, gen9, pokemon
 from pokeldn.app import command
 from pokeldn.app.catalog import GAMES
 from pokeldn.app.settings import Settings
+from pokeldn.lgpe import pb7
 from pokeldn.pla import pokemon as pa8
 from pokeldn.swsh import wc8
 
@@ -739,7 +740,8 @@ def test_every_scarlet_violet_mystery_gift_pokemon_is_made_for_a_trade(service, 
 
 def test_a_sword_shield_gift_is_met_while_its_card_was_given(service):
     """The met date (docs/gift_simulated.md): the day services/pkhex/GiftDates.cs names where PKHeX holds no window,
-    still on the copy the host offers under a new PID. A Poke Ball Plus's Mew has no such day."""
+    both in Mystery Gift – Simulated and in Link Trade's Make builder, still on the copy the host offers under a new
+    PID. A Poke Ball Plus's Mew has no such day."""
     events = {e["key"]: e for e in service.gift_events("swsh", TRAINER)}
     assert {key for key, e in events.items() if not e["date"]} == {"2001-151-0"}
     assert {key: events[key]["date"] for key in ("1627-25-1", "1634-25-9", "1639-888-0", "0001-145-1")} == {
@@ -749,6 +751,47 @@ def test_a_sword_shield_gift_is_met_while_its_card_was_given(service):
         raw = Path(pokemon.prepare_file("swsh", built["file"], fresh=True)).read_bytes()
         assert built["legal"] and service.check_bytes("swsh", raw)["legal"], event["title"]
         if event["date"] and event["card_id"] < 9000:      # PKHeX picks the day inside its own windows
+            year, month, day = gen8.read(gen8.load(raw))["met_date"]
+            assert f"20{year:02}-{month:02}-{day:02}" == event["date"], event["title"]
+    # Link Trade's Make builder picks the same WC8 encounters for shiny-locked legends and Cap Pikachu.
+    for expected, kwargs in (
+        ("2021-10-22", dict(species=888, shiny=True)),
+        ("2021-10-22", dict(species=889, shiny=True)),
+        ("2022-09-16", dict(species=890, shiny=True)),
+        ("2020-09-29", dict(species=25, options={"form": 1})),
+    ):
+        made = service.make("swsh", trainer=TRAINER, **kwargs)
+        raw = Path(pokemon.prepare_file("swsh", made["file"], fresh=True)).read_bytes()
+        assert made["legal"] and service.check_bytes("swsh", raw)["legal"]
+        year, month, day = gen8.read(gen8.load(raw))["met_date"]
+        assert f"20{year:02}-{month:02}-{day:02}" == expected
+
+
+def test_lets_go_and_bdsp_gifts_are_met_while_their_cards_were_given(service):
+    """The met date (docs/gift_simulated.md) for Let's Go (WB7) and BDSP (WB8): every dated card gets its opening day
+    in both Mystery Gift – Simulated and Make; Poke Ball Plus's Mew in Let's Go has no such day."""
+    lgpe_events = {e["key"]: e for e in service.gift_events("lgpe", TRAINER)}
+    assert {key for key, e in lgpe_events.items() if not e["date"]} == {"2001-151-0"}
+    for key, event in lgpe_events.items():
+        built = service.gift_event("lgpe", key, TRAINER)
+        raw = base64.b64decode(built["data"])
+        assert built["legal"] and service.check_bytes("lgpe", raw)["legal"], event["title"]
+        if event["date"] and event["card_id"] < 9000:
+            year, month, day = pb7.decrypt(raw[:pb7.BOX_SIZE])[0xD4:0xD7]
+            assert f"20{year:02}-{month:02}-{day:02}" == event["date"], event["title"]
+    # Link Trade's Make builder picks a WB7 card for LGPE's Celebrate Chansey when asked.
+    made_lgpe = service.make("lgpe", species=113, trainer=TRAINER, options={"moves": [606]})
+    assert made_lgpe["legal"]
+    year, month, day = pb7.decrypt(Path(made_lgpe["file"]).read_bytes()[:pb7.BOX_SIZE])[0xD4:0xD7]
+    assert f"20{year:02}-{month:02}-{day:02}" == "2018-11-16"
+
+    bdsp_events = {e["key"]: e for e in service.gift_events("bdsp", TRAINER)}
+    assert {key for key, e in bdsp_events.items() if not e["date"]} == set()
+    for key, event in bdsp_events.items():
+        built = service.gift_event("bdsp", key, TRAINER)
+        raw = Path(pokemon.prepare_file("bdsp", built["file"], fresh=True)).read_bytes()
+        assert built["legal"] and service.check_bytes("bdsp", raw)["legal"], event["title"]
+        if event["card_id"] < 9000:
             year, month, day = gen8.read(gen8.load(raw))["met_date"]
             assert f"20{year:02}-{month:02}-{day:02}" == event["date"], event["title"]
 
@@ -785,8 +828,9 @@ def test_lgpe_gifts_carry_the_trainer_id_the_game_shows_and_a_number_finds_one_c
 
     events = service.gift_events("lgpe", TRAINER)
     assert {e["key"]: (e["ot"], e["trainer_id"]) for e in events} == LGPE_GIFT_TRAINERS
-    assert events[0]["key"] == "9028-808-0" and events[0]["date"]
-    assert [e["card_id"] for e in events[1:]] == sorted(e["card_id"] for e in events[1:])
+    dated = [e for e in events if e["date"]]
+    assert [e["date"] for e in dated] == sorted((e["date"] for e in dated), reverse=True)
+    assert [e["key"] for e in events[len(dated):]] == ["2001-151-0"]
 
     def found(*words):
         return {e["key"] for e in events if matches(e, list(words))}

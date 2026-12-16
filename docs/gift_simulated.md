@@ -60,10 +60,13 @@ Two HOME gifts need fixes in `services/pkhex/Program.cs`:
 ### The met date
 
 A gift PKHeX holds a distribution window for is met inside it; PKHeX dates the others today. For
-Sword/Shield, `services/pkhex/GiftDates.cs` gives those the day their distribution opened, from
-Serebii's event pages ([2019](https://www.serebii.net/events/2019.shtml),
+Let's Go, Sword/Shield and Brilliant Diamond/Shining Pearl, `services/pkhex/GiftDates.cs` gives
+those the day their distribution opened, from Serebii's event pages
+([2018](https://www.serebii.net/events/2018.shtml),
+[2019](https://www.serebii.net/events/2019.shtml),
 [2020](https://www.serebii.net/events/2020.shtml), [2021](https://www.serebii.net/events/2021.shtml),
 [2022](https://www.serebii.net/events/2022.shtml),
+[2024](https://www.serebii.net/events/2024.shtml), [2025](https://www.serebii.net/events/2025.shtml),
 [serial codes](https://www.serebii.net/swordshield/serialcode.shtml)), matched by species, level and
 the card's trainer ID. Where those pages disagree, the table takes the day that fits:
 
@@ -74,8 +77,10 @@ the card's trainer ID. Where those pages disagree, the table takes the day that 
 | Gigantamax Coalossal and Lapras (115, 116), World Hobby Fair | 21 December 2019 and 19 January 2020 | 19 January |
 | Dialga and Palkia (144) | 25 and 26 August 2022 | 26 August |
 
-Mew (2001) comes from a Poke Ball Plus, not a dated distribution, and keeps today. A card redeemed
-over local wireless takes the console's date instead ([The card's date](swsh_gift.md#the-cards-date)).
+Both Mystery Gift – Simulated (`gift_event`) and Link Trade's Pokemon builder (`make`) apply the
+same dates whenever an encounter is a `MysteryGift`. Mew (2001) in Let's Go and Sword/Shield comes
+from a Poke Ball Plus, not a dated distribution, and keeps today. A card redeemed over local
+wireless takes the console's date instead ([The card's date](swsh_gift.md#the-cards-date)).
 
 ## The copy a trade offers
 

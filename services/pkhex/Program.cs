@@ -628,6 +628,8 @@ static partial class Program
                     for (int roll = 0, tries = 0; roll < 8 && tries < 64 && built is null; tries++)
                     {
                         var rolled = convertible.ConvertToPKM(trainer, criteria);
+                        if (convertible is MysteryGift gift)
+                            ApplyGiftFixes(gift, rolled);
                         if (rolled is PK3 unown && convertible is EncounterSlot3 { Species: (ushort)PKHeX.Core.Species.Unown } tanoby)
                             Tanoby(unown, tanoby, form, shiny, criteria);
                         if (level != 0 && rolled.CurrentLevel > level && rolled.GetType() == blank.GetType())
@@ -1040,7 +1042,11 @@ static partial class Program
                 foreach (var encounter in Encounters(template, trainer, ReadOnlyMemory<ushort>.Empty, versions))
                     if (encounter is IEncounterConvertible convertible && !encounter.IsEgg
                         && convertible.ConvertToPKM(trainer) is var pk && pk.GetType() == blank.GetType())
+                    {
+                        if (convertible is MysteryGift gift)
+                            ApplyGiftFixes(gift, pk);
                         return pk;
+                    }
                 return null;
             }
             var made = Base(blank);
@@ -1921,7 +1927,7 @@ static partial class Program
         static string GiftKey(MysteryGift gift) => $"{gift.CardID:0000}-{gift.Species}-{gift.Form}"
                                                    + (gift is ITeraTypeReadOnly tera ? $"-{(int)tera.TeraType}" : "");
 
-        // The day a card's distribution opened, where PKHeX holds it or, for Sword/Shield, GiftDates does.
+        // The day a card's distribution opened, where PKHeX holds it or GiftDates does.
         static DateOnly? GiftDate(MysteryGift gift)
         {
             var window = default(DistributionWindow);
@@ -1937,7 +1943,7 @@ static partial class Program
             };
             if (known && window.Start.Year > 1)
                 return window.Start;
-            return gift is WC8 ? GiftDates.Opened(GiftKey(gift)) : null;
+            return GiftDates.Opened(gift, GiftKey(gift));
         }
 
         // The game's Mystery Gift Pokemon, each made as the request's trainer would receive it: its OT, trainer ID and
@@ -2212,16 +2218,25 @@ static partial class Program
                 for (var roll = 0; roll < 8; roll++)
                 {
                     pk = gift.ConvertToPKM(receiver, EncounterCriteria.Unrestricted);
-                    // PKHeX dates a card it holds no window for today.
-                    if (gift is WC8 && GiftDates.Opened(GiftKey(gift)) is { } opened)
-                        pk.MetDate = opened;
-                    SetHomeIVs(gift, pk);
+                    ApplyGiftFixes(gift, pk);
                     la = MendGift(pk, receiver);
                     if (Accepted(pk, la))
                         return (pk, la);
                 }
             }
             return (pk!, la!);
+        }
+
+        static void ApplyGiftFixes(MysteryGift gift, PKM pk)
+        {
+            // PKHeX dates a card it holds no window for today.
+            if (GiftDates.Opened(gift, GiftKey(gift)) is { } opened)
+            {
+                pk.MetDate = opened;
+                if (pk is PB7 pb7)
+                    pb7.ReceivedDate = opened;
+            }
+            SetHomeIVs(gift, pk);
         }
 
         // HOME's Legends Z-A starters (cards 9031-9033) have three perfect IVs and 20 in the rest, as PKHeX's check expects

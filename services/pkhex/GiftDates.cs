@@ -1,12 +1,49 @@
 using System.Globalization;
+using PKHeX.Core;
 
-// The day each Sword/Shield Mystery Gift Pokemon's distribution opened, for the cards PKHeX holds no window for, under
-// GiftEvents' key (docs/gift_simulated.md, The met date). From Serebii's event pages; where its pages disagree, the day
-// both allow. Poke Ball Plus's Mew (2001) has no window and is left out.
+// The day each Mystery Gift Pokemon's distribution opened, for the cards PKHeX holds no window for, under GiftEvents'
+// key (docs/gift_simulated.md, The met date). From Serebii's event pages; where its pages disagree, the day both allow.
+// Poke Ball Plus's Mew (2001) in Let's Go and Sword/Shield has no window and is left out.
 static class GiftDates
 {
-    public static DateOnly? Opened(string key) => SwordShield.TryGetValue(key, out var day)
-        ? DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+    public static DateOnly? Opened(MysteryGift gift, string key)
+    {
+        var table = gift switch
+        {
+            WB7 => LetsGo,
+            WC8 => SwordShield,
+            WB8 => BrilliantDiamondShiningPearl,
+            _ => null,
+        };
+        return table is not null && table.TryGetValue(key, out var day)
+            ? DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+    }
+
+    static readonly Dictionary<string, string> LetsGo = new()
+    {
+        ["0001-113-0"] = "2018-11-16",
+        ["0002-150-0"] = "2019-04-12",
+        ["0004-98-0"] = "2019-10-04",
+        ["0501-133-0"] = "2019-05-11",
+        ["0501-25-0"] = "2019-05-11",
+        ["0502-150-0"] = "2019-08-09",
+        ["0503-150-0"] = "2019-11-04",
+        ["1001-133-0"] = "2019-05-01",
+        ["1001-25-0"] = "2019-05-01",
+        ["1006-150-0"] = "2020-09-30",
+        ["1501-808-0"] = "2024-10-26",
+        ["1502-809-0"] = "2025-02-27",
+        ["1503-24-0"] = "2025-01-29",
+    };
+
+    static readonly Dictionary<string, string> BrilliantDiamondShiningPearl = new()
+    {
+        ["0138-440-0"] = "2021-11-01",
+        ["0151-35-0"] = "2022-09-03",
+        ["0203-393-0"] = "2022-02-05",
+        ["1201-486-0"] = "2022-06-01",
+        ["1202-393-0"] = "2022-06-01",
+    };
 
     static readonly Dictionary<string, string> SwordShield = new()
     {
