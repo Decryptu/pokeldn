@@ -1,18 +1,18 @@
-# pokeldn 0.71.1
+# pokeldn 0.72.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- Event Pokemon built in Link Trade (such as shiny Zacian, shiny Zamazenta, shiny Eternatus and the
-  cap Pikachu in Sword/Shield) now carry the day their original distribution opened instead of today's
-  date, matching Mystery Gift – Simulated.
-- Let's Go, Pikachu!/Eevee! (13 gifts) and Brilliant Diamond/Shining Pearl (5 gifts) now also carry
-  their original distribution open date in both Mystery Gift – Simulated and Link Trade, with Let's Go's
-  received date kept in sync. Only Poke Ball Plus's Mew has no fixed distribution window.
-- Link Trade's Pokemon builder now shares the same gift fixes as Mystery Gift – Simulated, including
-  HOME's IV spread on Legends Z-A's HOME starter gifts.
+- **Bad Apple!! in FireRed and LeafGreen**: a new Mystery Gift preset streams the full 3m39s Bad Apple!!
+  video and 4-channel GBA hardware PSG chiptune audio into the unused ROM tail (`0x08F40000`) and binds
+  Mom in Pallet Town in a single resumable session (~8 minutes for the bundled 56 KiB payload).
+- Talking to Mom opens a **Pallet Town Cutout** overlay where Mom's house stays live underneath the moving
+  silhouettes; press **SELECT** during playback to cycle between Pallet Town Cutout, Classic B&W, FireRed
+  Crimson and Game Boy Green, and **B** or **START** to return cleanly to Pallet Town.
+- `tools/frlg/bad_apple.py` and `--bad-apple [PAYLOAD]` also support building and streaming custom higher-res
+  (`56×40` @ 15 fps) payloads.
 
 The radio firmware stays at 1.14.0; the controller firmware stays at 1.3.0.
 

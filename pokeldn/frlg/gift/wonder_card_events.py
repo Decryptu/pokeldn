@@ -1097,6 +1097,53 @@ RESIDENT_SAVE_GIFT = _per_build(RESIDENT_SAVE_GIFT,
                                 lambda build: build_resident_save_script(build=build))
 
 
+GIFT_BAD_APPLE = "bad-apple"
+
+# 24-byte THUMB guard stub: checks *(u32 *)0x08F40000 == 0x41444142 ("BADA") and tail-branches
+# to 0x08F40005 (asm/bad-apple.s), or returns cleanly if the ROM tail is not loaded.
+#   ldr r0, =0x08F40000; ldr r1, [r0]; ldr r2, =0x41444142; cmp r1, r2; bne 1f;
+#   adds r0, #5; bx r0; 1: bx lr; .word 0x08F40000, 0x41444142
+BAD_APPLE_GUARD_STUB = bytes.fromhex("03480168034a914201d10530004770470000f40842414441")
+
+
+def build_bad_apple_script(**kwargs):
+    """MOM runs the Bad Apple!! player loaded at 0x08F40000 (tools/frlg/bad_apple.py)."""
+    field_script = (native_script.stage(BAD_APPLE_GUARD_STUB)
+                    + native_script.callnative_at(native_script.SCRATCH)
+                    + bytes([native_script.SCR_END]))
+    return build_mevent_npc_script(field_script=field_script, **_at_mom(kwargs))
+
+
+BAD_APPLE_GIFT = WonderGift(
+    slug=GIFT_BAD_APPLE,
+    card=WonderCardSpec(
+        icon_species=SPECIES_CLEFAIRY_MEVENT,
+        title="BAD APPLE!!",
+        subtitle="Shadow art at home",
+        body=(
+            "Talk to your MOM in PALLET",
+            "TOWN to play Bad Apple!!",
+            "Press B or START to exit.",
+        ),
+        footer1="pokeldn",
+        default_flag_id=SAVE_LOADER_FLAG_ID,
+    ),
+    intro_message=(
+        "Thank you for using the MYSTERY\n"
+        "GIFT System."),
+    event=GiftSpec(repeatable=True),
+    delivery=DeliveryPlan(delivery=(
+        DeliveryStage(
+            Message(
+                "Talk to your MOM in PALLET TOWN\n"
+                "to watch Bad Apple!!"),
+        ),
+    )),
+    completed_message="Talk to your MOM at home.",
+    mevent=build_bad_apple_script(),
+)
+
+
 GIFT_RNG_SHINY_HUNT = "rng-shiny-hunt"
 RNG_SHINY_HUNT_FLAG_ID = 1012
 

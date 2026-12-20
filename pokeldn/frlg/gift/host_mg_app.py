@@ -571,6 +571,54 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
         return self.delivery_succeeded
 
 
+class BadAppleHostApplication(MysteryGiftHostApplication):
+    """Stream a Bad Apple!! ROM-tail payload to 0x08F40000 and bind Mom's RAM script in one session."""
+
+    ACTIVITY_NOUN = "Bad Apple transfer"
+
+    def __init__(self, config, *, payload, **kwargs):
+        super().__init__(config, **kwargs)
+        self.payload = payload
+
+    def _build_plan(self):
+        return None
+
+    def _progress(self, done, total):
+        progress.show(done, total, "Writing Bad Apple!!", "items")
+        print(f"[bad-apple] {done} of {total} blocks", flush=True)
+
+    def _build_engine(self, link_player, timing):
+        from pokeldn.frlg.gift import bad_apple_transfer
+        server = bad_apple_transfer.BadAppleTransferServer(
+            self.payload, progress=self._progress, log=self.log,
+            expect_console=getattr(self.config, "expect_console", None))
+        return HostMysteryGiftEngine(server=server, link_player=link_player,
+                                     trust_pia=self.config.trust_pia, timing=timing, log=self.log)
+
+    def _log_identity(self, link_player):
+        blocks = len(self.payload) // 0x1000
+        self.info(f"Bad Apple!!: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + Mom trigger.")
+        _log_advertised_activity(self)
+
+    def _hosting_instructions(self):
+        return "Hosting Bad Apple!!. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
+
+    def _screen_card(self):
+        return "Mystery Gift", "Bad Apple!!", None
+
+    def run(self):
+        HostApplication.run(self)
+        engine = self.session.activity if self.session is not None else None
+        outcome = getattr(getattr(engine, "server", None), "outcome", None)
+        self.delivery_succeeded = outcome == "ready"
+        print({"ready": "Bad Apple!! is loaded and Mom is bound. Talk to MOM in Pallet Town!",
+               "not-written": "Bad Apple!! could not be written. Starting again resumes from "
+                              "blocks already on the console.",
+               "refused": "Nothing was written: see the log for why."}.get(
+            outcome, "The link dropped. Starting again resumes from blocks already written."))
+        return self.delivery_succeeded
+
+
 class SaveTransferHostApplication(MysteryGiftHostApplication):
     """Save backup or restore over Wonder Cards -> Friend [save_transfer.py]: no card is sent and
     none is replaced. `backup` is where the backed-up .sav goes, `restore` the .sav to write."""

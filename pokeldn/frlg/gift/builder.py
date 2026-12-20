@@ -472,6 +472,13 @@ PRESETS = (
            when="First send boosts saved in your game, using Save boosts for later when available. "
                 "Then send this gift. After each restart, talk to Mom at home in Pallet Town to turn the "
                 "boosts back on. Send this gift again if you receive another Wonder Card."),
+    Preset("bad-apple", "Bad Apple!! (video + 4-ch audio)", BOOSTS,
+           "Plays the full 3m39s Bad Apple!! video with 4-channel GBA chiptune audio as a Pallet Town "
+           "cutout portal when you talk to Mom (SELECT cycles styles; ~8 min transfer, resumable).",
+           ("--bad-apple", "compact"),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while the 56 KiB payload "
+                "transfers (~8 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
+                "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
           "Shows both IDs in the Session log: your Trainer Card's ID and the normally hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
