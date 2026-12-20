@@ -522,9 +522,10 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
 
     ACTIVITY_NOUN = "ROM transfer"
 
-    def __init__(self, config, *, image, live, boot=True, base=None, **kwargs):
+    def __init__(self, config, *, image, live, boot=True, base=None, patch_librfu=True, **kwargs):
         super().__init__(config, **kwargs)
         self.image, self.live, self.boot, self.base = image, live, boot, base
+        self.patch_librfu = patch_librfu
         self._shown = -1
 
     def _build_plan(self):
@@ -540,7 +541,8 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
     def _build_engine(self, link_player, timing):
         from pokeldn.frlg.gift import rom_transfer
         server = rom_transfer.RomTransferServer(
-            self.image, live=self.live, boot=self.boot, base=self.base, progress=self._progress, log=self.log,
+            self.image, live=self.live, boot=self.boot, base=self.base, patch_librfu=self.patch_librfu,
+            progress=self._progress, log=self.log,
             expect_console=getattr(self.config, "expect_console", None))
         return HostMysteryGiftEngine(server=server, link_player=link_player,
                                      trust_pia=self.config.trust_pia, timing=timing, log=self.log)

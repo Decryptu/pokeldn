@@ -479,6 +479,13 @@ PRESETS = (
            when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while the 56 KiB payload "
                 "transfers (~8 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
                 "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
+    Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
+           "Streams real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) over Mystery Gift "
+           "and boots straight into it. Your Pokemon save is untouched; closing the game restores FireRed/LeafGreen.",
+           ("--rom-transfer", "doom", "--rom-base", "none", "--rom-homebrew"),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (automatically "
+                "resumes if interrupted). When finished, the console reboots straight into DOOM. "
+                "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
           "Shows both IDs in the Session log: your Trainer Card's ID and the normally hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
