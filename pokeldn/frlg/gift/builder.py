@@ -479,13 +479,6 @@ PRESETS = (
            when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while the 56 KiB payload "
                 "transfers (~8 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
                 "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
-    Preset("kanto3d", "Kanto 3D (first-person overworld)", BOOSTS,
-           "Turns any live FireRed/LeafGreen map into a playable first-person 3D raycaster using the "
-           "game's own tiles, palettes, live NPCs and music. Press R+SELECT anywhere in Kanto!",
-           ("--kanto3d", "default"),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~3 s transfer, 12 KiB). Once it "
-                "saves, press R + SELECT anywhere in Kanto (or talk to Mom) to enter 3D mode. D-Pad "
-                "moves/turns, L/R strafes, A sprints, SELECT cycles view modes, B or START returns to 2D."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
           "Shows both IDs in the Session log: your Trainer Card's ID and the normally hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
@@ -496,6 +489,18 @@ PRESETS = (
           "six IVs (0-31) and EVs in the Session log. Saves a copy of the read data in Received.",
           "--buffer-script", "save-dump", "--dump-block", "sav1", "--dump-offset", "0x34", "--dump-size", "608"),
 )
+# On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.
+UNRELEASED = (
+    Preset("kanto3d", "Kanto 3D (first-person overworld)", BOOSTS,
+           "Turns any live FireRed/LeafGreen map into a playable first-person 3D raycaster using the "
+           "game's own tiles, palettes, live NPCs and music. Press R+SELECT anywhere in Kanto!",
+           ("--kanto3d", "default"),
+           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~4 min transfer, 24 KiB). Once it "
+                "saves, press R + SELECT anywhere in Kanto (or talk to Mom) to enter 3D mode. D-Pad "
+                "moves/turns, L/R strafes, B runs, A talks and reads, SELECT hides the map, START returns to 2D. "
+                "Doors, stairs and routes lead on into 3D. No wild Pokemon or trainer battles start in 3D."),
+)
+UNRELEASED_FLAGS = frozenset({"--kanto3d"})     # kept out of the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

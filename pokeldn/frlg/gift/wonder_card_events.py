@@ -1168,7 +1168,7 @@ KANTO3D_GIFT = WonderGift(
         body=(
             "Press R + SELECT anywhere in",
             "KANTO to switch into 3D mode!",
-            "B or START returns to 2D.",
+            "START brings you back to 2D.",
         ),
         footer1="pokeldn",
         default_flag_id=SAVE_LOADER_FLAG_ID,
@@ -1180,11 +1180,11 @@ KANTO3D_GIFT = WonderGift(
     delivery=DeliveryPlan(delivery=(
         DeliveryStage(
             Message(
-                "Press L + R anywhere in KANTO\n"
+                "Press R + SELECT in KANTO\n"
                 "to explore in 3D!"),
         ),
     )),
-    completed_message="Press L + R anywhere in KANTO.",
+    completed_message="Press R + SELECT in KANTO.",
     mevent=build_kanto3d_script(),
 )
 

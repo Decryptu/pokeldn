@@ -79,6 +79,7 @@ def owned_flags(tool) -> frozenset[str]:
     found = {"--gift-file"}
     if game in SAVE_GAMES:
         found |= {"--save-backup", "--save-restore", "--save-resume-dir"}
+    found |= getattr(module(game), "UNRELEASED_FLAGS", frozenset())
     for preset in module(game).PRESETS:
         variants = [preset.args]
         for member in getattr(preset, "members", ()):

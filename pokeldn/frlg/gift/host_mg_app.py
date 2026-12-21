@@ -620,7 +620,7 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
 
 
 class Kanto3DHostApplication(MysteryGiftHostApplication):
-    """Stream Kanto 3D to 0x08F40000, install the L+R resident toggle hook, and bind Mom."""
+    """Stream Kanto 3D to 0x08F40000, install the R+SELECT resident toggle hook, and bind Mom."""
 
     ACTIVITY_NOUN = "Kanto 3D transfer"
 
@@ -645,7 +645,7 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
 
     def _log_identity(self, link_player):
         blocks = (len(self.payload) + 0xFFF) // 0x1000
-        self.info(f"Kanto 3D: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + L+R hook + Mom trigger.")
+        self.info(f"Kanto 3D: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + R+SELECT hook + Mom trigger.")
         _log_advertised_activity(self)
 
     def _hosting_instructions(self):

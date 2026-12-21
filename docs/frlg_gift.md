@@ -288,6 +288,39 @@ Valid when the first 46 words are not all zero and the u32 is their sum [battle_
 bytes [battle_tower.c:1343]. `--gift visiting-trainer` sends card, RAM script and trainer together;
 with the same card held, the trainer alone.
 
+### Kanto 3D
+
+`--kanto3d` writes a first-person view of the live overworld (`asm/rom/kanto3d*.{c,s}`, 24 KiB) to
+`0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
+game is closed. R+SELECT in the field or a talk with Mom enters it; START leaves it.
+
+| Key | In 3D |
+|---|---|
+| Up, Down / Left, Right | walk / turn |
+| L, R | step sideways |
+| B | run |
+| A | talk, read, use what is in front |
+| SELECT | show or hide the map |
+
+Doors, stairs, exit mats and map edges are walked through by the 2D game, then 3D resumes. No wild
+encounter or trainer battle starts while in 3D.
+
+The engine borrows memory the idle field does not use and puts it back: the largest free block of the
+heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s packet queues in IWRAM.
+The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
+English cartridges only, whose variables sit `0xB0` higher.
+
+Measured 2026-12-21:
+
+- French FireRed in the Switch wrapper on a computer, over LDN: 6 blocks in about 200 s, the whole session about
+  220 s. 30 pages a second in Viridian and Cerulean, 50 to 60 in the Pokemon Center. A byte written to
+  Mode 4 VRAM fills both pixels, as on a GBA. Entered through Mom; R+SELECT was not pressed there. The
+  counters and closing walls were changed after that transfer and that build was written to the same
+  ROM copy through the GDB stub.
+- The 12 cartridge images offline, without the wrapper: enters, walks, leaves, returns to the field. 20 to 30 pages a second
+  outdoors, up to 58 in simple views (the first engine: 5 to 6.5).
+- Not run on a console.
+
 ## Wonder News
 
 `struct WonderNews` [global.h:646] is 444 bytes:

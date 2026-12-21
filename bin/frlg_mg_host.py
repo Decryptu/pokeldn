@@ -89,8 +89,8 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "tools/frlg/bad_apple.py) into 0x08F40000 and bind Mom's RAM script in one Mystery Gift session"))
     payload_group.add_argument(
         "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
-        help=("write Kanto 3D (bundled 8 KiB first-person raycaster by default, or a .pk3d from "
-              "tools/frlg/kanto3d.py) into 0x08F40000, install the L+R toggle hook, and bind Mom"))
+        help=("write Kanto 3D (bundled 23 KiB first-person raycaster by default, or a .pk3d from "
+              "tools/frlg/kanto3d.py) into 0x08F40000, install the R+SELECT toggle hook, and bind Mom"))
     payload_group.add_argument(
         "--rom-transfer", metavar="ROM",
         help=("write the .gba ROM into the console's ROM copy, then soft-reset into it; it lasts "

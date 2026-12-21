@@ -116,6 +116,16 @@ def test_every_preset_is_accepted_by_its_launcher(key, preset, monkeypatch, tmp_
         assert wc8.sealed(swsh_gift_host.build_record(swsh_gift_host.build_parser().parse_args(args)))
 
 
+def test_unreleased_features_stay_out_of_the_app():
+    from pokeldn.app import introspect
+    tool = TOOLS["frlg-gift"]
+    assert frlg.UNRELEASED_FLAGS <= {f.option for f in introspect.flags_of(tool.script)}
+    assert frlg.UNRELEASED_FLAGS <= gift_builder.owned_flags(tool)      # what All options leaves out
+    for preset in frlg.UNRELEASED:
+        assert preset.key not in frlg.PRESET
+        assert gift_builder.normalized("frlg", {"mode": "preset", "preset": preset.key})["preset"] in frlg.PRESET
+
+
 def test_a_customized_preset_keeps_what_the_registered_card_gives():
     state = frlg.PRESET["celebi"].state
     assert state["card"]["title"] == "CELEBI GIFT"

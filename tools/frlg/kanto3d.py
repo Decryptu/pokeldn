@@ -7,96 +7,79 @@ Usage:
 """
 
 import argparse
+import os
 import pathlib
-import struct
+import shutil
 import subprocess
+import sys
 import tempfile
 
-from pokeldn.frlg.rom import builds, custom_code
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC_C = ROOT / "asm" / "rom" / "kanto3d.c"
+sys.path.insert(0, str(ROOT))
+
+from pokeldn.frlg.gift import kanto3d_transfer  # noqa: E402
+from pokeldn.frlg.rom import builds, custom_code  # noqa: E402
+
+SRC = ROOT / "asm" / "rom"
 DEFAULT_OUT = ROOT / "pokeldn" / "frlg" / "data" / "kanto3d.pk3d"
 
-ROM_LOAD_ADDR = 0x08F40000
-HEADER_SIZE = 0x40
-CODE_ADDR = ROM_LOAD_ADDR + HEADER_SIZE
-MAGIC = b"PK3D"
+CODE_ADDR = kanto3d_transfer.CODE_ADDR
 
 CLANG_FLAGS = [
     "--target=armv4t-none-eabi",
-    "-mthumb",
-    "-O3",
+    "-mcpu=arm7tdmi",
     "-ffreestanding",
     "-fno-builtin",
+    "-fomit-frame-pointer",
+    "-fno-unwind-tables",
     "-nostdlib",
     "-Wall",
     "-Werror",
 ]
+# (source, extra flags): the set-up is THUMB from ROM, the renderer ARM copied to IWRAM.
+C_SOURCES = (("kanto3d.c", ("-mthumb", "-Os")), ("kanto3d-hot.c", ("-marm", "-O2")))
+ASM_SOURCES = ("kanto3d-spans.s", "kanto3d-rt.s")
 
 
-def compile_engine(source_path=SRC_C):
-    """Compile asm/rom/kanto3d.c into raw THUMB machine code linked at 0x08F40040."""
+def compile_engine(source_dir=SRC):
+    """Compile asm/rom/kanto3d*.{c,s} into raw machine code linked at 0x08F40040."""
     tools = custom_code.toolchain()
     ld = pathlib.Path(tools[1]).with_name("arm-none-eabi-ld")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         (tmp / "link.ld").write_text(
             f"SECTIONS {{ . = 0x{CODE_ADDR:08X}; "
-            ".text : { *(.text.entry) *(.text*) *(.rodata*) } "
-            "/DISCARD/ : { *(.data*) *(.bss*) *(.ARM.*) *(.comment) } }\n",
+            ".text : { *(.text.entry) *kanto3d.o(.text*) *kanto3d.o(.rodata*) *kanto3d-rt.o(.text*) "
+            ". = ALIGN(4); __hot_start = .; *kanto3d-hot.o(.text* .rodata*) *(.hot*) . = ALIGN(4); __hot_end = .; "
+            "__floor_start = .; *(.floor*) . = ALIGN(4); __floor_end = .; } "
+            "/DISCARD/ : { *(.ARM.*) *(.comment) *(.note*) } "
+            ".forbidden : { *(.data*) *(.bss*) *(COMMON) } "
+            "ASSERT(SIZEOF(.forbidden) == 0, \"writable data has no home\") "
+            f"ASSERT(__hot_end - __hot_start <= {kanto3d_transfer.IWRAM_BLOCK}, \"the renderer outgrew its IWRAM\") "
+            f"ASSERT(__floor_end - __floor_start <= {kanto3d_transfer.IWRAM_BLOCK_2 - 0x16C}, \"so did the floor\") }}\n",
             encoding="utf-8",
         )
-        subprocess.run(
-            ["clang", *CLANG_FLAGS, "-c", str(source_path), "-o", str(tmp / "kanto3d.o")],
-            check=True,
-        )
-        subprocess.run(
-            [str(ld), "-T", str(tmp / "link.ld"), str(tmp / "kanto3d.o"), "-o", str(tmp / "kanto3d.elf")],
-            check=True,
-        )
-        subprocess.run(
-            [tools[1], "-O", "binary", str(tmp / "kanto3d.elf"), str(tmp / "kanto3d.bin")],
-            check=True,
-        )
+        objects = []
+        for name, flags in C_SOURCES:
+            objects.append(str(tmp / name.replace(".c", ".o")))
+            subprocess.run(["clang", *CLANG_FLAGS, *flags, "-c", str(source_dir / name),
+                            "-o", objects[-1]], check=True)
+        for name in ASM_SOURCES:
+            objects.append(str(tmp / name.replace(".s", ".o")))
+            subprocess.run([tools[0], "-mcpu=arm7tdmi", "-mthumb-interwork", str(source_dir / name),
+                            "-o", objects[-1]], check=True)
+        subprocess.run([str(ld), "-z", "noexecstack", "-T", str(tmp / "link.ld"), *objects, "-o", str(tmp / "kanto3d.elf")],
+                       check=True)
+        subprocess.run([tools[1], "-O", "binary", str(tmp / "kanto3d.elf"), str(tmp / "kanto3d.bin")],
+                       check=True)
+        if os.environ.get("KANTO3D_ELF"):
+            shutil.copy(tmp / "kanto3d.elf", os.environ["KANTO3D_ELF"])
         return (tmp / "kanto3d.bin").read_bytes()
 
 
-def pack_header(build=None):
-    """Build the 64-byte Kanto3DHeader patched for `build` (defaults to French FireRed BPRF)."""
-    if build is None:
-        build = builds.BPRF
-    ew = build.ewram
-    return struct.pack(
-        "<4s15I",
-        MAGIC,
-        CODE_ADDR | 1,
-        build.gmain,
-        build.vmap,
-        ew.get("map_header", 0x02036DF8),
-        ew.get("objects", 0x02036E34),
-        ew.get("avatar", 0x02037074),
-        ew.get("sprites", 0x0202063C),
-        build.sound_main | 1,
-        build.cb2_overworld | 1,
-        ew.get("help", 0x0203F171),
-        0, 0, 0, 0, 0,
-    )
-
-
-def patch_payload_for_build(payload, build):
-    """Return a copy of `payload` with its 64-byte header patched for `build`."""
-    raw = bytearray(payload)
-    if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
-        raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
-    raw[:HEADER_SIZE] = pack_header(build)
-    return bytes(raw)
-
-
-def build_payload(build=None, source_path=SRC_C):
+def build_payload(build=None, source_dir=SRC):
     """Compile and pack a complete Kanto 3D ROM-tail image."""
-    code = compile_engine(source_path)
-    return pack_header(build) + code
+    return kanto3d_transfer.header(builds.resolve(build)) + compile_engine(source_dir)
 
 
 def main():

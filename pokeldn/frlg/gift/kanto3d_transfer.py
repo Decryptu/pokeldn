@@ -1,5 +1,5 @@
 """Stream the Kanto 3D first-person raycaster into 0x08F40000 over Mystery Gift, install the
-L+R anywhere-in-Kanto resident toggle hook, and bind Mom's RAM script in a single session."""
+R+SELECT anywhere-in-Kanto resident toggle hook, and bind Mom's RAM script in a single session."""
 
 import itertools
 import struct
@@ -19,6 +19,9 @@ MAX_BLOCKS = 0x1000 - FIRST_BLOCK      # 192 blocks (768 KiB)
 HEADER_SIZE = 0x40
 CODE_ADDR = 0x08F40040
 MAGIC = b"PK3D"
+# IWRAM asm/rom/kanto3d.c borrows while it runs, and puts back: both hold link state, idle in the field.
+IWRAM_BLOCK = 0x1000
+IWRAM_BLOCK_2 = 0x7A0                  # code, then 0x16C bytes of struct Columns
 
 READY_MSG = _encode_message("Kanto 3D is ready!\nPress R+SELECT anywhere.", None)
 FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.", None)
@@ -35,13 +38,10 @@ def bundled_payload(name="default"):
     return source.read_bytes()
 
 
-def patch_header_for_build(payload, build):
-    """Patch the 64-byte PK3D header with `build`'s exact RAM/ROM addresses."""
-    raw = bytearray(payload)
-    if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
-        raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
+def header(build):
+    """The 64-byte header asm/rom/kanto3d.c reads its addresses from (struct Header), for `build`."""
     ew = build.ewram
-    raw[:HEADER_SIZE] = struct.pack(
+    return struct.pack(
         "<4s15I",
         MAGIC,
         CODE_ADDR | 1,
@@ -50,13 +50,24 @@ def patch_header_for_build(payload, build):
         ew.get("map_header", 0x02036DF8),
         ew.get("objects", 0x02036E34),
         ew.get("avatar", 0x02037074),
-        ew.get("sprites", 0x0202063C),
-        build.sound_main | 1,
+        build.sb1ptr,
+        build.script_context + 0xEC,            # sLockFieldControls [script.c:34]
         build.cb2_overworld | 1,
         ew.get("help", 0x0203F171),
-        0, 0, 0, 0, 0,
+        (build.rng - 0x10 - IWRAM_BLOCK) & ~0xF,            # gLink, the cable driver's 4 KiB [link.c]
+        build.callable_function("FlagGet"),
+        build.obj_gfx_info,
+        (build.spawn_object + 0x10F4) | 1,      # UpdateObjectEventsForCameraUpdate [event_object_movement.c]
+        (build.rfu_send_queue - IWRAM_BLOCK_2) & ~0xF,     # gRfu's packet queues [link_rfu_2.c]
     )
-    return bytes(raw)
+
+
+def patch_header_for_build(payload, build):
+    """`payload` with its header replaced by `build`'s."""
+    raw = bytes(payload)
+    if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
+        raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
+    return header(build) + raw[HEADER_SIZE:]
 
 
 def payload_blocks(payload):
@@ -73,7 +84,7 @@ def payload_blocks(payload):
 
 
 class Kanto3DTransferServer(save_transfer._Server):
-    """Write Kanto 3D to 0x08F40000, install the L+R resident hook, and bind Mom's RAM script."""
+    """Write Kanto 3D to 0x08F40000, install the R+SELECT resident hook, and bind Mom's RAM script."""
 
     def __init__(self, payload, **kwargs):
         self._raw_payload = bytes(payload)
@@ -167,7 +178,7 @@ class Kanto3DTransferServer(save_transfer._Server):
             yield from self._finished()
             return
 
-        # 5. Install the L+R anywhere-in-Kanto resident VBlank toggle hook.
+        # 5. Install the R+SELECT anywhere-in-Kanto resident VBlank toggle hook.
         install_hook = bs.build_install_resident("kanto3d-hook", build=build)
         yield self.send(MG_LINKID_CLIENT_SCRIPT,
                         C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
@@ -181,7 +192,7 @@ class Kanto3DTransferServer(save_transfer._Server):
                         MG_LINK_BUFFER_SIZE)
         resp = yield ("recv", MG_LINKID_RESPONSE)
         self.mevent_status = int.from_bytes(resp[:4], "little")
-        self.info(f"Kanto 3D: {len(self.blocks)} blocks verified; L+R hook installed "
+        self.info(f"Kanto 3D: {len(self.blocks)} blocks verified; R+SELECT hook installed "
                   f"(status 0x{self.hook_status:08X}); Mom trigger bound (mevent {self.mevent_status}).")
         self.outcome = "ready"
         yield from self._end(READY_MSG, True, SVR_MSG_GIFT_SENT_1)

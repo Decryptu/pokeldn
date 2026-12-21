@@ -2,8 +2,8 @@
 @ First-Person 3D mode (loaded at 0x08F40000 with magic "PK3D").
 @
 @ Uses R + SELECT (never L, which opens FRLG's Help System and wipes BG palettes/VRAM!).
-@ Suppresses R-button Help System via gHelpSystemToggleWithRButtonDisabled = 1, and clears
-@ SELECT from gMain.newKeys while R is held so registered key items do not fire.
+@ Suppresses R-button Help System via gHelpSystemToggleWithRButtonDisabled = 1. The frame the
+@ keys go down callback1 is ours, so SELECT's registered item does not fire.
 
     .syntax unified
     .thumb
@@ -15,6 +15,7 @@
     .equ PK3D_MAGIC,    0x44334B50      @ "PK3D"
     .equ IN_3D_FLAG,    0x0203FF7F
     .equ DEBOUNCE_FLAG, 0x0203FF7E
+    .equ AUTO_PHASE,    0x0203FF48      @ struct Auto of asm/rom/kanto3d.c
     .equ TRIGGER_MASK,  0x0104          @ KEY_R | KEY_SELECT
 
     .global kanto3d_hook
@@ -45,12 +46,20 @@ kanto3d_hook:
     cmp     r0, #0
     bne     9f
 
-    @ Check if R + SELECT held
+    @ Between two stretches of 3D (a door, a talk) the engine runs every frame
     ldr     r5, p_gmain
-    ldrh    r0, [r5, #0x2C]             @ gMain.heldKeys
+    movs    r0, r4
+    subs    r0, #(IN_3D_FLAG - AUTO_PHASE)
+    ldrb    r0, [r0]
+    cmp     r0, #0
+    bne     2f
+
+    @ Check if R + SELECT held
+    @ (from the hardware: by the time gMain has them the field has used SELECT's item)
+    ldr     r0, p_keyinput
+    ldrh    r0, [r0]                    @ pressed keys read 0
     ldr     r1, p_trigger_mask
-    ands    r0, r1
-    cmp     r0, r1
+    tst     r0, r1
     beq     1f
     @ Released: clear debounce
     movs    r0, #0
@@ -58,18 +67,17 @@ kanto3d_hook:
     strb    r0, [r4]
     b       9f
 
-1:  @ R + SELECT held: clear newKeys so SELECT does not trigger registered key item
-    movs    r0, #0
-    strh    r0, [r5, #0x2E]             @ gMain.newKeys = 0
-    strh    r0, [r5, #0x30]             @ gMain.newAndRepeatedKeys = 0
-
-    @ Check debounce
+1:  @ Check debounce
     subs    r4, #1
     ldrb    r0, [r4]
     cmp     r0, #0
     bne     9f
 
-    @ Only arm when callback1 == CB1_Overworld and ROM tail has "PK3D" magic
+    @ Arm debounce
+    movs    r0, #1
+    strb    r0, [r4]
+
+2:  @ Only arm when callback1 == CB1_Overworld and ROM tail has "PK3D" magic
     ldr     r0, [r5, #0]
     ldr     r1, p_cb1_overworld
     cmp     r0, r1
@@ -80,9 +88,7 @@ kanto3d_hook:
     cmp     r1, r2
     bne     9f
 
-    @ Arm debounce and swap gMain.callback1 -> enter_shim | 1
-    movs    r0, #1
-    strb    r0, [r4]
+    @ Swap gMain.callback1 -> enter_shim | 1
     adr     r0, enter_shim
     adds    r0, #1
     str     r0, [r5, #0]
@@ -102,6 +108,7 @@ enter_shim:
     ldr     r1, p_cb1_overworld
     str     r1, [r0, #0]                @ restore CB1_Overworld immediately
     ldr     r3, p_entry
+    movs    r0, #1                      @ from the hook
     bl      call_r3                     @ run kanto3d_main() in main-loop context
     pop     {r4}
     pop     {r0}
@@ -116,6 +123,7 @@ p_cb2_overworld:    .word 0x08059EC9
 p_help:             .word 0x0203F171
 p_in_3d:            .word IN_3D_FLAG
 p_trigger_mask:     .word TRIGGER_MASK
+p_keyinput:         .word 0x04000130
 p_magic_addr:       .word MAGIC_ADDR
 p_magic_val:        .word PK3D_MAGIC
 p_entry:            .word ENTRY_ADDR
