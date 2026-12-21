@@ -26,9 +26,9 @@ def bundled_payload(name="compact"):
     from importlib import resources
     if name != "compact":
         raise ValueError(f"unknown bundled Bad Apple!! payload {name!r}; expected 'compact'")
-    source = resources.files("pokeldn.frlg").joinpath("data/bad_apple_compact.bin")
+    source = resources.files("pokeldn.frlg").joinpath("data/bad_apple_compact.bada")
     if not source.is_file():
-        raise FileNotFoundError("bundled Bad Apple!! payload pokeldn/frlg/data/bad_apple_compact.bin is missing")
+        raise FileNotFoundError("bundled Bad Apple!! payload pokeldn/frlg/data/bad_apple_compact.bada is missing")
     return source.read_bytes()
 
 

@@ -41,7 +41,7 @@ CMP_CHUNK_FRAMES = 64
 AUDIO_CHUNK_MAX = 4000           # safely under 4096 B AUDIO_BUF
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_ASM = REPO_ROOT / "asm" / "bad-apple.s"
+DEFAULT_ASM = REPO_ROOT / "asm" / "rom" / "bad-apple.s"
 
 
 def gba_lz77_compress(data: bytes) -> bytes:
