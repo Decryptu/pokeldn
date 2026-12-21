@@ -1144,6 +1144,51 @@ BAD_APPLE_GIFT = WonderGift(
 )
 
 
+GIFT_KANTO3D = "kanto3d"
+
+# 24-byte THUMB guard stub: checks *(u32 *)0x08F40000 == 0x44334B50 ("PK3D") and tail-branches
+# to 0x08F40041 (asm/rom/kanto3d.c), or returns cleanly if the ROM tail is not loaded.
+KANTO3D_GUARD_STUB = bytes.fromhex("03480168034a914201d14130004770470000f408504b3344")
+
+
+def build_kanto3d_script(**kwargs):
+    """MOM launches the Kanto 3D first-person raycaster loaded at 0x08F40000."""
+    field_script = (native_script.stage(KANTO3D_GUARD_STUB)
+                    + native_script.callnative_at(native_script.SCRATCH)
+                    + bytes([native_script.SCR_END]))
+    return build_mevent_npc_script(field_script=field_script, **_at_mom(kwargs))
+
+
+KANTO3D_GIFT = WonderGift(
+    slug=GIFT_KANTO3D,
+    card=WonderCardSpec(
+        icon_species=SPECIES_CLEFAIRY_MEVENT,
+        title="KANTO 3D",
+        subtitle="First-person overworld",
+        body=(
+            "Press R + SELECT anywhere in",
+            "KANTO to switch into 3D mode!",
+            "B or START returns to 2D.",
+        ),
+        footer1="pokeldn",
+        default_flag_id=SAVE_LOADER_FLAG_ID,
+    ),
+    intro_message=(
+        "Thank you for using the MYSTERY\n"
+        "GIFT System."),
+    event=GiftSpec(repeatable=True),
+    delivery=DeliveryPlan(delivery=(
+        DeliveryStage(
+            Message(
+                "Press L + R anywhere in KANTO\n"
+                "to explore in 3D!"),
+        ),
+    )),
+    completed_message="Press L + R anywhere in KANTO.",
+    mevent=build_kanto3d_script(),
+)
+
+
 GIFT_RNG_SHINY_HUNT = "rng-shiny-hunt"
 RNG_SHINY_HUNT_FLAG_ID = 1012
 

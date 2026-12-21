@@ -25,8 +25,8 @@ from pokeldn.frlg.link import trade_runtime  # noqa: E402
 from pokeldn.frlg.rom import buffer_script, builds, native_script  # noqa: E402
 from pokeldn.frlg.text import easychat  # noqa: E402
 from pokeldn.frlg.gift.host_mg_app import (  # noqa: E402
-    BadAppleHostApplication, BufferScriptHostApplication, MysteryGiftHostApplication,
-    RomTransferHostApplication,
+    BadAppleHostApplication, BufferScriptHostApplication, Kanto3DHostApplication,
+    MysteryGiftHostApplication, RomTransferHostApplication,
     SaveTransferHostApplication, WonderNewsHostApplication)
 from pokeldn.frlg.gift import wonder_card_events  # noqa: E402
 from pokeldn.frlg.gift.wonder_card import GIFT_BEAST_CUTSCENE  # noqa: E402
@@ -87,6 +87,10 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
         "--bad-apple", nargs="?", const="compact", default=None, metavar="PAYLOAD",
         help=("write a Bad Apple!! payload (bundled 56 KiB compact by default, or a .bin from "
               "tools/frlg/bad_apple.py) into 0x08F40000 and bind Mom's RAM script in one Mystery Gift session"))
+    payload_group.add_argument(
+        "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
+        help=("write Kanto 3D (bundled 8 KiB first-person raycaster by default, or a .pk3d from "
+              "tools/frlg/kanto3d.py) into 0x08F40000, install the L+R toggle hook, and bind Mom"))
     payload_group.add_argument(
         "--rom-transfer", metavar="ROM",
         help=("write the .gba ROM into the console's ROM copy, then soft-reset into it; it lasts "
@@ -978,6 +982,31 @@ def _bad_apple_session(parser, args, config):
     return 0 if app.delivery_succeeded else 1
 
 
+def _kanto3d_session(parser, args, config):
+    from pokeldn.frlg.gift import kanto3d_transfer
+    if args.export_gift or args.save_to_board:
+        parser.error("--kanto3d streams to a live console; it sends no static gift")
+    try:
+        if args.kanto3d == "default":
+            payload = kanto3d_transfer.bundled_payload("default")
+        else:
+            with open(args.kanto3d, "rb") as handle:
+                payload = handle.read()
+        kanto3d_transfer.payload_blocks(payload)
+    except (OSError, ValueError) as exc:
+        parser.error(f"--kanto3d: {exc}")
+    app = Kanto3DHostApplication(
+        config, payload=payload,
+        transport_factory=host_cli.transport_factory(parser, args),
+        log=trade_runtime.ConsoleLog(args.verbose))
+    app.run()
+    if app.interrupted:
+        return 130
+    if app.idle_timed_out:
+        return 124
+    return 0 if app.delivery_succeeded else 1
+
+
 def _rom_session(parser, args, config):
     import json
     from pokeldn.frlg.gift import rom_transfer
@@ -1019,7 +1048,7 @@ def main(argv=None):
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
     runs_session = (
-        args.bad_apple or args.rom_transfer or args.save_backup or args.save_restore
+        args.bad_apple or args.kanto3d or args.rom_transfer or args.save_backup or args.save_restore
         or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
     )
     if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
@@ -1037,6 +1066,8 @@ def main(argv=None):
     config = build_run_config(parser, args)
     if args.bad_apple:
         return _bad_apple_session(parser, args, config)
+    if args.kanto3d:
+        return _kanto3d_session(parser, args, config)
     if args.rom_transfer:
         return _rom_session(parser, args, config)
     if args.save_backup or args.save_restore or args.save_restore_emerald:

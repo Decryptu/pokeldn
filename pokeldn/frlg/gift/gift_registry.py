@@ -167,6 +167,7 @@ def build_default_registry():
     registry.register_definition(wonder_card_events.SAVE_LOADER_GIFT)
     registry.register_definition(wonder_card_events.RESIDENT_SAVE_GIFT)
     registry.register_definition(wonder_card_events.BAD_APPLE_GIFT)
+    registry.register_definition(wonder_card_events.KANTO3D_GIFT)
     registry.register_definition(wonder_card_events.RNG_SHINY_HUNT_GIFT)
     registry.register_definition(wonder_card_events.RNG_MON_HUNT_GIFT)
     registry.register_definition(wonder_card_events.RNG_MON_HUNT_FAR_GIFT)
