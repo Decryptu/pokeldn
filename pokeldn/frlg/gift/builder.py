@@ -491,6 +491,13 @@ PRESETS = (
 )
 # On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.
 UNRELEASED = (
+    Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
+           "Streams real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) over Mystery Gift "
+           "and boots straight into it. Your Pokemon save is untouched; closing the game restores FireRed/LeafGreen.",
+           ("--rom-transfer", "doom", "--rom-base", "none", "--rom-homebrew"),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (automatically "
+                "resumes if interrupted). When finished, the console reboots straight into DOOM. "
+                "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
     Preset("kanto3d", "Kanto 3D (first-person overworld)", BOOSTS,
            "Turns any live FireRed/LeafGreen map into a playable first-person 3D raycaster using the "
            "game's own tiles, palettes, live NPCs and music. Press R+SELECT anywhere in Kanto!",
@@ -500,7 +507,7 @@ UNRELEASED = (
                 "moves/turns, L/R strafes, B runs, A talks and reads, SELECT hides the map, START returns to 2D. "
                 "Doors, stairs and routes lead on into 3D. No wild Pokemon or trainer battles start in 3D."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d"})     # kept out of the app's All options
+UNRELEASED_FLAGS = frozenset({"--kanto3d", "--rom-homebrew"})     # kept out of the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

@@ -108,6 +108,9 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
         "--rom-no-boot", action="store_true",
         help="with --rom-transfer: write and check every block, then end the session without booting")
     parser.add_argument(
+        "--rom-homebrew", action="store_true",
+        help="with --rom-transfer: boot a standalone homebrew GBA ROM (like GBADoom) with no librfu patch check")
+    parser.add_argument(
         "--save-resume-dir", metavar="DIR",
         help="with --save-backup: keep a backup the link cut short here; the next one goes on from it")
     payload_group.add_argument(
@@ -1013,8 +1016,11 @@ def _rom_session(parser, args, config):
     if args.export_gift or args.save_to_board:
         parser.error("--rom-transfer writes a ROM; it sends no gift")
     try:
-        with open(args.rom_transfer, "rb") as handle:
-            image = handle.read()
+        if args.rom_transfer == "doom":
+            image = rom_transfer.bundled_doom()
+        else:
+            with open(args.rom_transfer, "rb") as handle:
+                image = handle.read()
         base = None
         if args.rom_base == "none":
             base = b""
@@ -1027,6 +1033,7 @@ def _rom_session(parser, args, config):
         parser.error(f"--rom-transfer: {exc}")
     app = RomTransferHostApplication(
         config, image=image, live=live, boot=not args.rom_no_boot, base=base,
+        patch_librfu=not args.rom_homebrew,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
     app.run()
@@ -1061,8 +1068,8 @@ def main(argv=None):
         parser.error("hosting only supports live mode; omit --no-live")
     if args.save_resume_dir and not args.save_backup:
         parser.error("--save-resume-dir goes with --save-backup")
-    if (args.rom_live or args.rom_no_boot or args.rom_base) and not args.rom_transfer:
-        parser.error("--rom-live, --rom-base and --rom-no-boot go with --rom-transfer")
+    if (args.rom_live or args.rom_no_boot or args.rom_base or args.rom_homebrew) and not args.rom_transfer:
+        parser.error("--rom-live, --rom-base, --rom-no-boot and --rom-homebrew go with --rom-transfer")
     config = build_run_config(parser, args)
     if args.bad_apple:
         return _bad_apple_session(parser, args, config)

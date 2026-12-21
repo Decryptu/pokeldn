@@ -54,6 +54,15 @@ _EMPTY = b"\xff" * BLOCK
 NOT_WRITTEN = _encode_message("The ROM could not be written.\nNothing was started.", None)
 
 
+def bundled_doom():
+    """Load the bundled GBADoom E1M1 (Squashware) ROM from pokeldn/frlg/data."""
+    from importlib import resources
+    source = resources.files("pokeldn.frlg").joinpath("data/doom_e1m1.gba")
+    if not source.is_file():
+        raise FileNotFoundError("bundled DOOM ROM pokeldn/frlg/data/doom_e1m1.gba is missing")
+    return source.read_bytes()
+
+
 def live_blocks(path=None):
     """-> {game code: [block]} from `path`, or the measured ones in pokeldn/frlg/data."""
     import json
@@ -216,9 +225,10 @@ class _Inline:
         pass
 
 
-def _worker_encode(code, sources, top, slots):
+def _worker_encode(code, sources, top, slots, patch_librfu=True):
     """sources[m]: ("target", n), ("base", m), ("ff",) or None: what block m of the copy holds."""
-    blocks = with_wrapper_patches(blocks_of(_WORKER["image"]), code)
+    raw_blocks = blocks_of(_WORKER["image"])
+    blocks = with_wrapper_patches(raw_blocks, code) if patch_librfu else raw_blocks
     base = with_wrapper_patches(blocks_of(_WORKER["base"]), code) if _WORKER["base"] else []
     copy, known = bytearray(BLOCKS * BLOCK), [False] * BLOCKS
     for m, source in enumerate(sources):
@@ -324,10 +334,12 @@ class RomTransferServer(save_transfer._Server):
     stops before the boot op, with everything written and checked. `base` is the console's cartridge,
     or empty for LZMA with no help from it (1.7 times the bytes); None sends uncompressed tokens."""
 
-    def __init__(self, image, *, live=(), boot=True, base=None, encoder_process=True, **kwargs):
+    def __init__(self, image, *, live=(), boot=True, base=None, patch_librfu=True,
+                 encoder_process=True, **kwargs):
         # Every hash is taken here, before the link: the session's loop cannot stop for seconds.
         self.blocks = self._raw = blocks_of(image)
         self.hashes = self._raw_hashes = [block_hash(raw) for raw in self.blocks]
+        self.patch_librfu = patch_librfu
         self.base, self._pool = None, None
         if base is not None:
             self.base = blocks_of(base)
@@ -425,7 +437,8 @@ class RomTransferServer(save_transfer._Server):
         top = max([n for n, _ in direct] + [n for n in moved if slot_of[n] in dict(staged)])
         slots = {n: s for n, s in slot_of.items() if n <= top}
         self.info(f"Encoding blocks 0 to 0x{top:03X} as LZMA against the console's copy.")
-        job = self._pool.submit(_worker_encode, build.game_code, self._sources(hashes, start, moved), top, slots)
+        job = self._pool.submit(_worker_encode, build.game_code, self._sources(hashes, start, moved),
+                                top, slots, self.patch_librfu)
         tag = next(self._tags)
         while not job.done():
             yield self.send(MG_LINKID_CLIENT_SCRIPT, save_transfer.passes_script(1))
@@ -456,7 +469,10 @@ class RomTransferServer(save_transfer._Server):
                 yield from self._finished()
             self.live = frozenset(self.live_by_code[build.game_code])
         try:
-            self.blocks, self.hashes = self._patched(self._raw, self._raw_hashes, build.game_code)
+            if self.patch_librfu:
+                self.blocks, self.hashes = self._patched(self._raw, self._raw_hashes, build.game_code)
+            else:
+                self.blocks, self.hashes = list(self._raw), list(self._raw_hashes)
             if self.base is not None:
                 if self.base and build.game_code != self.base_code:
                     raise ValueError(f"the base ROM is {self.base_code} and the console runs {build.game_code}")
