@@ -1,9 +1,12 @@
 """Portable shared launchers and release contents."""
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
 import threading
+
+import pytest
 
 from pokeldn.app import runner
 from pokeldn.app.command import limit_error
@@ -93,7 +96,11 @@ def test_vendor_import_does_not_require_linux_fcntl():
                    check=True, capture_output=True)
 
 
-def test_managed_process_logs_utf8_and_stops_on_stdin_close(tmp_path):
+@pytest.mark.parametrize("ignored", [False, True], ids=["foreground", "background"])
+def test_managed_process_logs_utf8_and_stops_on_stdin_close(tmp_path, request, ignored):
+    # A shell starts a background program with SIGINT ignored, and children inherit that.
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN if ignored else signal.default_int_handler)
+    request.addfinalizer(lambda: signal.signal(signal.SIGINT, before))
     script = tmp_path / "session.py"
     # The ready line is printed inside the try: the stop can land as soon as it is read.
     script.write_text("import time\ntry:\n    print('Pokémon prêt 🎮')\n"

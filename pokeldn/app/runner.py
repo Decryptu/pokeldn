@@ -1,6 +1,7 @@
 import _thread
 import os
 import runpy
+import signal
 import subprocess
 import sys
 import threading
@@ -41,6 +42,9 @@ def child(argv: list[str]) -> None:
     for stream in (sys.stdout, sys.stderr):
         if stream:
             stream.reconfigure(encoding="utf-8", line_buffering=True)
+    if os.environ.get("POKELDN_MANAGED_RUN") and signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+        # An app started in the background of a shell passes on an ignored SIGINT, and interrupt_main does nothing.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     if sys.stdin and (os.environ.get("POKELDN_MANAGED_RUN") or os.environ.get("POKELDN_POPUPS")):
         threading.Thread(target=_read_the_app, daemon=True).start()
     execute(argv)
