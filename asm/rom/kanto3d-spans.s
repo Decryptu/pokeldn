@@ -206,3 +206,145 @@ floor_far_span:
     bne     1b
     pop     {r4-r9, lr}
     bx      lr
+
+@ The live camera's (kanto3d-tilt.h), alone in its section because it runs from the stack: a map tile's
+@ two layers as one 256-colour tile. No address in here may be absolute.
+@ void hot_paint(const u32 *bottom, const u32 *top, u32 key, u32 *out); key: their two map entries.
+    .section .live, "ax", %progbits
+    .global hot_paint
+    .type hot_paint, %function
+    .align 2
+.macro MIRROR v
+    mov     \v, \v, ror #16
+    and     r12, r4, \v, lsr #8
+    and     \v, \v, r4
+    orr     \v, r12, \v, lsl #8
+    and     r12, r5, \v, lsr #4
+    and     \v, \v, r5
+    orr     \v, r12, \v, lsl #4
+.endm
+.macro SPREAD to, from, palette                 @ four pixels, a byte each; r12 = F0 where there is one
+    mov     \to, \from, lsl #16
+    mov     \to, \to, lsr #16
+    orr     \to, \to, \to, lsl #8
+    and     \to, \to, r4
+    orr     \to, \to, \to, lsl #4
+    and     \to, \to, r5
+    add     r12, \to, r5
+    bic     r12, r12, r5
+    rsb     r12, r12, r12, lsl #4
+    and     lr, r12, \palette
+    orr     \to, \to, lr
+.endm
+hot_paint:
+    push    {r4-r11, lr}
+    ldr     r4, .Lbytes
+    ldr     r5, .Lnibbles
+    mov     r6, r2, lsl #16
+    mov     r6, r6, lsr #28
+    orr     r6, r6, r6, lsl #8
+    orr     r6, r6, r6, lsl #16
+    mov     r6, r6, lsl #4                      @ the palettes, in every byte
+    mov     r7, r2, lsr #28
+    orr     r7, r7, r7, lsl #8
+    orr     r7, r7, r7, lsl #16
+    mov     r7, r7, lsl #4
+    bic     r2, r2, #0x300                      @ the tile number's bits count the 16 groups of pixels
+    bic     r2, r2, #0xFF
+    tst     r2, #0x800
+    addne   r0, r0, #28
+    tst     r2, #0x8000000
+    addne   r1, r1, #28
+.Lrow:
+    tst     r2, #0x800
+    ldreq   r8, [r0], #4
+    ldrne   r8, [r0], #-4
+    tst     r2, #0x8000000
+    ldreq   r9, [r1], #4
+    ldrne   r9, [r1], #-4
+    tst     r2, #0x400
+    beq     1f
+    MIRROR  r8
+1:  tst     r2, #0x4000000
+    beq     .Lhalf
+    MIRROR  r9
+.Lhalf:
+    SPREAD  r10, r8, r6
+    SPREAD  r11, r9, r7
+    orr     r12, r12, r12, lsr #4
+    bic     r10, r10, r12
+    orr     r10, r10, r11
+    str     r10, [r3], #4
+    mov     r8, r8, lsr #16
+    mov     r9, r9, lsr #16
+    add     r2, r2, #0x10
+    tst     r2, #0x10
+    bne     .Lhalf
+    tst     r2, #0x100
+    beq     .Lrow
+    pop     {r4-r11, lr}
+    bx      lr
+.Lbytes:
+    .word   0x00FF00FF
+.Lnibbles:
+    .word   0x0F0F0F0F
+
+@ The flyover's inner loop: `count` columns of one slice, all inside the map. 29 cycles for a column
+@ with nothing to draw.
+@ void voxel_span(const struct Span *s); the fields are in the order of the registers.
+    .section .vox, "ax", %progbits
+    .global voxel_span, voxel_stride
+    .type voxel_span, %function
+    .align 2
+@ r0 x, r1 y (16.16 cells), r2, r3 their steps, r4 grid, r5 tiles, r6 rows a texel (16.16),
+@ r7 the row of height 0 (16.16), r8 clip, r9 count
+voxel_span:
+    push    {r4-r11, lr}
+    ldr     r10, [r0, #40]                      @ colours
+    ldr     r11, [r0, #44]                      @ page, see below
+    push    {r10, r11}
+    ldmia   r0, {r0-r9}
+.Lcolumn:
+    mov     r10, r1, lsr #16
+voxel_stride:                                   @ fly() makes it #8 for maps wider than 128
+    add     r10, r4, r10, lsl #7
+    ldrb    r10, [r10, r0, lsr #16]
+    and     r11, r1, #0xE000
+    and     lr, r0, #0xE000
+    orr     r11, lr, r11, lsl #3
+    add     r10, r5, r10, lsl #7
+    add     r10, r10, r11, lsr #12
+    ldrh    r10, [r10]                          @ height << 8 | colour
+    ldrb    r12, [r8], #1
+    mov     r11, r10, lsr #8
+    mul     r11, r6, r11
+    rsb     r11, r11, r7
+    cmp     r12, r11, asr #16
+    bgt     .Ldraw
+.Lnext:
+    add     r0, r0, r2
+    add     r1, r1, r3
+    subs    r9, r9, #1
+    bne     .Lcolumn
+    add     sp, sp, #8
+    pop     {r4-r11, lr}
+    bx      lr
+.Ldraw:
+    movs    r11, r11, asr #16
+    movmi   r11, #0
+    subs    lr, r12, r11                        @ rows to fill
+    beq     .Lnext
+    strb    r11, [r8, #-1]
+    ldr     r11, [sp]
+    and     r10, r10, #0xFF
+    ldrb    r10, [r11, r10]
+    ldr     r11, [sp, #4]                       @ page - STRIDE - 2 * (clip + 1): here + 2 * r8 + 240 * r12
+    add     r11, r11, r8, lsl #1                @ is the lowest pixel
+    add     r11, r11, r12, lsl #8
+    sub     r11, r11, r12, lsl #4
+1:  strb    r10, [r11], #-240
+    subs    lr, lr, #1
+    strbne  r10, [r11], #-240
+    subsne  lr, lr, #1
+    bne     1b
+    b       .Lnext

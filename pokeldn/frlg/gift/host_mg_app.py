@@ -622,7 +622,7 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
 
 
 class Kanto3DHostApplication(MysteryGiftHostApplication):
-    """Stream Kanto 3D to 0x08F40000, install the R+SELECT resident toggle hook, and bind Mom."""
+    """Stream Kanto 3D to 0x08F40000, install its resident V-blank hook, and bind Mom."""
 
     ACTIVITY_NOUN = "Kanto 3D transfer"
 
@@ -647,7 +647,7 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
 
     def _log_identity(self, link_player):
         blocks = (len(self.payload) + 0xFFF) // 0x1000
-        self.info(f"Kanto 3D: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + R+SELECT hook + Mom trigger.")
+        self.info(f"Kanto 3D: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + resident hook + Mom trigger.")
         _log_advertised_activity(self)
 
     def _hosting_instructions(self):
@@ -661,7 +661,8 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
         engine = self.session.activity if self.session is not None else None
         outcome = getattr(getattr(engine, "server", None), "outcome", None)
         self.delivery_succeeded = outcome == "ready"
-        print({"ready": "Kanto 3D is loaded! Press R+SELECT anywhere in Kanto (or talk to MOM) to enter 3D.",
+        print({"ready": "Kanto 3D is loaded! In the field: R+B leans the camera, R+SELECT is first person "
+                        "(or talk to MOM), R+START flies.",
                "not-written": "Kanto 3D could not be written. Starting again resumes from "
                               "blocks already on the console.",
                "refused": "Nothing was written: see the log for why."}.get(

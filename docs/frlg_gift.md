@@ -290,36 +290,54 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes a first-person view of the live overworld (`asm/rom/kanto3d*.{c,s}`, 24 KiB) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 37 KiB, 10 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
-game is closed. R+SELECT in the field or a talk with Mom enters it; START leaves it.
+game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
-| Key | In 3D |
+| Keys in the field | View |
 |---|---|
-| Up, Down / Left, Right | walk / turn |
-| L, R | step sideways |
-| B | run |
-| A | talk, read, use what is in front |
-| SELECT | show or hide the map |
+| R+B | leans the camera back 27 degrees, then 40, then flat; the game goes on under it |
+| R+SELECT, or a talk with Mom | the camera swoops to the player's eyes: first person |
+| R+START | flies over the map |
 
-Doors, stairs, exit mats and map edges are walked through by the 2D game, then 3D resumes. No wild
-encounter or trainer battle starts while in 3D.
+| Key | First person | Flyover |
+|---|---|---|
+| Up, Down / Left, Right | walk / turn | fly / turn |
+| L, R | step sideways | fly sideways |
+| A | talk, read, use what is in front | climb |
+| B | run | descend |
+| SELECT | show or hide the map | show or hide the map |
+| START | back to the field | land; the player has not moved |
 
-The engine borrows memory the idle field does not use and puts it back: the largest free block of the
+**Tilt** (`kanto3d-tilt.h`). The field's backgrounds become two affine ones and HBlank DMA gives each
+scanline its scale and origin; sprites are projected and scaled. Battles, menus, doors, map edges and
+dialogue work under it. It goes flat by itself while something needs what it borrows: a window whose tiles
+it holds, a scanline effect on DMA0 (the circle of light in a dark cave), and a field move's cut-in or
+a script's Pokemon picture, both unpacked to `gDecompressionBuffer`. It returns when the script lets go of the player.
+
+**First person** (`kanto3d.c`). Doors, stairs, exit mats and map edges are walked through by the 2D game,
+then 3D resumes.
+
+**Flyover** (`kanto3d-fly.h`, `kanto3d-voxel.c`). Every 8x8 tile is a column whose height comes from collision
+and the metatile's layers. No wild encounter or trainer battle starts in first person or in flight. Both show a dark cave lit.
+
+The views borrow memory the idle field does not use and put it back: the largest free block of the
 heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s packet queues in IWRAM.
+The tilt holds 41 KB of the heap and the first 13 KiB of VRAM, whose tiles it keeps in that block.
 The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
 English cartridges only, whose variables sit `0xB0` higher.
 
 Measured 2026-12-21:
 
-- French FireRed in the Switch wrapper on a computer, over LDN: 6 blocks in about 200 s, the whole session about
-  220 s. 30 pages a second in Viridian and Cerulean, 50 to 60 in the Pokemon Center. A byte written to
-  Mode 4 VRAM fills both pixels, as on a GBA. Entered through Mom; R+SELECT was not pressed there. The
-  counters and closing walls were changed after that transfer and that build was written to the same
-  ROM copy through the GDB stub.
-- The 12 cartridge images offline, without the wrapper: enters, walks, leaves, returns to the field. 20 to 30 pages a second
-  outdoors, up to 58 in simple views (the first engine: 5 to 6.5).
-- Not run on a console.
+- French FireRed in the Switch wrapper on a computer, written through the GDB stub, keys fed through a
+  patched `REG_KEYINPUT` address: the three chords, both tilts at 60 fps, first person 32 pages a
+  second and the flyover 20 in Cerulean. An earlier first-person build went over LDN: 6 blocks in about
+  200 s, 220 s the whole session. The 10 blocks have not been sent over LDN.
+- mGBA, French FireRed: every map of groups 1, 2 and 3 (249), except where a script holds the player on
+  arrival. The tilt drops up to 1 game frame in 150, 9 beside Cinnabar's water. The flyover starts in 1 to
+  4 s and draws 20 to 30 pages a second.
+- mGBA, the other nine Latin cartridges: all the views in one room. The Japanese ones: the tests only.
+- Not run on a console. Cycling under the tilt was not tried.
 
 ## Wonder News
 

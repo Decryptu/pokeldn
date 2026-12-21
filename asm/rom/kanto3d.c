@@ -209,7 +209,7 @@ struct World {
 
 static const s16 SIN[320];
 static const u16 RECIP[1024];
-extern const u32 __hot_start[], __hot_end[], __floor_start[], __floor_end[];
+extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __floor_start[], __floor_end[], __live_start[], __live_end[];
 
 /* There is no .bss: the one global pointer follows struct Shared. */
 #define W           (*(struct World **)0x0201FFE0)
@@ -890,11 +890,16 @@ static void hud_show(int on) {
     o[6] = 512 | 0xF000;
 }
 
+/* ---- the live camera ----------------------------------------------------------------------- */
+
+#include "kanto3d-tilt.h"
+
 /* ---- VBlank -------------------------------------------------------------------------------- */
 
 static void on_vblank(void) {
     struct Shared *s = SHARED;
     s->ticks++;
+    if (VIEW->live) ground_dma();                               /* the flip's last picture, fading */
     const u16 keys = (u16)(~(u32)REG_KEYINPUT & 0x3FF);
     s->fresh |= keys & ~s->held;
     s->held = keys;
@@ -990,14 +995,7 @@ static int answers(s32 x, s32 y, u32 way) {
 /* ---- the whole thing ----------------------------------------------------------------------- */
 
 static u8 *heap_block(u32 *bytes) {
-    struct Block { u16 used, magic; u32 size; struct Block *prev, *next; };
-    struct Block *b = (struct Block *)0x02000000, *best = 0;
-    for (u32 i = 0; i < 256; i++) {
-        if (b->magic != 0xA3A3) return 0;
-        if (!b->used && (!best || b->size > best->size)) best = b;
-        b = b->next;
-        if ((u32)b <= 0x02000000 || (u32)b >= 0x0201C000) break;
-    }
+    struct Block *best = heap_largest();
     if (!best || best->size < NEED_HEAP) return 0;
     *bytes = best->size;
     return (u8 *)(best + 1);
@@ -1049,19 +1047,64 @@ static void draw_sky(struct Hot *h, u32 angle) {
     }
 }
 
-static void explore(u8 *mem, u32 bytes, int resume) {
+/* The screen goes black, the live camera lets go of its memory and we take what is free. */
+static u8 *take_over(u32 *bytes, u32 *vblank) {
     volatile u32 *gmain = (volatile u32 *)HDR->gmain;
-    struct ObjectEvent *objects = (struct ObjectEvent *)HDR->objects;
-    const u8 *avatar = (const u8 *)HDR->avatar;
-    struct ObjectEvent *me = &objects[avatar[5] & 15];
-    u8 *const mem_end = mem + bytes;
+    volatile struct View *v = VIEW;
+    const struct Block *best = heap_largest();
+    if (!best || best->size + (v->block ? BLOCK_BYTES : 0) < NEED_HEAP) return 0;
+    IN_3D_FLAG = 1;
+    SHARED->ticks = SHARED->frames = 0;
+    SHARED->flip = 0;
+    SHARED->held = 0x3FF;                                       /* what is down already is not news */
+    *vblank = gmain[3];
+    gmain[3] = (u32)on_vblank | 1;
+    fade(1);
+    REG_DISPCNT = 0;
+    if (v->live) {
+        REG_DMA0CNT_H = 0;
+        v->live = 0;
+        fast_copy((void *)0x06000000, v->block, BORROWED);      /* the engine reads the game's tiles */
+    }
+    REG_DMA0CNT_H = 0;                                          /* or the field's scanline effects */
+    v->ready = 0;
+    if (v->block) heap_give(v->block);
+    v->block = 0;
+    return heap_block(bytes);
+}
 
-#define TAKE(type, n) ({ void *p_ = mem; mem += ((n) * sizeof(type) + 3) & ~3u; (type *)p_; })
-    u32 *iwram_saved = TAKE(u32, 1024), *iwram2_saved = TAKE(u32, IWRAM2_BYTES / 4);
-    copy32(iwram_saved, (void *)HDR->iwram, 4096);
-    copy32(iwram2_saved, (void *)HDR->iwram2, IWRAM2_BYTES);
-    u8 *const window = (u8 *)HDR->gmain + 0x38;                 /* gMain.oamBuffer, unused until the exit rebuilds it */
-    fill32(mem, 0, (u32)(mem_end - mem) & ~3u);
+/* What both ways of leaving the field share. */
+struct Visit {
+    u32 *iwram, *iwram2;            /* what was there */
+    u32 vblank;
+    u16 *pal;
+    u8 *used;
+    u8 *mem, *end;                  /* what is left of the heap block */
+};
+#define TAKE(type, n) ({ void *p_ = v->mem; v->mem += ((n) * sizeof(type) + 3) & ~3u; (type *)p_; })
+
+static struct ObjectEvent *player(void) {
+    return &((struct ObjectEvent *)HDR->objects)[((const u8 *)HDR->avatar)[5] & 15];
+}
+
+static int visit_open(struct Visit *v) {
+    u32 bytes = 0;
+    v->mem = take_over(&bytes, &v->vblank);
+    if (!v->mem) {
+        if (IN_3D_FLAG) {
+            ((volatile u32 *)HDR->gmain)[3] = v->vblank;
+            ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
+        }
+        return 0;
+    }
+    v->end = v->mem + bytes;
+    AUTO->phase = 0;
+    const struct ObjectEvent *me = player();
+    v->iwram = TAKE(u32, 1024);
+    v->iwram2 = TAKE(u32, IWRAM2_BYTES / 4);
+    copy32(v->iwram, (void *)HDR->iwram, 4096);
+    copy32(v->iwram2, (void *)HDR->iwram2, IWRAM2_BYTES);
+    fill32(v->mem, 0, (u32)(v->end - v->mem) & ~3u);
     W = TAKE(struct World, 1);
     W->vm = (const struct VMap *)HDR->vmap;
     W->map = (const struct MapHeader *)HDR->map_header;
@@ -1072,7 +1115,7 @@ static void explore(u8 *mem, u32 bytes, int resume) {
     W->cave = W->map->type == 4;
     W->shade = W->map->weather == 11;
     W->elevation = me->elevation & 15;
-    W->surfing = avatar[0] >> 3 & 1;
+    W->surfing = ((const u8 *)HDR->avatar)[0] >> 3 & 1;
     W->meta_info = TAKE(u8, 1024);
     W->slot_of = TAKE(u8, 1024);
     W->bg_map = TAKE(u8, 256);
@@ -1080,49 +1123,89 @@ static void explore(u8 *mem, u32 bytes, int resume) {
     W->dark = TAKE(u8, 256);
     W->haze = TAKE(u8, 256);
     W->facades = TAKE(struct Facade, MAX_IDS + 1);
+    W->shift = 5;
+    while ((1 << W->shift) < W->w + 2) W->shift++;
+    W->cells = TAKE(u8, (u32)(W->h + 2) << W->shift);
+    W->mini = TAKE(u8, W->w * W->h);
+    v->pal = TAKE(u16, 256);
+    BG_PAL[0] = 0;
+
+    copy32((void *)HDR->iwram2, __floor_start, (u32)__floor_end - (u32)__floor_start);     /* hot_compose is in it */
+    /* tile graphics out of the pages' way */
+    copy32((void *)TILES_HIGH, (void *)0x06004000, 0x4000);
+    copy32((void *)TILES_LOW, (void *)0x06000000, 0x4000);
+    W->arena = v->mem;                                          /* a scratch until something is baked */
+    v->used = W->haze;                                          /* free until the palette is built */
+    survey(v->used);
+    build_palette(v->used, v->pal);
+    build_cells();
+    return 1;
+}
+
+/* The rest of the block is for textures. */
+static void visit_ready(struct Visit *v) {
+    W->arena = W->arena_at = W->arena_next = W->arena_lap = v->mem;
+    W->arena_end = v->end;
+}
+
+static void visit_screen(struct Visit *v) {
+    for (u32 i = 0; i < 256; i++) BG_PAL[i] = v->pal[i];
+    REG_BG2CNT = 0;
+    REG_BG2PA = 0x100;
+    REG_BG2PB = REG_BG2PC = 0;
+    REG_BG2X = REG_BG2Y = 0;
+    REG_MOSAIC = 0;
+}
+
+/* Hand a finished page over and wait until it shows. */
+static void visit_show(u32 page, u32 rows, u32 angle) {
+    const u32 turn = angle + 0x4000;
+    SHARED->pa = (s16)(sin14(turn + 0x4000) >> 6);
+    SHARED->pb = (s16)(sin14(turn) >> 6);
+    SHARED->rows = (u8)rows;
+    SHARED->dispcnt = (u16)(0x1444 | page << 4);
+    SHARED->flip = 1;
+    while (SHARED->flip) {}
+}
+
+static void visit_dark(void) {
+    fade(1);
+    REG_DISPCNT = 0;
+    BG_PAL[0] = 0;
+    REG_BLDCNT = 0;
+    for (u32 i = 0; i < 128; i++) OAM[i * 4] = 0x0200;
+}
+
+static void visit_close(struct Visit *v) {
+    volatile u32 *gmain = (volatile u32 *)HDR->gmain;
+    copy32((void *)HDR->iwram, v->iwram, 4096);
+    copy32((void *)HDR->iwram2, v->iwram2, IWRAM2_BYTES);
+    gmain[3] = v->vblank;
+    ((volatile u16 *)gmain)[0x28 / 2] = ((volatile u16 *)gmain)[0x2C / 2] = (u16)(~(u32)REG_KEYINPUT & 0x3FF);   /* not news to the field */
+    ((void (*)(s32, s32))HDR->update_objects)(0, 0);            /* people near here in, far ones out */
+    ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
+}
+
+static void explore(int resume) {
+    struct Visit visit, *const v = &visit;
+    if (!visit_open(v)) return;
+    struct ObjectEvent *me = player();
+    u8 *const window = (u8 *)HDR->gmain + 0x38;                 /* gMain.oamBuffer, unused until the exit rebuilds it */
     W->occ = TAKE(u8, 16 * (MAX_IDS + 1));
     W->tex = TAKE(const u8 *, 2 * (MAX_IDS + 1));
     struct Hit *hits = TAKE(struct Hit, (COLS + 1) * MAX_HITS);
     u32 *row_dist = TAKE(u32, MAX_ROWS);
-    u16 *pal = TAKE(u16, 256);
     u8 *shape = TAKE(u8, 256);
     u16 *zdist = TAKE(u16, COLS + 1);
     u16 *reach = TAKE(u16, 128);
     u8 *zclip = TAKE(u8, COLS + 1);
     W->floor_far = TAKE(u8, FLOOR_SLOTS * 64);
-    W->shift = 5;
-    while ((1 << W->shift) < W->w + 2) W->shift++;
-    W->cells = TAKE(u8, (u32)(W->h + 2) << W->shift);
-    W->mini = TAKE(u8, W->w * W->h);
-    W->arena = W->arena_at = W->arena_next = W->arena_lap = mem;
-    W->arena_end = mem_end;
-
-    SHARED->ticks = SHARED->frames = 0;
-    SHARED->flip = 0;
-    SHARED->held = 0x3FF;                                       /* what is down already is not news */
-    const u32 saved_vblank = gmain[3];
-    gmain[3] = (u32)on_vblank | 1;
-    fade(1);
-    REG_DMA0CNT_H = 0;                                          /* the field's scanline effects */
-    REG_DISPCNT = 0;
-    BG_PAL[0] = 0;
-
-    /* renderer to IWRAM */
-    copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);
-    copy32((void *)HDR->iwram2, __floor_start, (u32)__floor_end - (u32)__floor_start);
-
-    /* tile graphics out of the pages' way */
-    copy32((void *)TILES_HIGH, (void *)0x06004000, 0x4000);
-    copy32((void *)TILES_LOW, (void *)0x06000000, 0x4000);
-
-    u8 *used = W->haze;                                         /* free until the palette is built */
-    survey(used);
-    build_palette(used, pal);
-    build_cells();
+    visit_ready(v);
+    copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);     /* the renderer */
     for (s32 i = 1; i <= W->ids; i++) measure((u32)i);
     if (W->indoor || W->cave) close_rooms();
     for (u32 m = 0; m < 1024; m++) W->slot_of[m] = NO_SLOT;
-    gather_people(avatar[5] & 15);
+    gather_people(((const u8 *)HDR->avatar)[5] & 15);
     hud_colours();
 
     struct Hot hot, *const h = &hot;                            /* the stack is IWRAM too */
@@ -1181,12 +1264,7 @@ static void explore(u8 *mem, u32 bytes, int resume) {
     int hud = 1;
     hud_show(hud);
 
-    for (u32 i = 0; i < 256; i++) BG_PAL[i] = pal[i];
-    REG_BG2CNT = 0;
-    REG_BG2PA = 0x100;
-    REG_BG2PB = REG_BG2PC = 0;
-    REG_BG2X = REG_BG2Y = 0;
-    REG_MOSAIC = 0;
+    visit_screen(v);
 
     s32 vf = 0, vs = 0, va = 0;                                 /* forward, sideways, turning */
     u32 stride = 0, page = 0, shown = 0;
@@ -1283,22 +1361,12 @@ static void explore(u8 *mem, u32 bytes, int resume) {
         columns(hits, h->columns->nhits, COLS, MAX_HITS * sizeof(struct Hit));
         draw_people(h, sprite);
 
-        const u32 turn = angle + 0x4000;
-        SHARED->pa = (s16)(sin14(turn + 0x4000) >> 6);
-        SHARED->pb = (s16)(sin14(turn) >> 6);
-        SHARED->rows = (u8)rows;
-        SHARED->dispcnt = (u16)(0x1444 | page << 4);
-        SHARED->flip = 1;
-        while (SHARED->flip) {}
+        visit_show(page, (u32)rows, angle);
         page ^= 1;
         if (!shown) { shown = 1; fade(0); last = SHARED->ticks; SHARED->fresh = 0; }
     }
 
-    fade(1);
-    REG_DISPCNT = 0;
-    BG_PAL[0] = 0;
-    REG_BLDCNT = 0;
-    for (u32 i = 0; i < 128; i++) OAM[i * 4] = 0x0200;
+    visit_dark();
 
     /* the 2D player stands where we stopped, facing the same way */
     me->initX = me->x = me->prevX = (s16)cx;
@@ -1320,14 +1388,17 @@ static void explore(u8 *mem, u32 bytes, int resume) {
     AUTO->timer = 60;
     AUTO->quiet = 0;
     AUTO->phase = (u8)phase;
+    if (!phase) {                                               /* rise back out of the player's eyes */
+        VIEW->flip = FLIP_OUT;
+        VIEW->dive = 64;
+        VIEW->wait = 10;
+        VIEW->yaw = (u16)angle;
+    }
 
-    copy32((void *)HDR->iwram, iwram_saved, 4096);
-    copy32((void *)HDR->iwram2, iwram2_saved, IWRAM2_BYTES);
-    gmain[3] = saved_vblank;
-    ((volatile u16 *)gmain)[0x28 / 2] = ((volatile u16 *)gmain)[0x2C / 2] = (u16)(~(u32)REG_KEYINPUT & 0x3FF);   /* not news to the field */
-    ((void (*)(s32, s32))HDR->update_objects)(0, 0);            /* people near here in, far ones out */
-    ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
+    visit_close(v);
 }
+
+#include "kanto3d-fly.h"
 
 /* One field frame with the player's part played for them. True when 3D can go on. */
 static int autopilot(volatile u32 *gmain, const u8 *avatar) {
@@ -1362,7 +1433,14 @@ static int autopilot(volatile u32 *gmain, const u8 *avatar) {
     return 0;
 }
 
-__attribute__((section(".text.entry"), used))
+/* The hook and Mom's script know these two addresses: 0x08F40041 and 0x08F40049. */
+__attribute__((section(".text.entry"), naked, used))
+void entries_(void) {
+    __asm__(".align 2\n ldr r3, 1f\n bx r3\n .align 2\n 1: .word kanto3d_main\n"
+            " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n");
+}
+
+__attribute__((used))
 void kanto3d_main(u32 from) {                                   /* 1 from the hook; MOM's script passes our address */
     const u8 *avatar = (const u8 *)HDR->avatar;
     volatile u32 *gmain = (volatile u32 *)HDR->gmain;
@@ -1375,13 +1453,61 @@ void kanto3d_main(u32 from) {                                   /* 1 from the ho
         } else if (*(const volatile u8 *)HDR->field_lock) return;       /* a menu, a script */
     }
     if (avatar[3] == 1) return;                                 /* between two tiles */
-    u32 bytes = 0;
-    u8 *mem = heap_block(&bytes);
-    if (!mem) return;
-    AUTO->phase = 0;
-    IN_3D_FLAG = 1;
-    explore(mem, bytes, resume);
+    if (from == 1 && VIEW->go == GO_FLY) fly();
+    else explore(resume);
+    VIEW->go = 0;
     IN_3D_FLAG = 0;
+}
+
+/* callback1 while something of ours is about to start: the field stands still. */
+static void our_callback1(void) {
+    volatile struct View *v = VIEW;
+    ((volatile u32 *)HDR->gmain)[0] = CB1_OVERWORLD;
+    if (AUTO->phase) { kanto3d_main(1); return; }
+    if (v->go == GO_FIRST && v->flip == FLIP_IN && ++v->wait < 90) return;
+    v->flip = v->dive = 0;
+    kanto3d_main(1);
+    v->go = 0;
+}
+
+/* R with SELECT, START or B. */
+static void chords(void) {
+    volatile struct View *v = VIEW;
+    volatile u32 *gmain = (volatile u32 *)HDR->gmain;
+    const u32 keys = ~(u32)REG_KEYINPUT & 0x3FF;                /* by the time gMain has them the field has used them */
+    if (gmain[0] != CB1_OVERWORLD) return;
+    if (!AUTO->phase && !v->go) {
+        if (!(keys & KEY_R) || !(keys & (KEY_SELECT | KEY_START | KEY_B))) { v->keys = 0; return; }
+        if (v->keys || v->flip || *(const volatile u8 *)HDR->field_lock) return;
+        if (keys & KEY_B) {
+            v->keys = 1;
+            v->level = v->level == 2 ? 0 : v->level + 1;
+            return;
+        }
+        const u8 *avatar = (const u8 *)HDR->avatar;
+        if (avatar[3] == 1) return;                             /* between two tiles: as soon as they are done */
+        v->keys = 1;
+        v->go = keys & KEY_START ? GO_FLY : GO_FIRST;
+        v->flip = v->go == GO_FIRST ? FLIP_IN : 0;
+        v->wait = 0;
+        static const u8 LOOK[5] = {0x40, 0x40, 0xC0, 0x80, 0x00};
+        const u32 dir = ((const struct ObjectEvent *)HDR->objects)[avatar[5] & 15].facing & 15;
+        v->yaw = (u16)(LOOK[dir > 4 ? 0 : dir] << 8);
+    }
+    gmain[0] = (u32)our_callback1 | 1;
+}
+
+/* From the hook, every VBlank after the game's own handler; `idle` when the field had finished its frame. */
+__attribute__((used))
+void kanto3d_vblank(u32 idle) {
+    if (IN_3D_FLAG) return;
+    if (VIEW->magic != VIEW_MAGIC) {
+        for (u32 i = 0; i < sizeof(struct View); i++) ((volatile u8 *)VIEW)[i] = 0;
+        VIEW->magic = VIEW_MAGIC;
+    }
+    *(volatile u8 *)HDR->help_disable = 1;                      /* R opens the Help System */
+    tilt_vblank(idle);
+    if (idle) chords();
 }
 
 #include "kanto3d-tables.h"

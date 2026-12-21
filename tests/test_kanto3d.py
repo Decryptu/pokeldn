@@ -25,7 +25,7 @@ def test_kanto3d_gift_preset_and_bundled_payload():
     data = kanto3d_transfer.bundled_payload("default")
     blocks = kanto3d_transfer.payload_blocks(data)
     assert data[:4] == b"PK3D"
-    assert 1 <= len(blocks) <= 8
+    assert 1 <= len(blocks) <= 10
 
     # Header patching works for every supported FRLG build (Latin + Japanese)
     for code in ("BPRF", "BPRE", "BPGF", "BPGE", "BPRJ", "BPGJ"):
@@ -56,10 +56,13 @@ def test_kanto3d_guard_stub_returns_cleanly_when_unloaded():
     assert uc.reg_read(a.UC_ARM_REG_PC) == STOP
 
 
-def _engine_field(build, keys):
-    """The 3D engine in a 16x16 walled town with one NPC two tiles south of the player, run until it
-    returns to 2D. `keys(frames)` is what the pad holds once that many pages are shown."""
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, arm_const as a
+VIEW = 0x0203FF5C                       # struct View of asm/rom/kanto3d-tilt.h
+GO_FLY = 2
+
+
+def _field(build):
+    """A 16x16 walled town with one NPC two tiles south of the player, and the engine in the ROM tail."""
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_INTR, arm_const as a
 
     uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     for base, size in ((0x02000000, 0x40000), (0x03000000, 0x8000), (0x04000000, 0x1000),
@@ -68,6 +71,11 @@ def _engine_field(build, keys):
         uc.mem_map(base, size)
     u32 = lambda at: struct.unpack("<I", uc.mem_read(at, 4))[0]
     put = lambda at, fmt, *values: uc.mem_write(at, struct.pack("<" + fmt, *values))
+
+    def swi(uc, number, _):                                     # CpuFastSet, all the engine asks of the BIOS
+        src, dst, words = (uc.reg_read(r) for r in (a.UC_ARM_REG_R0, a.UC_ARM_REG_R1, a.UC_ARM_REG_R2))
+        uc.mem_write(dst, bytes(uc.mem_read(src, (words & 0x1FFFFF) * 4)))
+    uc.hook_add(UC_HOOK_INTR, swi)
 
     uc.mem_write(0x08000000, bytes.fromhex("7047") * 0x80000)   # every game routine is `bx lr`
     uc.mem_write(0x08F40000, kanto3d_transfer.patch_header_for_build(
@@ -90,7 +98,8 @@ def _engine_field(build, keys):
     put(0x02038080, "24H", *[0] * 8, *[1 | 1 << 12] * 8, *[2 | 2 << 12] * 8)
     put(0x02038200, "1024I", *[0] * 1024)                       # attributes: nothing special
     put(0x02038040, "BBHIIIII", 0, 0, 0, 0, 0, 0x02038080, 0, 0x02038200)
-    put(0x02038000, "iiIIII", 16, 16, 0, 0, 0x02038040, 0x02038040)
+    put(0x02038070, "4H", 1, 1, 1, 1)                           # past its edge: walls
+    put(0x02038000, "iiIIII", 16, 16, 0x02038070, 0, 0x02038040, 0x02038040)
     put(head[4], "IIII", 0x02038000, 0, 0, 0)
     put(head[4] + 0x17, "B", 1)                                 # MAP_TYPE_TOWN
     uc.mem_write(0x06000020, b"\x12" * 32 + b"\x34" * 32)
@@ -113,6 +122,18 @@ def _engine_field(build, keys):
     put(0x02025000, "hhBB", 1, 0, 3, 0)
 
     put(build.gmain, "4I", build.cb1_overworld | 1, build.cb2_overworld | 1, 0, 0x08059999)
+    return uc, head, link, before, heap
+
+
+def _engine_field(build, keys, go=0):
+    """The 3D engine in `_field`, run until it returns to 2D. `keys(frames)` is what the pad holds once
+    that many pages are shown; `go` is what the hook asked for."""
+    from unicorn import UC_HOOK_CODE, arm_const as a
+
+    uc, head, link, before, heap = _field(build)
+    u32 = lambda at: struct.unpack("<I", uc.mem_read(at, 4))[0]
+    put = lambda at, fmt, *values: uc.mem_write(at, struct.pack("<" + fmt, *values))
+    put(VIEW, "HBBBB", 0x4B33, 0, 0, 0, go)
     called = []
     for name, at in (("objects", head[14] & ~1), ("field", build.cb2_overworld + 0x354 & ~1)):
         uc.hook_add(UC_HOOK_CODE, lambda uc, at, size, name: called.append(name), name, at, at)
@@ -187,48 +208,151 @@ def test_kanto3d_borrowed_memory_misses_the_stack_and_the_games_variables():
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
-def test_kanto3d_resident_hook_arms_enter_shim_on_r_select():
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, arm_const as a
+@pytest.mark.parametrize("code", ["BPRF", "BPRE", "BPRJ"])
+def test_kanto3d_flyover_draws_the_town_and_leaves_the_player_alone(code):
+    build = builds.resolve(code)
+    uc, head, pages, called = _engine_field(
+        build, lambda n: 0x0040 if 5 <= n < 30 else 0x0008 if n >= 40 else 0, GO_FLY)
+    assert len(pages) >= 40
+    _, first, palette = pages[0]
+    colours = {palette[c] for c in first}
+    assert {0x021F - 2, 0x03E0} <= colours                      # walls, floor
+    assert any(palette[c] == 0x7C1F for _, page, _ in pages for c in set(page))     # the NPC, once lower
+    assert pages[35][1] != first                                # it moved
+    assert called == ["objects", "field"]
+    assert struct.unpack("<hh", uc.mem_read(head[5] + 0x10, 4)) == (8, 7)
+    assert struct.unpack("<hh", uc.mem_read(0x02025000, 4)) == (1, 0)
+
+
+def _call(uc, at, r0):
+    from unicorn import arm_const as a
+    uc.reg_write(a.UC_ARM_REG_SP, 0x03007D00)
+    uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
+    uc.reg_write(a.UC_ARM_REG_R0, r0)
+    uc.reg_write(a.UC_ARM_REG_CPSR, uc.reg_read(a.UC_ARM_REG_CPSR) | (1 << 5))
+    uc.emu_start(at | 1, STOP, count=2_000_000)
+    assert uc.reg_read(a.UC_ARM_REG_PC) == STOP
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("build", builds.BUILDS.values(), ids=lambda b: f"{b.game_code}{b.version}")
+def test_kanto3d_tilt_leans_the_live_field_and_puts_everything_back(build):
+    uc, head, _, _, heap = _field(build)
+    u16 = lambda at: struct.unpack("<H", uc.mem_read(at, 2))[0]
+    u32 = lambda at: struct.unpack("<I", uc.mem_read(at, 4))[0]
+    pad = lambda keys: uc.mem_write(0x04000130, struct.pack("<H", 0x03FF & ~keys))
+    regs = [0x7F60, 0, 0, 0, 0x1F08, 0x1D41, 0x1C42, 0x1E43] + [0] * 8
+    uc.mem_write(0x03000000, struct.pack("<16H", *regs))        # sGpuRegBuffer
+    uc.mem_write(0x04000000, struct.pack("<16H", *regs))
+    uc.mem_write(build.gmain + 0x38, struct.pack("<4H", 0x0200, 0, 0, 0) * 128)
+    vram = bytes(uc.mem_read(0x06000000, 0x3400))
+
+    def frame(keys=0):
+        pad(keys)
+        uc.mem_write(0x040000BA, bytes(2))                      # the hook stops our DMA first
+        _call(uc, 0x08F40048, 1)
+    frame(0x0102)                                               # R+B
+    for _ in range(40):
+        frame()
+    assert uc.mem_read(VIEW + 2, 2) == bytes((1, 1))            # level 1, live
+    assert u32(build.gmain) == build.cb1_overworld | 1          # and the game runs on
+    assert u16(0x04000000) == 0x7F60 & 0xE0F8 | 0x1D02
+    assert u16(0x040000BA) == 0xA660 and u32(0x040000B4) == 0x04000020
+    table = u32(0x040000B0)
+    scale = [struct.unpack("<H", uc.mem_read(table + 32 * row, 2))[0] for row in range(158)]
+    assert scale == sorted(scale, reverse=True) and scale[0] > 0x130 > 0x100 > scale[-1]    # farther at the top
+    free = struct.unpack("<HHIII", uc.mem_read(0x02000000, 16))
+    assert free[0] == 0 and free[4] != 0x02000000               # our block sits behind the free one
+    taken = struct.unpack("<HHIII", uc.mem_read(free[4], 16))
+    assert taken[:2] == (1, 0xA3A3) and taken[3:] == (0x02000000, 0x02000000)
+    assert bytes(uc.mem_read(0x06000000, 0x3400)) != vram
+
+    # A field move's cut-in is unpacked over our state: flat until its script lets go of the player
+    uc.mem_write(head[8], b"\x01")
+    uc.mem_write(0x0201C000, b"\x11" * 0x800)
+    for _ in range(12):
+        frame()
+        assert uc.mem_read(VIEW + 3, 1)[0] == 0
+        assert bytes(uc.mem_read(0x0201C000, 0x800)) == b"\x11" * 0x800
+    assert bytes(uc.mem_read(0x06000000, 0x3400)) == vram
+    uc.mem_write(head[8], b"\x00")
+    for _ in range(40):
+        frame()
+    assert uc.mem_read(VIEW + 2, 2) == bytes((1, 1))
+
+    for _ in range(2):                                          # steeper, then flat
+        frame(0x0102)
+        frame()
+    for _ in range(40):
+        frame()
+    assert uc.mem_read(VIEW + 2, 2) == bytes(2)
+    assert bytes(uc.mem_read(0x06000000, 0x3400)) == vram
+    assert bytes(uc.mem_read(0x04000000, 2)) == struct.pack("<H", 0x7F60)
+    assert bytes(uc.mem_read(0x04000008, 24)) == struct.pack("<12H", *regs[4:])
+    assert bytes(uc.mem_read(0x02000000, 16)) == heap
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("scanline_effect, frames", [(True, 1), (False, 70)])
+def test_kanto3d_way_out_never_leaves_the_field_hidden(scanline_effect, frames):
+    """The camera cannot come up in a dark cave (its circle of light owns DMA0) nor with a full heap."""
+    uc, *_ = _field(builds.BPRF)
+    uc.mem_write(0x03000000, struct.pack("<H", 0x7F60))
+    uc.mem_write(0x02000000, struct.pack("<HHIII", 1, 0xA3A3, 0x1BFF0, 0x02000000, 0x02000000))
+    uc.mem_write(VIEW, struct.pack("<H7B", 0x4B33, 0, 0, 2, 0, 0, 0, 64))       # FLIP_OUT
+    uc.mem_write(0x04000130, struct.pack("<H", 0x03FF))
+    for _ in range(frames):
+        uc.mem_write(0x040000BA, struct.pack("<H", 0xA640 if scanline_effect else 0))
+        _call(uc, 0x08F40048, 1)
+    assert struct.unpack("<H", uc.mem_read(0x04000000, 2))[0] == 0x7F60
+    assert uc.mem_read(VIEW + 4, 1)[0] == 0
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("keys, go", [(0x0104, 1), (0x0108, GO_FLY)])
+def test_kanto3d_chords_take_callback1_only_in_an_idle_field(keys, go):
+    build = builds.BPRF
+    uc, head, *_ = _field(build)
+    uc.mem_write(0x04000130, struct.pack("<H", 0x03FF & ~keys))
+    cb1 = lambda: struct.unpack("<I", uc.mem_read(build.gmain, 4))[0]
+    uc.mem_write(head[8], b"\x01")                              # a script holds the field
+    _call(uc, 0x08F40048, 1)
+    assert cb1() == build.cb1_overworld | 1
+    uc.mem_write(head[8], b"\x00")
+    uc.mem_write(VIEW, bytes(0x20))
+    _call(uc, 0x08F40048, 1)
+    assert 0x08F40000 < cb1() < 0x09000000
+    assert uc.mem_read(VIEW + 5, 1)[0] == go
+    assert uc.mem_read(head[10], 1)[0] == 1                     # Help System suppressed
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("loaded, live, check, expected", [
+    (True, 1, 0, [("game", 0), ("ours", 1)]), (True, 0, 1, [("game", 0xA660), ("ours", 0)]),
+    (False, 1, 0, [("game", 0xA660)])])
+def test_kanto3d_resident_hook_runs_the_games_handler_then_the_tail(loaded, live, check, expected):
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, arm_const as a
 
     build = builds.BPRF
     blob, entry_off, _ = bs.resident_blob("kanto3d-hook", build=build)
-    hook_addr = ns.RESIDENT_BASE
-
     uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    uc.mem_map(0x02000000, 0x40000)
-    uc.mem_map(0x03000000, 0x8000)
-    uc.mem_map(0x04000000, 0x1000)
-    uc.mem_map(0x08000000, 0x1000)
-    uc.mem_map(0x08F40000, 0x1000)
-    uc.mem_write(hook_addr, blob)
-    # Stub VBlankIntr (`bx lr`) at build.vblank_intr
+    for base, size in ((0x02000000, 0x40000), (0x03000000, 0x8000), (0x04000000, 0x1000),
+                       (0x08000000, 0x1000), (0x08F40000, 0x1000)):
+        uc.mem_map(base, size)
+    uc.mem_write(ns.RESIDENT_BASE, blob)
     uc.mem_write(build.vblank_intr, bytes.fromhex("7047"))
-    # PK3D magic + `bx lr` stub at 0x08F40040
-    uc.mem_write(0x08F40000, b"PK3D")
-    uc.mem_write(0x08F40040, bytes.fromhex("7047"))
-
-    # Idle CB1/CB2 overworld with R+SELECT held (0x0104)
-    uc.mem_write(build.gmain + 0x00, struct.pack("<I", build.cb1_overworld | 1))
-    uc.mem_write(build.gmain + 0x04, struct.pack("<I", build.cb2_overworld | 1))
-    uc.mem_write(build.gmain + 0x1C, struct.pack("<H", 0))
-    uc.mem_write(0x04000130, struct.pack("<H", 0x03FF & ~0x0104))   # REG_KEYINPUT: pressed reads 0
-
-    uc.reg_write(a.UC_ARM_REG_SP, 0x03007D00)
-    uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
-    uc.reg_write(a.UC_ARM_REG_CPSR, uc.reg_read(a.UC_ARM_REG_CPSR) | (1 << 5))
-    uc.emu_start((hook_addr + entry_off) | 1, STOP, count=1000)
-
-    assert uc.reg_read(a.UC_ARM_REG_PC) == STOP
-    new_cb1 = struct.unpack("<I", uc.mem_read(build.gmain + 0x00, 4))[0]
-    assert new_cb1 != (build.cb1_overworld | 1)
-    assert uc.mem_read(0x0203F171, 1)[0] == 1  # Help system suppressed
-
-    # Running the armed callback1 shim restores CB1_Overworld and calls 0x08F40041
-    uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
-    uc.emu_start(new_cb1, STOP, count=1000)
-    assert uc.reg_read(a.UC_ARM_REG_PC) == STOP
-    restored_cb1 = struct.unpack("<I", uc.mem_read(build.gmain + 0x00, 4))[0]
-    assert restored_cb1 == (build.cb1_overworld | 1)
+    uc.mem_write(0x08F40000, b"PK3D" if loaded else b"\xff" * 4)
+    uc.mem_write(0x08F40048, bytes.fromhex("7047"))
+    uc.mem_write(VIEW + 3, bytes((live,)))
+    uc.mem_write(0x040000BA, struct.pack("<H", 0xA660))
+    uc.mem_write(build.gmain + 0x1C, struct.pack("<H", check))
+    ran = []
+    uc.hook_add(UC_HOOK_CODE, lambda uc, *_: ran.append(
+        ("game", struct.unpack("<H", uc.mem_read(0x040000BA, 2))[0])), None, build.vblank_intr, build.vblank_intr)
+    uc.hook_add(UC_HOOK_CODE, lambda uc, *_: ran.append(("ours", uc.reg_read(a.UC_ARM_REG_R0))),
+                None, 0x08F40048, 0x08F40048)
+    _call(uc, ns.RESIDENT_BASE + entry_off, 0)
+    assert ran == expected
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")

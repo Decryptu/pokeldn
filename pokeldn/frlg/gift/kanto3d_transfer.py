@@ -1,5 +1,5 @@
-"""Stream the Kanto 3D first-person raycaster into 0x08F40000 over Mystery Gift, install the
-R+SELECT anywhere-in-Kanto resident toggle hook, and bind Mom's RAM script in a single session."""
+"""Stream Kanto 3D (asm/rom/kanto3d.c: tilted field, first person, flyover) into 0x08F40000 over Mystery
+Gift, install its resident V-blank hook, and bind Mom's RAM script in a single session."""
 
 import itertools
 import struct
@@ -23,7 +23,7 @@ MAGIC = b"PK3D"
 IWRAM_BLOCK = 0x1000
 IWRAM_BLOCK_2 = 0x7A0                  # code, then 0x16C bytes of struct Columns
 
-READY_MSG = _encode_message("Kanto 3D is ready!\nPress R+SELECT anywhere.", None)
+READY_MSG = _encode_message("Kanto 3D is ready!\nHold R: B, SELECT or START.", None)
 FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.", None)
 
 
@@ -84,7 +84,7 @@ def payload_blocks(payload):
 
 
 class Kanto3DTransferServer(save_transfer._Server):
-    """Write Kanto 3D to 0x08F40000, install the R+SELECT resident hook, and bind Mom's RAM script."""
+    """Write Kanto 3D to 0x08F40000, install the resident hook, and bind Mom's RAM script."""
 
     def __init__(self, payload, **kwargs):
         self._raw_payload = bytes(payload)
@@ -178,7 +178,7 @@ class Kanto3DTransferServer(save_transfer._Server):
             yield from self._finished()
             return
 
-        # 5. Install the R+SELECT anywhere-in-Kanto resident VBlank toggle hook.
+        # 5. Install the resident V-blank hook.
         install_hook = bs.build_install_resident("kanto3d-hook", build=build)
         yield self.send(MG_LINKID_CLIENT_SCRIPT,
                         C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
@@ -192,7 +192,7 @@ class Kanto3DTransferServer(save_transfer._Server):
                         MG_LINK_BUFFER_SIZE)
         resp = yield ("recv", MG_LINKID_RESPONSE)
         self.mevent_status = int.from_bytes(resp[:4], "little")
-        self.info(f"Kanto 3D: {len(self.blocks)} blocks verified; R+SELECT hook installed "
+        self.info(f"Kanto 3D: {len(self.blocks)} blocks verified; resident hook installed "
                   f"(status 0x{self.hook_status:08X}); Mom trigger bound (mevent {self.mevent_status}).")
         self.outcome = "ready"
         yield from self._end(READY_MSG, True, SVR_MSG_GIFT_SENT_1)

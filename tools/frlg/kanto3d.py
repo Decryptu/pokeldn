@@ -37,7 +37,8 @@ CLANG_FLAGS = [
     "-Werror",
 ]
 # (source, extra flags): the set-up is THUMB from ROM, the renderer ARM copied to IWRAM.
-C_SOURCES = (("kanto3d.c", ("-mthumb", "-Os")), ("kanto3d-hot.c", ("-marm", "-O2")))
+C_SOURCES = (("kanto3d.c", ("-mthumb", "-Os")), ("kanto3d-hot.c", ("-marm", "-O2")),
+             ("kanto3d-voxel.c", ("-marm", "-O2")))
 ASM_SOURCES = ("kanto3d-spans.s", "kanto3d-rt.s")
 
 
@@ -51,12 +52,16 @@ def compile_engine(source_dir=SRC):
             f"SECTIONS {{ . = 0x{CODE_ADDR:08X}; "
             ".text : { *(.text.entry) *kanto3d.o(.text*) *kanto3d.o(.rodata*) *kanto3d-rt.o(.text*) "
             ". = ALIGN(4); __hot_start = .; *kanto3d-hot.o(.text* .rodata*) *(.hot*) . = ALIGN(4); __hot_end = .; "
-            "__floor_start = .; *(.floor*) . = ALIGN(4); __floor_end = .; } "
+            "__floor_start = .; *(.floor*) . = ALIGN(4); __floor_end = .; "
+            "__vox_start = .; *(.vox*) . = ALIGN(4); __vox_end = .; "
+            "__live_start = .; *(.live*) . = ALIGN(4); __live_end = .; } "
             "/DISCARD/ : { *(.ARM.*) *(.comment) *(.note*) } "
             ".forbidden : { *(.data*) *(.bss*) *(COMMON) } "
             "ASSERT(SIZEOF(.forbidden) == 0, \"writable data has no home\") "
             f"ASSERT(__hot_end - __hot_start <= {kanto3d_transfer.IWRAM_BLOCK}, \"the renderer outgrew its IWRAM\") "
-            f"ASSERT(__floor_end - __floor_start <= {kanto3d_transfer.IWRAM_BLOCK_2 - 0x16C}, \"so did the floor\") }}\n",
+            f"ASSERT(__floor_end - __floor_start <= {kanto3d_transfer.IWRAM_BLOCK_2 - 0x16C}, \"so did the floor\") "
+            "ASSERT(__vox_end - __vox_start <= 2560, \"VOX_CODE of kanto3d-fly.h\") "
+            "ASSERT(__live_end - __live_start <= 4 * 84, \"PAINT_WORDS of kanto3d-tilt.h\") }\n",
             encoding="utf-8",
         )
         objects = []

@@ -106,6 +106,46 @@ struct Hot {
     struct Columns *columns;
 };
 
+/* The flyover's frame, in IWRAM after its code. Heights and texels: 16 a tile. */
+#define VOX_ROWS    80
+#define VOX_PEOPLE  6
+struct Voxel {
+    const u8 *grid;                 /* voxel tile of every cell */
+    const u16 *tiles;               /* 8x8 of them each: colour | height << 8 */
+    s32 w, h;                       /* the map's size; the grid's stride is in voxel_stride */
+    const u16 *recip;
+    u8 *page;
+    s32 px, py;                     /* 16.16 tiles */
+    s32 dx, dy;                     /* 2.14 */
+    s32 eye, horizon;               /* height; the row the view is level at, which is how it looks down */
+    s32 znear, zground, zhaze, zfar;    /* 16.16: first slice, first that can show flat ground, hazed ones, end */
+    s32 pace, least;                /* a slice's depth: 3 * 65536 / eye makes it one row of ground; at least this */
+    s32 people;
+    s32 person_z[VOX_PEOPLE];
+    u8 border[4];                   /* voxel tiles past the map's edge */
+    u8 clip[COLS];                  /* by column: rows from here down are drawn */
+    u8 person_clip[VOX_PEOPLE][COLS];
+    u8 near[256], haze[256];        /* the palette, and hazed */
+};
+
+/* kanto3d-spans.s: some columns of a slice, fields as voxel_span loads them. */
+struct Span {
+    s32 x, y, sx, sy;
+    const u8 *grid;
+    const u16 *tiles;
+    s32 inv, level;
+    u8 *clip;
+    u32 count;
+    const u8 *colours;
+    u8 *base;
+};
+void voxel_span(const struct Span *s);
+extern u32 voxel_stride[];
+
+/* kanto3d-voxel.c */
+void hot_voxel(struct Voxel *v);
+void hot_voxel_person(struct Voxel *v, u32 k, s32 centre, const u8 *tex, u32 width, u32 height, s32 base);
+
 /* kanto3d-spans.s */
 u32 march(struct Ray *ray);
 void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 bytes);
@@ -115,6 +155,7 @@ void floor_far_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u
 
 /* kanto3d-hot.c */
 void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);
+void hot_paint(const u32 *a, const u32 *b, u32 key, u32 *out);
 void hot_cast(struct Hot *h);
 void hot_floor(struct Hot *h);
 void hot_sprite(struct Hot *h, s32 dist, s32 centre, const u8 *tex, u32 width, u32 height);

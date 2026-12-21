@@ -1164,11 +1164,11 @@ KANTO3D_GIFT = WonderGift(
     card=WonderCardSpec(
         icon_species=SPECIES_CLEFAIRY_MEVENT,
         title="KANTO 3D",
-        subtitle="First-person overworld",
+        subtitle="Three ways to see KANTO",
         body=(
-            "Press R + SELECT anywhere in",
-            "KANTO to switch into 3D mode!",
-            "START brings you back to 2D.",
+            "R + B: lean the camera back",
+            "R + SELECT: first person",
+            "R + START: fly over the map",
         ),
         footer1="pokeldn",
         default_flag_id=SAVE_LOADER_FLAG_ID,
@@ -1180,11 +1180,11 @@ KANTO3D_GIFT = WonderGift(
     delivery=DeliveryPlan(delivery=(
         DeliveryStage(
             Message(
-                "Press R + SELECT in KANTO\n"
-                "to explore in 3D!"),
+                "Hold R and press B, SELECT or\n"
+                "START to see KANTO in 3D!"),
         ),
     )),
-    completed_message="Press R + SELECT in KANTO.",
+    completed_message="Hold R, press B, SELECT or START.",
     mevent=build_kanto3d_script(),
 )
 
