@@ -48,6 +48,44 @@ march:
     pop     {r4-r10, lr}
     bx      lr
 
+@ void draw_column(u8 *dst, const u8 *tex, u32 v, u32 dv, u32 rows): one column of a sprite, in the third block;
+@ with 2 << 16 in `rows` two of them.
+    .section .extra.spans, "ax", %progbits
+    .align 2
+    .global draw_column
+    .type draw_column, %function
+draw_column:
+    push    {r4, r5, lr}
+    ldr     r4, [sp, #12]
+    mov     r5, r4, lsr #16
+    bic     r4, r4, r5, lsl #16
+    add     r5, r5, r0
+1:  subs    r4, r4, #4
+    blt     2f
+    .irp    n, 0, 1, 2, 3
+    ldrb    r12, [r1, r2, lsr #24]
+    add     r2, r2, r3
+    cmp     r12, #0
+    strbne  r12, [r0, #(240 * \n)]
+    strbne  r12, [r5, #(240 * \n)]
+    .endr
+    add     r0, r0, #(240 * 4)
+    add     r5, r5, #(240 * 4)
+    b       1b
+2:  adds    r4, r4, #4
+    beq     4f
+3:  ldrb    r12, [r1, r2, lsr #24]
+    add     r2, r2, r3
+    cmp     r12, #0
+    strbne  r12, [r0]
+    strbne  r12, [r5], #240
+    addeq   r5, r5, #240
+    add     r0, r0, #240
+    subs    r4, r4, #1
+    bne     3b
+4:  pop     {r4, r5, lr}
+    bx      lr
+
 @ void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 bytes)
 @ Each column has `bytes` of hits, nearest first; draw them farthest first. Texel 0 is transparent.
 @ 9 cycles a row, 10 when shaded.
@@ -99,7 +137,7 @@ hit_next:
     bne     shaded_rows
     rows    0, 8
 shaded_rows:
-    rows    1, 8
+    rows    1, 4
 column_done:
     subs    r2, r2, #1
     bne     next_column

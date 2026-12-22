@@ -344,6 +344,7 @@ __attribute__((minsize)) static void fly_people(const struct Voxel *v, u8 *order
 __attribute__((minsize)) static void fly(void) {
     struct Visit visit, *const v = &visit;
     if (!visit_open(v)) return;
+    build_cells(0);
     const struct ObjectEvent *me = player();
     struct Fly f;
     fill32(&f, 0, sizeof f);
@@ -525,6 +526,7 @@ __attribute__((minsize)) static void fly(void) {
         }
         if ((x >> 16) != cx || (y >> 16) != cy) hud_map(cx = x >> 16, cy = y >> 16);
         visit_show(page, VOX_ROWS, angle);
+        visit_wait();
         page ^= 1;
         if (!shown) { shown = 1; fade(0); last = SHARED->ticks; SHARED->fresh = 0; }
     }

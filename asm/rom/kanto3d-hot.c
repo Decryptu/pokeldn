@@ -4,7 +4,7 @@
 #include "kanto3d.h"
 
 /* 2^30 / x for 1 <= x < 2^27, to ten bits. */
-__attribute__((noinline)) u32 recip30(const u16 *table, u32 x) {
+static inline __attribute__((always_inline)) u32 reciprocal(const u16 *table, u32 x) {
     s32 s = 0;
     if (x >= 1 << 19) { x >>= 8; s = 8; }
     if (x >= 1 << 15) { x >>= 4; s += 4; }
@@ -15,6 +15,7 @@ __attribute__((noinline)) u32 recip30(const u16 *table, u32 x) {
     const u32 r = (u32)table[x - 1024] << 4;
     return s >= 0 ? r >> s : r << -s;
 }
+__attribute__((noinline)) u32 recip30(const u16 *table, u32 x) { return reciprocal(table, x); }
 
 /* How far across its cell (0..4095) a ray from `p` going `r` (2.14) is after `d`. */
 static inline u32 along(s32 d, s32 p, s32 r) { return (u32)(p + ((d >> 4) * r >> 10)) >> 4 & 4095; }
@@ -23,7 +24,7 @@ static inline s32 mul14(s32 a, s32 b) { return (a * b) >> 14; }
 /* Write the draw command for one wall column whose top is at row `top` (24.8) and `texels` tall, `dv`
  * of them (8.24) a row, nothing from row `end` down. `at` is the column's first byte, `half` 1 for a texture at half size,
  * `shade` goes in the high half. False when no row shows. */
-__attribute__((noinline)) int emit(struct Hit *hit, u32 dv, s32 top, u32 texels, s32 end,
+static inline __attribute__((always_inline)) int emit(struct Hit *hit, u32 dv, s32 top, u32 texels, s32 end,
                                    const u8 *tex, u8 *at, u32 half, u32 shade) {
     s32 y = (top + 127) >> 8;
     if (y < 0) y = 0;
@@ -39,82 +40,138 @@ __attribute__((noinline)) int emit(struct Hit *hit, u32 dv, s32 top, u32 texels,
     return n;
 }
 
+/* A column of the picture while faces are added to it, nearest first. */
 struct Column {
     s32 clip;                       /* rows from here down are hidden */
     s32 floor_top;
     s32 limit;                      /* farther than this everything is hidden */
     u32 zdist, zclip;
     struct Hit *hit, *end;
-    u8 *at;                         /* the column's first byte on the page */
-    u32 col, gap;
+    u32 done, gap;
 };
 
+/* What all columns of one face share. */
+struct Look {
+    const u8 *occ, *tex;
+    u32 id, strip;
+    u32 front, roof, height;        /* rows of metatiles */
+    u32 far, shade;
+    u32 width;                      /* u ends here */
+};
+
+__attribute__((section(".roof"), minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
+    const u8 *tex = h->tex[(l->id + strip) * 2 + l->far];
+    return tex ? tex : h->bake(l->id + strip, l->far);
+}
+
+static inline __attribute__((always_inline)) void look(const struct Hot *h, const struct Face *f, struct Look *l) {
+    const u32 id = f->id, shape = h->shape[id];
+    l->id = id;
+    l->strip = 0xFF;
+    l->occ = h->occ + (id << 4);
+    l->width = f->width;
+    l->height = shape & 15;
+    l->front = h->front[id];
+    l->roof = l->height - l->front;                             /* a building's upper rows lean back */
+    l->far = f->d > FAR_WALL;
+    l->shade = !l->far && !(f->key >> 31) && !(shape >> 4 & 3) && shape >> 4 != KIND_TREE ? PAL_MAX << 16 : 0;
+}
+
+/* A building's roof over its front. Whether it hides what is behind up to its ridge, whose row goes to `ridge`. */
+__attribute__((section(".roof"), minsize)) s32 hot_roof(const struct Hot *h, struct Column *c, const struct Look *l, s32 top, s32 rsize, u32 u,
+                                                         u8 *at, const u8 *tex) {
+    const u32 crest = ((l->front << 1) + l->roof) << 3;         /* half as steep as it is deep */
+    const s32 high = (h->horizon << 8) + (((h->eye - (s32)(crest << 4)) * rsize) >> 8), tall = top - high;
+    if (tall <= 256) return 0x7FFFFFFF;
+    if (c->hit != c->end) {
+        const s32 edge = (top + 127) >> 8;
+        tex += l->far ? (u >> 1) * l->height << 3 : u * l->height << 4;
+        if (emit(c->hit, (l->roof << 4) * h->recip30(h->recip, (u32)tall) << 2, high, l->roof << 4,
+                 edge < c->clip ? edge : c->clip, tex, at, l->far, l->shade)) c->hit++;
+    }
+    return high;
+}
+
+/* Where the ridge over face `f` is: half its depth farther in, `step` a cell; the other way for want of a width. */
+__attribute__((section(".roof"), minsize)) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
+    const s32 deep = h->deep[f->id];
+    s32 in = deep * step >> 1;
+    if (in > deep << 16) in = deep << 16;
+    f->ridge = f->d + in;
+    f->rsize = (h->scale * (s32)h->recip30(h->recip, (u32)f->ridge)) >> 6;
+}
+
 /* Add one face to a column. True when nothing behind it can show. */
-static __attribute__((noinline)) u32 place(const struct Hot *h, struct Column *c, const struct Face *f) {
-    const s32 d = f->d, size = f->size, rows = h->rows;
+static inline __attribute__((always_inline)) u32 place(const struct Hot *h, struct Column *c, struct Look *l, s32 d, s32 size,
+        s32 uu, s32 ridge, s32 rsize, u8 *at) {
     if (d >= c->limit) return 1;
-    const u32 id = *(const u8 *)(f->key & 0x7FFFFFFF), shape = h->shape[id], height = shape & 15;
-    const u32 far = d > FAR_WALL, u = f->u >> 8;
-    const u8 *tex = h->tex[id * 2 + far];
-    if (!tex) tex = h->bake(id, far);
+    if ((u32)uu >= l->width) return 0;                          /* beside a tree */
+    const u32 u = (u32)uu >> 8;
+    const u32 occ = l->occ[u];
     const s32 base = (h->horizon << 8) + ((h->eye * size) >> 8);
     const s32 ground = (base + 128) >> 8;
-    tex += far ? (u >> 1) * height << 3 : u * height << 4;
-    const u32 front = h->front[id], roof = height - front;      /* a building's upper rows lean back */
-    const s32 top = base - (s32)front * size;
-    const u32 dark = !far && !(f->key >> 31) && !(shape >> 4 & 3) ? PAL_MAX << 16 : 0;
-    if (emit(c->hit, ((u32)(d >> 4) * (u32)h->dv_scale) >> 4, top, front << 4, ground < c->clip ? ground : c->clip,
-             tex + (roof << (far ? 3 : 4)), c->at, far, dark))
-        c->hit++;
-    const u32 occ = h->occ[(id << 4) + u];
-    if (occ) {
-        const u32 up = occ & 127, wall = front << 4;
-        u32 over = roof && up > wall ? wall : up, z = (u32)d >> 8;      /* what hides the rest: how high, how far */
-        s32 opaque = base - (s32)((over * (u32)size) >> 4);
-        if (over != up) {
-            const u32 crest = wall + (roof << 3);               /* half as steep as it is deep */
-            const s32 high = (h->horizon << 8) + (((h->eye - (s32)(crest << 4)) * f->rsize) >> 8), tall = top - high;
-            if (tall > 256) {
-                const s32 edge = (top + 127) >> 8;
-                if (c->hit != c->end && emit(c->hit, (roof << 4) * recip30(h->recip, (u32)tall) << 2, high, roof << 4,
-                                             edge < c->clip ? edge : c->clip, tex, c->at, far, dark))
-                    c->hit++;
-                if (up + 10 >= height << 4) { over = crest; z = (u32)f->ridge >> 8; opaque = high; }
+    const s32 top = base - (s32)l->front * size;
+    if (c->hit != c->end) {
+        const s32 end = ground < c->clip ? ground : c->clip;
+        s32 y = (top + 127) >> 8;
+        if (y < 0) y = 0;
+        s32 n = end - y;
+        if (n > 0) {
+            const u32 strip = u >> 4, half = l->far, texels = l->front << 4;
+            if (strip != l->strip) { l->strip = strip; l->tex = h->texture(h, l, strip); }
+            const u32 dv = ((u32)(d >> 4) * (u32)h->dv_scale) >> 4;
+            const u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
+            while (n && v + (u32)(n - 1) * dv >= texels << 24) n--;     /* rounding past the last texel */
+            if (n) {
+                struct Hit *const hit = c->hit++;
+                hit->dst = at + y * STRIDE;
+                hit->tex = l->tex + (half ? ((u & 15) >> 1) * l->height << 3 : (u & 15) * l->height << 4) + (l->roof << (4 - half));
+                hit->v = v >> half;
+                hit->dv = dv >> half;
+                hit->rows = (u32)n | l->shade;
             }
         }
+    }
+    if (occ) {
+        const u32 up = occ & 127, wall = l->front << 4;
+        u32 over = up, z = (u32)d >> 8;                         /* what hides the rest: how high, how far */
+        s32 opaque;
+        if (l->roof && up > wall) {
+            over = wall;
+            opaque = top;
+            const s32 high = h->roof(h, c, l, top, rsize, u, at, h->texture(h, l, 0));
+            if (high != 0x7FFFFFFF && up + 10 >= l->height << 4) { over = wall + (l->roof << 3); z = (u32)ridge >> 8; opaque = high; }
+        } else opaque = base - (s32)((over * (u32)size) >> 4);
         opaque = (opaque + 255) >> 8;
         if (opaque < 0) opaque = 0;
         if (c->zdist == 0xFFFF) {
             c->zdist = (u32)d >> 8;
-            c->zclip = opaque > rows ? rows : opaque;
+            c->zclip = opaque > h->rows ? h->rows : opaque;
         }
         if (occ & OCC_GAP) { c->gap = 1; c->floor_top = h->horizon; }
         if (opaque < c->clip) {
             c->clip = opaque;
             /* the floor still shows over anything lower than the eye, and under a gap */
             if (opaque <= h->horizon && c->floor_top == h->horizon && !c->gap)
-                c->floor_top = ground > rows ? rows : ground - 1;    /* a row under the wall's edge */
+                c->floor_top = ground > h->rows ? h->rows : ground - 1;     /* a row under the wall's edge */
             if (opaque == 0) return 1;
             const s32 reach = (s32)(z * h->reach[over]);
             if (reach < c->limit) c->limit = reach;
         }
     }
-    return c->hit == c->end;
+    return 0;
 }
 
-static void open_column(const struct Hot *h, struct Column *c, u32 col) {
-    c->col = col;
-    c->at = h->page + col * 2;
+static inline void open_column(const struct Hot *h, struct Column *c, u32 col) {
     c->clip = h->rows;
     c->floor_top = h->horizon;
     c->limit = VIEW_DIST;
     c->zdist = 0xFFFF;
-    c->zclip = c->gap = 0;
+    c->zclip = c->gap = c->done = 0;
     c->hit = h->hits + col * MAX_HITS;
     c->end = c->hit + MAX_HITS;
 }
-static void close_column(struct Hot *h, const struct Column *c) {
-    const u32 col = c->col;
+static inline void close_column(struct Hot *h, const struct Column *c, u32 col) {
     struct Columns *const out = h->columns;
     const u32 bytes = (u32)c->hit - (u32)(h->hits + col * MAX_HITS);
     out->nhits[col] = (u8)(bytes * 205 >> 12);                  /* / sizeof(struct Hit), which may not call a helper */
@@ -124,7 +181,8 @@ static void close_column(struct Hot *h, const struct Column *c) {
     h->zclip[col] = (u8)c->zclip;
 }
 
-__attribute__((noinline)) void cast(struct Hot *h, u32 col, struct Faces *list) {
+/* The faces column `col`'s ray meets until they hide the rest, near enough: a column that needs fewer stops by itself. */
+__attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
     const u16 *recip = h->recip;
     const s32 px = h->px, py = h->py;
     const s32 cam = h->cam[col];
@@ -133,42 +191,66 @@ __attribute__((noinline)) void cast(struct Hot *h, u32 col, struct Faces *list) 
     const u32 ax = rx < 0 ? -rx : rx, ay = ry < 0 ? -ry : ry;
     const s32 ddx = ax < 256 ? 1 << 22 : (s32)recip30(recip, ax);
     const s32 ddy = ay < 256 ? 1 << 22 : (s32)recip30(recip, ay);
-    struct Column c;
+    s32 limit = VIEW_DIST;
     struct Ray ray;
-    open_column(h, &c, col);
     ray.ddx = ddx;
     ray.ddy = ddy;
     ray.stepx = rx < 0 ? -1 : 1;
     ray.stepy = ry < 0 ? -h->cell_stride : h->cell_stride;
-    ray.sx = (s32)(((u64)(u32)(rx < 0 ? px & 0xFFFF : 65536 - (px & 0xFFFF)) * (u32)ddx) >> 16);
-    ray.sy = (s32)(((u64)(u32)(ry < 0 ? py & 0xFFFF : 65536 - (py & 0xFFFF)) * (u32)ddy) >> 16);
+    ray.sx = (s32)((u32)(rx < 0 ? px & 0xFFFF : 65536 - (px & 0xFFFF)) * ((u32)ddx >> 8) >> 8);
+    ray.sy = (s32)((u32)(ry < 0 ? py & 0xFFFF : 65536 - (py & 0xFFFF)) * ((u32)ddy >> 8) >> 8);
     ray.cell = h->cells + ((py >> 16) - h->cell_y0) * h->cell_stride + ((px >> 16) - h->cell_x0);
     ray.last = 0;
     ray.shape = h->shape;
-    u32 n = 0;
-    for (;;) {
-        ray.limit = c.limit;
-        const u32 id = march(&ray);
+    struct Face *f = list->face, *const end = f + MAX_FACES;
+    u32 tree = 0;
+    s32 clip = h->rows << 8;                                    /* nothing shows from this row down */
+    while (f != end) {
+        ray.limit = limit;
+        u32 id = march(&ray);
         s32 d = ray.dist;
-        if (d >= c.limit || id == END_CELL) break;
+        if (d >= limit || id == END_CELL) break;
         const s32 side = d == ray.sy - ddy;                     /* crossed a north-south step */
         const u32 shape = h->shape[id], kind = shape >> 4;
-        u32 u;
+        u32 key = (u32)ray.cell;
+        s32 u;
+        u32 width = 4096;
         if (kind == KIND_BOX) {
             if (shape <= ray.last) continue;
             ray.last = shape;
-            u = along(d, side ? px : py, side ? rx : ry);
+            u = (s32)along(d, side ? px : py, side ? rx : ry);
             if (side ? ry > 0 : rx < 0) u = 4095 - u;
-        } else if (kind == KIND_BILLBOARD) {
+            key |= (u32)side << 31;
+        } else if (kind >= KIND_BILLBOARD) {                    /* faces the viewer, its middle at (ox, oy) from here */
             ray.last = 0;
-            const s32 at = ray.cell - h->cells;                 /* this cell's centre from the viewer */
+            const s32 at = ray.cell - h->cells;
             const s32 gx = at & (h->cell_stride - 1), gy = at >> h->cell_shift;
-            const s32 ox = (((gx + h->cell_x0) << 16) + 32768 - px) >> 4;
-            const s32 oy = (((gy + h->cell_y0) << 16) + 32768 - py) >> 4;
-            const s32 z = ((ox * h->dx >> 1) + (oy * h->dy >> 1)) >> 13;       /* both under 15 << 12 */
+            s32 ox = (((gx + h->cell_x0) << 16) + 32768 - px) >> 4;
+            s32 oy = (((gy + h->cell_y0) << 16) + 32768 - py) >> 4;
+            const struct Part *p = 0;
+            if (kind == KIND_TREE) {
+                p = &h->part[id];
+                key -= p->back;
+                if (key == tree) continue;
+                ox += p->ox * 2048;
+                oy += p->oy * 2048;
+            }
+            const s32 z = ((ox * h->dx >> 1) + (oy * h->dy >> 1)) >> 13;       /* both under 16 << 12 */
             const s32 lateral = ((oy * h->dx >> 1) - (ox * h->dy >> 1)) >> 13;
-            u = (u32)(mul14(z, cam) - lateral + 2048);
-            if (u >= 4096u) continue;
+            u = mul14(z, cam) - lateral;
+            if (p) {
+                const s32 leave = ray.sx < ray.sy ? ray.sx : ray.sy;
+                if (z << 4 > leave + 64) continue;              /* in another of its cells, if at all */
+                tree = key;
+                id = p->id;
+                if (p->wide == 3) u = u * h->squeeze >> 8;
+                u += p->wide << 11;
+                width = (u32)p->wide << 12;
+            } else {
+                u += 2048;
+                if ((u32)u >= 4096u) continue;
+            }
+            if (z <= 0) continue;
             d = z << 4;
         } else {
             ray.last = 0;
@@ -176,66 +258,168 @@ __attribute__((noinline)) void cast(struct Hot *h, u32 col, struct Faces *list) 
             const s32 mid = kind == KIND_THIN_H ? ray.sy - (ddy >> 1) : ray.sx - (ddx >> 1);
             if (mid < d || mid > leave) continue;
             d = mid;
-            u = along(d, kind == KIND_THIN_H ? px : py, kind == KIND_THIN_H ? rx : ry);
+            u = (s32)along(d, kind == KIND_THIN_H ? px : py, kind == KIND_THIN_H ? rx : ry);
         }
         if (d < 6000) d = 6000;     /* never nearer than the walking margin */
-        struct Face spare, *f = list && n < MAX_FACES ? &list->face[n] : &spare;
-        n++;
-        f->key = (u32)ray.cell | (u32)side << 31;
+        f->key = key;
+        f->id = id;
         f->d = d;
         f->size = (h->scale * (s32)recip30(recip, (u32)d)) >> 6;
         f->u = u;
-        const u32 deep = h->deep[*ray.cell];
-        if (deep) {                                             /* half its depth farther in, the other way for want of a width */
-            s32 in = (s32)(deep * (u32)(side ? ddy : ddx)) >> 1;
-            if (in > (s32)deep << 16) in = (s32)deep << 16;
-            f->ridge = d + in;
-            f->rsize = (h->scale * (s32)recip30(recip, (u32)(d + in))) >> 6;
+        f->width = width;
+        f->ridge = f->rsize = 0;
+        const s32 base = (h->horizon << 8) + ((h->eye * f->size) >> 8);
+        const u32 occ = (u32)u < width ? h->occ[(id << 4) + ((u32)u >> 8)] & 127 : 0;
+        u32 most = h->high[id];
+        if (!most) most = occ;                                  /* a crown is solid, and highest in its middle */
+        if (base - (s32)((most * (u32)f->size) >> 4) >= clip) { f->width = 0; f++; continue; }
+        const u32 deep = h->deep[id];
+        if (deep) h->ridge(h, f, side ? ddy : ddx);
+        f++;
+        if (!occ) continue;
+        u32 over = occ;
+        const u32 wall = (u32)h->front[id] << 4;
+        s32 size = f[-1].size;
+        if (deep && occ > wall) {                               /* see place() */
+            over = wall;
+            if (occ + 10 >= (shape & 15) << 4) { over = (wall >> 1) + ((shape & 15) << 3); d = f[-1].ridge; size = f[-1].rsize; }
         }
-        if (place(h, &c, f)) break;
+        const s32 opaque = (h->horizon << 8) + ((h->eye * size) >> 8) - (s32)((over * (u32)size) >> 4);
+        if (opaque <= 0) break;
+        if (opaque < clip) clip = opaque;
+        const s32 reach = (s32)(((u32)d >> 8) * h->reach[over]);
+        if (reach < limit) limit = reach;
     }
-    if (list) list->n = n <= MAX_FACES ? n : TOO_MANY;
-    close_column(h, &c);
+    list->n = (u32)(f - list->face);
 }
 
-/* The column halfway between two others (its faces go to `out` if anyone wants them), from their faces when they agree, else by its own ray. */
-static __attribute__((noinline)) void between(struct Hot *h, u32 col, const struct Faces *a, const struct Faces *b,
-                                              struct Faces *out) {
-    if (a->n != TOO_MANY && b->n != TOO_MANY) {
-        struct Column c;
-        open_column(h, &c, col);
-        const u32 n = a->n < b->n ? a->n : b->n;
-        u32 i = 0, done = 0;
-        while (i < n) {
-            const struct Face *p = &a->face[i], *q = &b->face[i];
-            if (p->key != q->key) break;
-            struct Face spare, *f = out ? &out->face[i] : &spare;
-            i++;
-            f->key = p->key;
-            f->d = (p->d + q->d) >> 1;
-            f->size = (p->size + q->size) >> 1;
-            f->u = (p->u + q->u) >> 1;
-            f->ridge = (p->ridge + q->ridge) >> 1;
-            f->rsize = (p->rsize + q->rsize) >> 1;
-            if ((done = place(h, &c, f))) break;
+/* Draw columns `col` to `col + (1 << bits) - 1` from the rays at `a`, the first of them, and `b`, the one past
+ * the last: within one face everything runs straight. Where the two saw different things, one between them
+ * is cast. A tree is wider than the rays are ever apart, so one that both pass beside is not in between either;
+ * what is hidden from both has no width. */
+__attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b,
+                                           struct Faces *spare) {
+    const u32 count = 1u << bits;
+    struct Column *const cs = h->work;
+    const struct Face *p = a->face, *q = bits ? b->face : p, *const pe = p + a->n, *const qe = bits ? q + b->n : pe;
+    const struct Face *pairs[MAX_FACES * 2], **o = pairs;
+    for (;;) {
+        const int more = p != pe, also = q != qe;
+        if (more && also && p->key == q->key) {
+            if ((u32)p->u < p->width || (u32)q->u < q->width) { *o++ = p; *o++ = q; }
+            p++;
+            q++;
+        } else if (more && (u32)p->u >= p->width) p++;
+        else if (also && (u32)q->u >= q->width) q++;
+        else break;
+    }
+    const int same = p == pe && q == qe;
+    if (same || p == pe || q == qe) {
+        u32 left = count;
+        for (u32 k = 0; k < count; k++) open_column(h, &cs[k], col + k);
+        for (const struct Face *const *i = pairs; i != o && left; i += 2) {
+            struct Look l;
+            p = i[0];
+            q = i[1];
+            s32 d = p->d, size = p->size, u = p->u, ridge = p->ridge, rsize = p->rsize;
+            const s32 dd = (q->d - d) >> bits, ds = (q->size - size) >> bits, dr = (q->ridge - ridge) >> bits, du = (q->u - u) >> bits, drs = (q->rsize - rsize) >> bits;
+            look(h, p, &l);
+            if (q->width > l.width) l.width = q->width;
+            u8 *at = h->page + col * 2;
+            struct Column *c = cs, *const end = c + count;
+            for (; c != end; c++, at += 2, d += dd, size += ds, u += du, ridge += dr, rsize += drs) {
+                if (c->done) continue;
+                if (place(h, c, &l, d, size, u, ridge, rsize, at)) { c->done = 1; left--; }
+            }
         }
-        if (done || (i == n && a->n == b->n)) {
-            if (out) out->n = i;
-            close_column(h, &c);
+        if (same || !left) {
+            for (u32 k = 0; k < count; k++) close_column(h, &cs[k], col + k);
             return;
         }
     }
-    cast(h, col, out);
+    bits--;
+    cast(h, col + (1u << bits), spare);
+    span(h, col, bits, a, spare, spare + 1);
+    span(h, col + (1u << bits), bits, spare, b, spare + 1);
 }
 
-/* The columns within `half` of `col`, from the ones at both ends. */
-__attribute__((minsize, noinline)) void fill(struct Hot *h, u32 col, u32 half, const struct Faces *a,
-                                                    const struct Faces *b, struct Faces *mid) {
-    between(h, col, a, b, half > 1 ? mid : 0);
-    half >>= 1;
-    if (!half) return;
-    fill(h, col - half, half, a, mid, mid + 1);
-    fill(h, col + half, half, mid, b, mid + 1);
+/* ---- what stands on the floor: tall grass, flowers, people ---- */
+
+/* `s->dist` away, `s->side` to the right of where we look. */
+__attribute__((section(".extra"), minsize, noinline)) void hot_sprite(const struct Hot *h, const struct Sprite *s) {
+    const s32 size = (h->scale * (s32)h->recip30(h->recip, (u32)s->dist)) >> 6;    /* rows a tile, 24.8 */
+    const s32 wide = (size * h->aspect) >> 8;                   /* columns a tile */
+    const s32 centre = (60 << 8) + (((s->side >> 8) * wide) >> 8);
+    const s32 across = (s32)((s->wide * (u32)wide) >> 5);       /* half of them */
+    s32 x = (centre - across + 255) >> 8, x1 = (centre + across + 255) >> 8;
+    if (x1 <= 0 || x >= COLS || x1 <= x) return;
+    const u32 du = (s->width * h->recip30(h->recip, (u32)across)) >> 7;        /* texels a column, 16.16 */
+    u32 u = (((u32)((x << 8) - centre + across) * (du >> 4)) >> 4) + (du >> 1);
+    if (x < 0) { u += (u32)-x * du; x = 0; }
+    if (x1 > COLS) x1 = COLS;
+    const s32 base = (h->horizon << 8) + (((h->eye - (s32)s->lift * 16) * size) >> 8);
+    const s32 rows = (s32)((s->tall * (u32)size) >> 4), top = base - rows;
+    s32 y = (top + 127) >> 8;
+    if (y < 0) y = 0;
+    s32 foot = (base + 128) >> 8;
+    if (foot > s->end) foot = s->end;
+    if (foot <= y || rows < 128) return;
+    const u32 dv = (s->height * h->recip30(h->recip, (u32)rows)) << 2;             /* 8.24 */
+    const u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
+    while (foot > y && v + (u32)(foot - y - 1) * dv >= s->height << 24) foot--;
+    const u32 z = (u32)s->dist >> 8;
+    u8 *at = h->page + y * STRIDE + x * 2;
+    const s32 step = du < 0x9000 ? 2 : 1;                       /* close by, two columns at once */
+    const u32 two = step == 2 ? 2u << 16 : 0;
+    for (; x < x1; x += step, u += du * (u32)step, at += step * 2) {
+        s32 n = foot;
+        if (z > h->zdist[x] && n > h->zclip[x]) n = h->zclip[x];
+        n -= y;
+        if (n <= 0) continue;
+        u32 c = u >> 16;
+        if (c >= s->width) c = s->width - 1;
+        if (s->mirror) c = s->width - 1 - c;
+        draw_column(at, s->tex + c * s->height, v, dv, (u32)n | (x + 1 < x1 ? two : 0));
+    }
+}
+
+/* The cells around the viewer, far ones first: a cell only ever hides what is in one farther on both axes. */
+__attribute__((section(".extra"), minsize)) void hot_decor(const struct Hot *h, const struct Decor *d) {
+    const s32 cx = h->px >> 16, cy = h->py >> 16;
+    struct Sprite s;
+    s.lift = 0;
+    s.end = h->rows;
+    for (s32 j = DECOR_R * 2; j >= 0; j--) {
+        const s32 y = cy + (j & 1 ? (j + 1) >> 1 : -(j >> 1));
+        if ((u32)y >= (u32)d->h) continue;
+        const u8 *row = d->map + y * d->w;
+        for (s32 i = DECOR_R * 2; i >= 0; i--) {
+            const s32 x = cx + (i & 1 ? (i + 1) >> 1 : -(i >> 1));
+            if ((u32)x >= (u32)d->w) continue;
+            const u32 what = row[x] >> 4;
+            if (!what) continue;
+            const u32 mess = (u32)(x * 7 + y * 13) ^ (u32)(x * y);
+            s32 ox = ((x << 16) + 32768 - h->px) >> 8, oy = ((y << 16) + 32768 - h->py) >> 8;
+            if (what & 8) for (u32 k = 0; k < d->people; k++)
+                if (d->person[k].cell == ((u32)y << 16 | (u32)x)) hot_sprite(h, &d->person[k].sprite);
+            const struct Plant *p = &d->plant[what & 7];
+            if (!(what & 7) || !p->tex) continue;
+            ox += (s32)(mess & 7) * 10 - 35;
+            oy += (s32)(mess >> 3 & 7) * 10 - 35;
+            const s32 z = (ox * h->dx + oy * h->dy) >> 6;       /* 16.16 */
+            if (z < 26000 || z >= DECOR_R << 16) continue;
+            s.dist = z;
+            s.side = (oy * h->dx - ox * h->dy) >> 6;
+            s.tex = p->tex;
+            s.width = p->width;
+            s.height = p->height;
+            s.wide = p->wide;
+            s.tall = p->tall;
+            if (z > (DECOR_R - 1) << 16) s.tall = s.tall * (u32)((DECOR_R << 16) - z) >> 16;     /* grows out of the ground */
+            s.mirror = mess >> 1 & 1;
+            hot_sprite(h, &s);
+        }
+    }
 }
 
 /* The floor renderer lives apart, in the second borrowed block. */
@@ -299,10 +483,10 @@ void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out) {
         const u32 bp = (bottom >> 12) << 4, tp = (top >> 12) << 4;
         const u32 bflip = bottom & 0x800 ? 7 : 0, tflip = top & 0x800 ? 7 : 0;
         const u32 bmirror = bottom & 0x400 ? 28 : 0, tmirror = top & 0x400 ? 28 : 0;
-        const u32 show_bottom = mode == COMPOSE_SOLID ? !((ground[b >> 5] >> (b & 31)) & 1) : mode != COMPOSE_CAP;
+        const u32 show_bottom = mode == COMPOSE_SOLID || mode == COMPOSE_BARE ? !((ground[b >> 5] >> (b & 31)) & 1) : mode != COMPOSE_CAP;
         for (u32 y = 0; y < 8; y++, o += 16) {
             const u32 under = show_bottom ? bt[y ^ bflip] : 0;
-            const u32 over = mode != COMPOSE_BOTTOM ? tt[y ^ tflip] : 0;
+            const u32 over = mode != COMPOSE_BOTTOM && mode != COMPOSE_BARE ? tt[y ^ tflip] : 0;
             for (u32 x = 0; x < 8; x++) {
                 const u32 bx = under >> (x * 4 ^ bmirror) & 15, tx = over >> (x * 4 ^ tmirror) & 15;
                 o[x] = (u8)(tx ? tx | tp : bx ? bx | bp : 0);

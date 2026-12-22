@@ -19,9 +19,10 @@ MAX_BLOCKS = 0x1000 - FIRST_BLOCK      # 192 blocks (768 KiB)
 HEADER_SIZE = 0x40
 CODE_ADDR = 0x08F40040
 MAGIC = b"PK3D"
-# IWRAM asm/rom/kanto3d.c borrows while it runs, and puts back: both hold link state, idle in the field.
+# IWRAM asm/rom/kanto3d.c borrows while it runs, and puts back: the first two hold link state, idle in the field.
 IWRAM_BLOCK = 0x1000
 IWRAM_BLOCK_2 = 0x7A0                  # code, then 0x16C bytes of struct Columns
+IWRAM_BLOCK_3 = 0x800                  # gDma3Requests [dma3_manager.c], at 0x030000C8 on all 12 cartridges
 
 READY_MSG = _encode_message("Kanto 3D is ready!\nHold R: B, SELECT or START.", None)
 FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.", None)
