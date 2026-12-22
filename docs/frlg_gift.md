@@ -518,7 +518,7 @@ afterwards on the console, the player reports that it all works.
 
 ### Minecraft
 
-`--minecraft` writes `asm/rom/minecraft.c` (15.1 KiB, 4 blocks) to `0x08F90000`, past the roaming Pokemon, installs
+`--minecraft` writes `asm/rom/minecraft.c` (15.6 KiB, 4 blocks) to `0x08F90000`, past the roaming Pokemon, installs
 `asm/resident/minecraft-hook.s` and binds Mom's RAM script. What stands in front of the player is mined and built in
 blocks, on the map itself. It is gone when the game is closed; a soft reset keeps it, and Mom brings it back. One
 resident hook is installed at a time.
@@ -534,7 +534,7 @@ resident hook is installed at a time.
 
 | Block | From | Crafted from |
 |---|---|---|
-| dirt, sand, stone | ground, paths, cliffs, by the colours of the tile | dirt: 2 leaves |
+| dirt, sand, stone | ground, paths, cliffs, by the colours of what stands there, not of the ground under it | dirt: 2 leaves |
 | log, leaves | a whole tree: 2 and 2 | |
 | planks, glass, bricks | fences, windows, red walls | 1 log for 4; 1 sand; 2 dirt |
 | TNT | | 4 sand. It clears 2 cells around and lights other TNT |
@@ -542,6 +542,9 @@ resident hook is installed at a time.
 - An edit is one cell: what is under (the map's own, cleared, a hole, a floor) and the block on it. 336 a map, 99 of
   each block carried. Warps, signs, hidden items and script triggers cannot be mined or built on, nor the cell under a
   door.
+- A cleared cell becomes the ground around it. Outdoors, what the tileset draws over grass (trees, fences, houses)
+  leaves plain grass; for the rest, ground that goes on both ways is taken before the edge of a path.
+- A fence is known by its metatile in the outdoor tileset, or by the tiles of it that a town's own metatile shares.
 - The grid (`VMap.map`) takes the collision and a metatile of the map. The block is drawn over it, in the tilemaps,
   with 64 tiles and a palette that no metatile of the map uses. It stands half a cell high.
 - The grid holds the map's own cells whenever the controls are locked, so a SAVE stores no edit. A SAVE made where only
@@ -553,7 +556,7 @@ resident hook is installed at a time.
 - State is at `0x0203F780` (`struct World`) and `0x0203FC80` (`struct Live`). `tools/frlg/minecraft.py` builds the
   payload, with the pictures of `tools/frlg/minecraft_art.py`; `--addresses` finds each cartridge's functions.
 
-Measured 2026-12-22, in mGBA only:
+Measured 2026-12-22, in mGBA:
 
 - The 12 cartridges, Viridian City: the nine blocks placed, a hole dug, one crafted, the start menu over it with the
   map's own cells in the grid, a visit to Route 1 and back.
@@ -564,7 +567,14 @@ Measured 2026-12-22, in mGBA only:
 - SAVE, soft reset, CONTINUE without the payload: at the same place with the map's own cells; from a bridge, at the
   Pokemon Center.
 - Walking in the middle of 336 blocks: 565 of 600 frames kept. With none: 600.
-- Not run on a console. Surfing, cycling and Safari Zone were not tried on purpose.
+- Pallet Town on the 12 cartridges: trees felled on its west side and two fences mined leave plain grass, and each
+  fence gives planks.
+- Surfing, cycling and Safari Zone were not tried on purpose.
+
+On a console, 2026-12-22: retail Switch, French FireRed, classic ESP32, channel 11, `--minecraft`. The 4 blocks
+verified, hook status 0, Mom bound, 160 s from hosting to that point and 171 s to the close. Played afterwards, the
+player reports that it works very well, but for path edges left under felled trees and fences that gave leaves. Both
+were corrected after that run, and the correction checked in mGBA only.
 
 ### DOOM
 

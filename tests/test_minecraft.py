@@ -185,3 +185,42 @@ def test_transfer_writes_installs_binds_and_resumes():
 @pytest.mark.skipif(not (shutil.which("clang") and shutil.which("arm-none-eabi-ld")), reason="needs clang and binutils")
 def test_bundled_payload_is_the_source_built():
     assert _tool().build_payload() == mt.bundled_payload()
+
+
+@emulated
+@pytest.mark.skipif(not (shutil.which("clang") and shutil.which("arm-none-eabi-ld")), reason="needs clang and binutils")
+def test_what_stood_on_grass_leaves_grass_and_every_fence_gives_planks():
+    """Pallet Town of French FireRed, whose trees stand along the edge of a path and whose fences are its own."""
+    from unicorn import arm_const as a
+
+    tool, build = _tool(), builds.resolve("BPRF")
+    if not tool.roamers.cartridge(build).is_file():
+        pytest.skip("needs the French FireRed cartridge")
+    rom = tool.roamers.cartridge(build).read_bytes()
+    layout, uc, symbols = 0x082D5B38, _machine(build), tool.compile_code()[1]
+    uc.mem_map(0x06000000, 0x18000)
+    uc.mem_map(0x08200000, 0x800000)
+    uc.mem_write(0x08000000, rom[:0xA00000])
+    uc.mem_write(mt.BASE, mt.patch_for_build(mt.bundled_payload(), build))
+    header = struct.unpack("<I", uc.mem_read(mt.BASE + 5 * 4, 4))[0]
+    uc.mem_write(header, struct.pack("<I", layout))
+    uc.mem_write(LIVE + 11, b"\1")                               # general
+    uc.mem_write(LIVE + 264, struct.pack("<IIhh", 0, layout, 0, 0))      # area[0]
+    width, height, _, cells = struct.unpack_from("<4I", rom, layout & 0xFFFFFF)
+    own = struct.unpack_from(f"<{width * height}H", rom, cells & 0xFFFFFF)
+
+    def call(name, *args):
+        for register, value in zip((a.UC_ARM_REG_R0, a.UC_ARM_REG_R1), args):
+            uc.reg_write(register, value)
+        _call(uc, symbols[name] & ~1, args[0])
+        return uc.reg_read(a.UC_ARM_REG_R0)
+
+    trees, fences = {*range(0x14, 0x18), *range(0x1C, 0x20), *range(0x24, 0x28)}, {0x284, 0x287}
+    seen = 0
+    for i, entry in enumerate(own):
+        meta = entry & 0x3FF
+        if meta in trees | fences:
+            assert call("ground_at", i % width + 7, i // width + 7) in (0x3010, 0x3011), (i % width, i // width)
+            seen += 1
+    assert seen > 100
+    assert {call("material_of", meta, 1) for meta in fences | {0xDE, 0xE7, 0xF4}} == {5}        # PLANKS

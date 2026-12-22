@@ -247,6 +247,11 @@ static u32 tree_part(u32 meta) {
     return NO_TREE;
 }
 
+/* The outdoor tileset's fences, of wood and of metal, all standing on grass. */
+static u32 is_fence(u32 meta) {
+    return meta - 0xCE < 2 || meta - 0xD6 < 2 || meta - 0xDE < 2 || meta - 0xE6 < 0x14 || meta - 0xFC < 2;
+}
+
 static u32 is_felled(s32 x, s32 y) {
     u32 part = tree_part(own_at(x, y) & 0x3FF);
     return (part == TREE_BODY || part == TREE_BODY + 1) && kind_at(x, y) >> 4;
@@ -278,27 +283,49 @@ static u32 likeness(const u16 *cell, const u16 *ground) {
     return same;
 }
 
-/* The commonest ground around, the nearest and the likest counting most: what a cleared cell becomes. */
+/* Outdoors, what is drawn over the grass: trees, and all that has one of its tiles in the layer under. */
+static u32 is_on_grass(u32 meta) {
+    if (!L->general) return 0;
+    if (tree_part(meta) || is_fence(meta)) return 1;
+    const u16 *picture = picture_of(meta);
+    for (u32 i = 0; i < 4; i++) if (picture[i] == 0x13 || (picture[i] & 0xF3CC) == 0x24C) return 1;
+    return 0;
+}
+
+/* A map's cell as ground to clear a cell to, its tufts of grass all one; 0 when it is not. */
+static u32 soil_at(const struct Layout *l, s32 mx, s32 my) {
+    if ((u32)mx >= (u32)l->width || (u32)my >= (u32)l->height) return 0;
+    u32 own = l->map[mx + my * l->width], meta = own & 0x3FF;
+    if (own & BLOCKED || !is_soil(behaviour_of(meta))) return 0;
+    if (L->general) {
+        if (meta == 4 || without_tip(meta) != meta) return 0;             /* flowers, tree tips */
+        if (meta == 1 || meta == 8 || meta == 9 || meta == 0x11) own = (own & 0xF000) | 0x10;
+    }
+    return own;
+}
+
+/* The commonest ground around, the nearest and the likest counting most: what a cleared cell becomes. Outdoors, one
+ * that goes on both ways is looked for first: the edge of a path goes on one way only. */
 __attribute__((noinline)) static u32 ground_at(s32 x, s32 y) {
-    static const u8 REACH[3] = {3, 12, 60};
+    static const u8 REACH[5] = {3, 12, 3, 12, 60};
     s32 cx, cy;
     const struct Area *a = area_at(x, y, &cx, &cy);
     const struct Layout *l = a->layout;
-    const u16 *cell = picture_of(own_at(x, y) & 0x3FF);
+    u32 cleared = own_at(x, y) & 0x3FF, on_grass = is_on_grass(cleared);
+    const u16 *cell = picture_of(cleared);
     u16 seen[16];
     u8 like[16];
     u32 times[16], kinds = 0, best = 0;
-    for (u32 pass = 0; pass < 3 && !kinds; pass++) {
+    for (u32 pass = L->general && !on_grass ? 0 : 2; pass < 5 && !kinds; pass++) {
         s32 reach = REACH[pass];
         for (s32 dy = -reach; dy <= reach; dy++) for (s32 dx = -reach; dx <= reach; dx++) {
             s32 mx = cx + dx, my = cy + dy, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-            if ((u32)mx >= (u32)l->width || (u32)my >= (u32)l->height) continue;
-            u32 own = l->map[mx + my * l->width], meta = own & 0x3FF;
-            if (own & BLOCKED || !is_soil(behaviour_of(meta))) continue;
-            if (L->general) {
-                if (meta == 4 || without_tip(meta) != meta) continue;     /* flowers, tree tips */
-                if (meta == 1 || meta == 8 || meta == 9 || meta == 0x11) own = (own & 0xF000) | 0x10;
-            }
+            u32 own = soil_at(l, mx, my), meta;
+            if (!own) continue;
+            if (pass < 2 && ((soil_at(l, mx - 1, my) != own && soil_at(l, mx + 1, my) != own)
+                          || (soil_at(l, mx, my - 1) != own && soil_at(l, mx, my + 1) != own))) continue;
+            if (on_grass) own = (own & 0xF000) | 0x10;
+            meta = own & 0x3FF;
             u32 i = 0;
             while (i < kinds && seen[i] != own) i++;
             if (i == kinds) {
@@ -627,25 +654,36 @@ static u32 is_taken(s32 x, s32 y) {
     return 0;
 }
 
-/* What a metatile is made of, by its colours as the screen has them. */
+/* What a metatile is made of, by its colours as the screen has them: those of what stands on the ground, not of the
+ * ground, which is the layer under it or, outdoors, the green of the grass. */
 __attribute__((noinline)) static u32 material_of(u32 meta, u32 solid) {
+    const u16 *picture = picture_of(meta);
     if (L->general && solid) {
-        if (meta == 0xCE || meta == 0xDE || meta == 0xE6 || meta - 0xE8 < 4 || meta - 0xF0 < 4 || meta - 0xF8 < 2) return PLANKS;      /* fences */
+        if (is_fence(meta)) return PLANKS;
+        for (u32 i = 0; i < 8; i++) {                                   /* a town's own piece of one, by the tiles it shares */
+            u32 tile = picture[i] & 0xF3FF;
+            if (tile == 0x1154 || tile - 0x3134 < 2 || ((tile >> 12) - 1 < 2 && (tile & 0x3CE) == 0x00E)) return PLANKS;
+        }
         if (meta - 0x58 < 0x68 && meta - 0xB4 > 2) return STONE;                                /* cliffs */
         if (meta == 5) return LEAVES;
     }
-    const u16 *picture = picture_of(meta);
+    u32 grass = 1u << 16;
+    if (L->general && solid) {
+        u32 entry = picture_of(0x10)[0];
+        grass = H->pal_unfaded[(entry >> 12) * 16 + (((const u8 *)BG_VRAM)[(entry & 0x3FF) * 32] & 15)];
+    }
     s32 r = 0, g = 0, b = 0, n = 0;
-    for (u32 i = 0; i < 8; i++) {
+    for (s32 i = 7; i >= 0; i--) {
+        if (i == 3 && solid && n >= 32) break;
         const u8 *tile = (const u8 *)BG_VRAM + (picture[i] & 0x3FF) * 32;
         const u16 *colours = H->pal_unfaded + (picture[i] >> 12) * 16;
         for (u32 p = 0; p < 32; p++) {
             u32 c = tile[p] & 15;
-            if (!c) continue;
+            if (!c || colours[c] == grass) continue;
             r += colours[c] & 31, g += colours[c] >> 5 & 31, b += colours[c] >> 10 & 31, n++;
         }
     }
-    if (!n) return STONE;
+    if (!n) return solid && grass >> 16 == 0 ? DIRT : STONE;
     if (!solid) return g > r + n && g > b ? DIRT : r > b + 8 * n && r + g > 42 * n ? SAND : r > b + 4 * n ? DIRT : STONE;
     if (g > r + 2 * n && g > b + n) return LEAVES;
     if (b > r + 3 * n) return GLASS;

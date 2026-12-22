@@ -47,7 +47,7 @@ def read_addresses(build, french):
 
 
 def compile_code():
-    """-> (code linked at CODE_ADDR with mc_mom first, the address of mc_vblank)."""
+    """-> (code linked at CODE_ADDR with mc_mom first, {name: address} of its functions)."""
     tools = custom_code.toolchain()
     beside = lambda name: str(pathlib.Path(tools[1]).with_name(f"arm-none-eabi-{name}"))
     with tempfile.TemporaryDirectory() as tmp:
@@ -68,11 +68,12 @@ def compile_code():
         symbols = {name: int(at, 16) for at, _, name in (line.split() for line in names.splitlines())}
         if symbols["mc_mom"] & ~1 != minecraft_transfer.CODE_ADDR:
             raise SystemExit("mc_mom is not where Mom's script calls it")
-        return (tmp / "a.bin").read_bytes(), symbols["mc_vblank"] | 1
+        return (tmp / "a.bin").read_bytes(), symbols
 
 
 def build_payload():
-    return minecraft_transfer.pack(*compile_code())
+    code, symbols = compile_code()
+    return minecraft_transfer.pack(code, symbols["mc_vblank"] | 1)
 
 
 def main():
