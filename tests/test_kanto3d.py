@@ -28,7 +28,7 @@ def test_kanto3d_gift_preset_and_bundled_payload():
     data = kanto3d_transfer.bundled_payload("default")
     blocks = kanto3d_transfer.payload_blocks(data)
     assert data[:4] == b"PK3D"
-    assert 1 <= len(blocks) <= 16
+    assert 1 <= len(blocks) <= 20
 
     # Header patching works for every supported FRLG build (Latin + Japanese)
     for code in ("BPRF", "BPRE", "BPGF", "BPGE", "BPRJ", "BPGJ"):
@@ -208,9 +208,9 @@ def _engine_field(build, keys, go=0, town=None, free=0x1BFF0):
 @pytest.mark.parametrize("code", ["BPRF", "BPRE", "BPRJ"])
 def test_kanto3d_engine_draws_walks_and_returns_to_the_field(code):
     build = builds.resolve(code)
-    # Turned to the west, a few steps, then START
+    # Turned to the west, a few steps, then START; farther round they lead off the map
     uc, head, pages, called = _engine_field(
-        build, lambda n: 0x0020 if 2 <= n < 30 else 0x0040 if 30 <= n < 60 else 0x0008 if n >= 70 else 0)
+        build, lambda n: 0x0020 if 2 <= n < 27 else 0x0040 if 27 <= n < 57 else 0x0008 if n >= 67 else 0)
 
     assert len(pages) >= 60
     assert {dispcnt for dispcnt, _, _ in pages} == {0x1444, 0x1454}     # both Mode 4 pages, OBJ window
@@ -314,9 +314,25 @@ def test_kanto3d_first_person_backs_of_buildings_have_no_door():
     _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0,
                                    town=_house_with_a_door((8, 3), 1))
     _, page, palette = pages[0]
-    for y in (40, 44, 48):
+    for y in (46, 47, 48):                                      # under the town's far edge
         assert [palette[c] for c in _runs(page, y)][1:-1] == [POST, WALL, POST]
     assert DOOR not in {palette[c] for c in page}
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_doorways_are_as_flat_as_the_wall_around_them():
+    pages = []
+    for walkable in (False, True):
+        def town(uc, head):
+            _house_with_a_door((8, 15), 2)(uc, head)
+            if walkable:                                        # an open doorway, MB_CAVE_DOOR
+                uc.mem_write(0x02031DF8 + 2 * (16 * 13 + 8), struct.pack("<H", 14))
+                uc.mem_write(0x02038200 + 4 * 14, struct.pack("<I", 0x60))
+        _, _, shown, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0, town=town)
+        _, page, palette = shown[0]
+        pages.append([[palette[c] for c in _runs(page, y)] for y in range(20, 60)])
+    assert DOOR in pages[0][20]                                 # the row across the middle
+    assert pages[0] == pages[1]
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
@@ -339,6 +355,7 @@ def test_kanto3d_first_person_sides_of_buildings_are_one_wall(at, facing, side):
 SEAT = (0x2002, 0x2002, 0x2402, 0x2802, 0x1804, 0x1005, 0x1C06, 0x1C03)
 ROCK = (0x2002, 0x2002, 0x2402, 0x2002, 0x1406, 0x1805, 0x1805, 0x1C03)
 OWN = {0x021F - i for i in (1, 2, 3, 4)}
+NEAR = 47                               # what is under this row is not the town's far edge, which has these colours too
 
 
 def _odd_one(entries, at, facing, solid):
@@ -378,7 +395,7 @@ def test_kanto3d_first_person_chairs_stand_on_the_floor():
         _, page, palette = pages[0]
         column = [palette[page[240 * y + 120]] for y in range(80)]
         assert sum(c in OWN for c in column) >= tall
-        assert tall or not OWN & {*column}                      # flat, in the floor's colours
+        assert tall or not OWN & {*column[NEAR:]}               # flat, in the floor's colours
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
@@ -392,7 +409,7 @@ def test_kanto3d_first_person_rock_is_the_same_wall_from_every_side(at, facing):
     if facing < 3:
         assert (upper[0], foot[0]) == (0x7C00, 0x021F - 7)
     assert upper[0] != foot[0] and 25 <= upper[1] <= 40 and 25 <= foot[1] <= 40
-    assert not OWN & {palette[c] for c in page}
+    assert not OWN & {palette[c] for c in page[240 * NEAR:]}
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")

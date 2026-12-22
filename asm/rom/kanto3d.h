@@ -64,6 +64,7 @@ struct Ray {
     const u8 *shape;
     s32 limit;
     s32 dist;                       /* where it entered the cell */
+    s32 rx, ry;                     /* its way, 2.14 */
 };
 
 /* A wall as one column's ray met it. Within one face everything but `key` runs (nearly) straight
@@ -88,6 +89,8 @@ struct Face {
 #define SKIN_NORTH  3
 #define SKIN(id, turn, keep, back) ((id) | (turn) << 8 | (keep) << 16 | (u32)(back) << 24)
 struct Faces { u32 n; struct Face face[MAX_FACES]; };
+
+#define LOOK_WORDS  20
 
 /* A tree's cell, by the id in it. */
 struct Part {
@@ -179,10 +182,13 @@ struct Hot {
     s32 squeeze;                    /* a tree three cells by two, seen from here: 24.8 of its width */
     struct Column *work;            /* eight of them, */
     struct Faces *faces;            /* and five of these: in the third IWRAM block */
-    u32 (*recip30)(const u16 *, u32);
+    u32 murky;                      /* far walls have no shaded sides */
+    u32 (*recip30)(const u16 *, u32), (*recip30_aside)(const u16 *, u32);
     void (*ridge)(const struct Hot *, struct Face *, s32);
     const u8 *(*texture)(const struct Hot *, const struct Look *, u32);
     u32 (*march)(struct Ray *);
+    void (*aim)(const struct Hot *, s32, struct Ray *);
+    void *shared;                   /* span()'s, LOOK_WORDS long */
     void (*run)(struct Face *, const u8 *, s32);
     void (*look)(const struct Hot *, const struct Face *, struct Look *);
     void (*side)(const struct Hot *, const struct Face *, struct Look *);
@@ -242,6 +248,7 @@ void hot_voxel_person(struct Voxel *v, u32 k, s32 centre, const u8 *tex, u32 wid
 
 /* kanto3d-spans.s */
 u32 march(struct Ray *ray);
+void hot_aim(const struct Hot *h, s32 cam, struct Ray *ray);
 void draw_column(u8 *dst, const u8 *tex, u32 v, u32 dv, u32 rows);
 void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 bytes);
 void floor_near_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u32 count);
@@ -263,5 +270,6 @@ void hot_sprite(const struct Hot *h, const struct Sprite *s);
 void hot_decor(const struct Hot *h, const struct Decor *d);
 void hot_floor(struct Hot *h);
 u32 recip30(const u16 *table, u32 x);
+u32 recip30_aside(const u16 *table, u32 x);
 
 #endif

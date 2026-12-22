@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 62 KiB, 16 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 65 KiB, 17 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -330,18 +330,26 @@ among the trees of Route 1, unable to move (seen on a console, below).
 The lower half of a building's picture stands upright and the rest leans back as its roof.
 The game only draws fronts. A side is made from the end tile of the front (`skin_walls`): the tile as it is up to the
 first column that is only wall, that column stretched along the side, and the tile mirrored at the far end. The
-column is the one whose colours are most common in the tile and change least sideways; green ones do not count. A back has
+column is the one whose colours are most common in the tile and change least sideways; green ones do not count, and grass at the foot of that column is painted over with the wall above it. A back has
 its two end tiles, and the west one's column between them, so it has no door and no windows. Hedges and other
 pictures with holes, fences, trees and furniture keep their own picture on every side, and so does the flyover.
 Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
 
-What no rule tells apart from a wall seen from the south is looked up in `kanto3d-odd.h`: 301 metatiles, by a
+Fronts are flat. An open doorway (behaviour 0x60 under a wall) and the lower ends of a gym's front are cells the game lets
+one walk on, and earlier versions drew them as notches as deep as a tile. The front now goes on there. The doorway is
+walked through; the gym's ends hold whoever comes from outside, and let out a player who was standing there.
+
+Walls show through the gap under a tree's crown. Walls more than seven tiles away keep the shade of their side,
+except in caves, whose colours are too few for it.
+
+What no rule tells apart from a wall seen from the south is looked up in `kanto3d-odd.h`: 479 metatiles, by a
 hash of their eight entries, so that a tileset's numbers can be shared. Chairs and stools stand and can be walked onto; fences,
 signs and hedges are no part of the wall behind them; rails and ledges that run north are thin and show their
-side; the roof over Vermilion's quay is over the path; Celadon's fountain is one picture. Outdoor rock is two
-metatiles high, three where more rock is behind it, with the same face on every side. The tiles of a doorway do not count as
+side; the roof over Vermilion's quay is over the path; Celadon's fountain is one picture. Rock,
+outdoors, in caves and on Mt. Ember, is a wall two metatiles high, three where more rock is behind it, with the same face
+on every side and a top that leans back. The bushes of Celadon's gym stand one by one. The tiles of a doorway do not count as
 ground, or the walls that share its bricks would have holes.
 
 Floors have 54 textures. The metatiles nearest to the player get them, and farther ones share that of the
@@ -379,6 +387,16 @@ entry point and first person a frame each; the views are `noinline` now, and a t
 
 Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from the console run below:
 
+- First person on 150 places, against the version before: 39.5 to 37.1 pages a second, worst 22 to 20.5. 54 are slower by more
+  than two; the most is a place in Mt. Moon, 35.5 to 23.5. Walls seen under trees cost five pages a second until
+  only walls near enough to show there were looked for.
+- The stack stays `0x194` bytes above the sound driver in the four places looked at, `0x158` before.
+- 247 maps enter and leave both views; 354 border crossings, 180 doors, 97 triggers and 397 talks: as below. Random keys
+  in 24 runs end able to walk, but for one that ends in a dead end of Route 1, where the version before cannot either.
+- This version has not been on a console.
+
+Measured the same day on the version before it, in mGBA only:
+
 - First person on 180 places, against the version before: 41.2 to 40.6 pages a second, worst 20 both, eight
   slower by more than two (58 to 54 at most). It starts four frames later (80 for 76 in Pallet Town).
 - The sides and backs of the buildings of nine towns were looked at in pictures. In Pewter, Viridian, Cerulean and
@@ -387,9 +405,8 @@ Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from 
 - The borders, doors, talks, the 249 maps, the ten Latin cartridges and the flyover's speed: as below. The picture is
   held 75 to 164 frames at a border, the screen black 70 to 334 through a door.
 - 616 crossings with random keys: each ends able to walk.
-- This version has not been on a console.
 
-Measured the same day on the version before it, in mGBA only:
+Measured the same day on the version before that, in mGBA only:
 
 - French FireRed, 92 map borders, 354 crossings on foot in first person: the player, the save and the camera
   agree after each, and 2D works from there. The picture is held 70 to 147 frames, 90 to 99 for most. For one
