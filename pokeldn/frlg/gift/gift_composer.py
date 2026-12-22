@@ -21,10 +21,11 @@ from pokeldn.frlg.gift.mystery_gift import (
 from pokeldn.frlg.gift.stamp_rally import MysteryGiftDistribution
 from pokeldn.frlg.gift.wonder_card import build_wonder_card, flag_for_flag_id
 from pokeldn.frlg.rom.scrcmd import (
-    COMPARE_EQ as _COMPARE_EQ, OP_ADDVAR as _OP_ADDVAR,
+    COMPARE_EQ as _COMPARE_EQ, COMPARE_NE as _COMPARE_NE, OP_ADDVAR as _OP_ADDVAR,
     OP_BUFFERNUMBERSTRING as _OP_BUFFERNUMBERSTRING, OP_CALLSTD as _OP_CALLSTD,
     OP_CHECKFLAG as _OP_CHECKFLAG, OP_CHECKITEMSPACE as _OP_CHECKITEMSPACE,
     OP_CLEARFLAG as _OP_CLEARFLAG, OP_CLOSEMESSAGE as _OP_CLOSEMESSAGE,
+    OP_COMPARE_PTR_TO_VALUE as _OP_COMPARE_PTR_TO_VALUE,
     OP_COMPARE_VAR_TO_VALUE as _OP_COMPARE_VAR_TO_VALUE, OP_COPYBYTE as _OP_COPYBYTE,
     OP_CREATEVOBJECT as _OP_CREATEVOBJECT, OP_DELAY as _OP_DELAY,
     OP_DOWILDBATTLE as _OP_DOWILDBATTLE, OP_END as _OP_END, OP_FACEPLAYER as _OP_FACEPLAYER,
@@ -1385,6 +1386,35 @@ def build_ask_script(question, confirmed, after, *, slug="ask"):
     builder.vgoto_if(_COMPARE_EQ, "exit")
     builder.emit(confirmed)
     builder.message(after)
+    builder.label("exit")
+    builder.emit(bytes([_OP_RELEASE, _OP_END]))
+    script = builder.finish(slug)
+    _check_script_size(script, builder, slug)
+    return script
+
+
+def build_switch_script(question, switch, on, off, gone, *, guard, slug="switch"):
+    """A field script that asks `question`, runs the script bytes `switch` with the answer in VAR_RESULT, and says
+    `on` or `off`; only `gone` where the byte at `guard`'s address is not `guard`'s value."""
+    builder = _FieldScriptBuilder()
+    builder.emit(bytes([_OP_SETVADDRESS]) + _RAM_SCRIPT_VIRTUAL_BASE.to_bytes(4, "little"))
+    builder.emit(bytes([_OP_LOCK, _OP_FACEPLAYER]))
+    for index, message in enumerate((question, on, off, gone)):
+        _validate_message(message, f"{slug}.messages[{index}]")
+    builder.emit(bytes([_OP_COMPARE_PTR_TO_VALUE]) + guard[0].to_bytes(4, "little") + bytes([guard[1]]))
+    builder.vgoto_if(_COMPARE_NE, "gone")
+    builder.message(question, hold=True)
+    builder.emit(bytes([_OP_YESNOBOX, 20, 8, _OP_CLOSEMESSAGE]))
+    builder.emit(switch)
+    builder.emit(_compare(_VAR_RESULT, 0))                  # NO, or B
+    builder.vgoto_if(_COMPARE_EQ, "off")
+    builder.message(on)
+    builder.vgoto("exit")
+    builder.label("off")
+    builder.message(off)
+    builder.vgoto("exit")
+    builder.label("gone")
+    builder.message(gone)
     builder.label("exit")
     builder.emit(bytes([_OP_RELEASE, _OP_END]))
     script = builder.finish(slug)

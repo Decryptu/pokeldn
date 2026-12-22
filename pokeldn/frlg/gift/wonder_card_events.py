@@ -33,7 +33,7 @@ from pokeldn.frlg.gift.gift_composer import (
     build_draw_count_script,
     build_seed_rate_script,
     build_seed_read_script,
-    build_ask_script,
+    build_ask_script, build_switch_script,
     build_bound_script,
     build_talk_script,
 )
@@ -1188,6 +1188,22 @@ KANTO3D_GIFT = WonderGift(
     completed_message="Hold R, press B, SELECT or START.",
     mevent=build_kanto3d_script(),
 )
+
+
+GIFT_ROAMERS = "roamers"
+ROAMERS_QUESTION = "Should wild POKéMON walk about\nwhere you can see them?"
+ROAMERS_ON = "There they go! Touch one to\nbattle it."
+ROAMERS_OFF = "They went back into hiding."
+ROAMERS_GONE = "They are gone: the game was closed.\nSend them again to see them."
+
+
+def build_roamers_script(**kwargs):
+    """MOM asks; her YES or NO in VAR_RESULT is what roamers_mom reads [asm/rom/roamers.c]."""
+    from pokeldn.frlg.gift import roamers_transfer
+    field_script = build_switch_script(
+        ROAMERS_QUESTION, native_script.callnative_at(roamers_transfer.CODE_ADDR), ROAMERS_ON, ROAMERS_OFF,
+        ROAMERS_GONE, guard=(roamers_transfer.BASE, roamers_transfer.MAGIC[0]), slug="roamers")
+    return build_mevent_npc_script(field_script=field_script, **_at_mom(kwargs))
 
 
 # 24-byte THUMB guard stub: branches to asm/doom-launch.s (ARM, 0x08800400) if the word after its first

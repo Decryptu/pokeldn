@@ -26,7 +26,7 @@ from pokeldn.frlg.rom import buffer_script, builds, native_script  # noqa: E402
 from pokeldn.frlg.text import easychat  # noqa: E402
 from pokeldn.frlg.gift.host_mg_app import (  # noqa: E402
     BadAppleHostApplication, BufferScriptHostApplication, DoomHostApplication, Kanto3DHostApplication,
-    MysteryGiftHostApplication, RomTransferHostApplication,
+    MysteryGiftHostApplication, RoamersHostApplication, RomTransferHostApplication,
     SaveTransferHostApplication, WonderNewsHostApplication)
 from pokeldn.frlg.gift import wonder_card_events  # noqa: E402
 from pokeldn.frlg.gift.wonder_card import GIFT_BEAST_CUTSCENE  # noqa: E402
@@ -91,6 +91,10 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
         "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
         help=("write Kanto 3D (bundled 58 KiB by default: tilted field, first person, flyover; or a .pk3d from "
               "tools/frlg/kanto3d.py) into 0x08F40000, install its resident hook, and bind Mom"))
+    payload_group.add_argument(
+        "--roamers", action="store_true",
+        help=("write the roaming Pokemon into 0x08F80000, install their resident hook, and bind Mom: the wild "
+              "Pokemon of a map walk about in it, and touching one is the encounter [docs/frlg_gift.md, Roaming Pokemon]"))
     payload_group.add_argument(
         "--doom", action="store_true",
         help=("write the bundled DOOM (GBADoom E1M1) into ROM the game leaves unused and bind Mom's RAM "
@@ -1014,6 +1018,26 @@ def _kanto3d_session(parser, args, config):
     return 0 if app.delivery_succeeded else 1
 
 
+def _roamers_session(parser, args, config):
+    from pokeldn.frlg.gift import roamers_transfer
+    if args.export_gift or args.save_to_board:
+        parser.error("--roamers streams to a live console; it sends no static gift")
+    try:
+        payload = roamers_transfer.bundled_payload()
+    except (OSError, ValueError) as exc:
+        parser.error(f"--roamers: {exc}")
+    app = RoamersHostApplication(
+        config, payload=payload,
+        transport_factory=host_cli.transport_factory(parser, args),
+        log=trade_runtime.ConsoleLog(args.verbose))
+    app.run()
+    if app.interrupted:
+        return 130
+    if app.idle_timed_out:
+        return 124
+    return 0 if app.delivery_succeeded else 1
+
+
 def _doom_session(parser, args, config):
     from pokeldn.frlg.gift import doom_transfer
     if args.export_gift or args.save_to_board:
@@ -1076,8 +1100,8 @@ def main(argv=None):
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
     runs_session = (
-        args.bad_apple or args.kanto3d or args.doom or args.rom_transfer or args.save_backup or args.save_restore
-        or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
+        args.bad_apple or args.kanto3d or args.roamers or args.doom or args.rom_transfer or args.save_backup
+        or args.save_restore or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
     )
     if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
         parser.error("--verbose is unavailable in live mode; use --capture")
@@ -1096,6 +1120,8 @@ def main(argv=None):
         return _bad_apple_session(parser, args, config)
     if args.kanto3d:
         return _kanto3d_session(parser, args, config)
+    if args.roamers:
+        return _roamers_session(parser, args, config)
     if args.doom:
         return _doom_session(parser, args, config)
     if args.rom_transfer:

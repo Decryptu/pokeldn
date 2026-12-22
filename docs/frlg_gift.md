@@ -469,6 +469,53 @@ Measured 2026-12-21 on the version before that:
 - mGBA, the other nine Latin cartridges: all the views in one room. The Japanese ones: the tests only.
 - Not run on a console. Cycling under the tilt was not tried.
 
+### Roaming Pokemon
+
+`--roamers` writes `asm/rom/roamers.c` (6.6 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
+`asm/resident/roamers-hook.s` and binds Mom's RAM script. Up to six wild Pokemon of the map walk about in its
+grass, caves and water, and random encounters stop. It is gone when the game is closed. One resident hook is
+installed at a time: it replaces Kanto 3D's or the follower's.
+
+| What | How |
+|---|---|
+| battle | walk into one, press A in front of it, or be caught by one |
+| ATTACK-raising natures | see the player at 5 tiles, show the "!" and give chase |
+| SPEED-raising natures, and the roaming beast | run away at 3 tiles |
+| turnover | each leaves after its own 30 to 60 seconds, and another comes; menus and battles do not count |
+| shiny | its colours, with the game's sparkle and chime when it comes and every 10 seconds; it never leaves, and waits on its tile when the player walks off, until the map changes |
+| Mom | YES lets them out, NO calls them back and random encounters return |
+
+- Species, level, nature, Unown's letter and repel are the game's own routines on the map's table
+  [wild_encounter.c]. The battle is made with the personality seen on the map, so the nature and shininess are the
+  ones shown. Safari Zone, ghost and roaming beast battles are the game's.
+- Each is an object event, local id `0xE0` + slot, at elevation 14, which no tile has: nothing collides with it or
+  talks to it. It wears the party icon on OBJ palettes 11 and 10. At least three of the 16 object events stay free.
+- The start menu takes them off the field and puts them back, so SAVE stores none.
+- `sWildEncountersDisabled` is set while they are out. Set by anything else, as in the recap after CONTINUE, it
+  keeps them in.
+- The icons have no shiny palette. Each icon colour moves by what the nearest colour of the species' battle palette
+  becomes in its shiny one; dark outlines stay.
+- In water and tall grass the lowest rows of the sprite are cleared from its tiles, 7 and 5 pixels and never more
+  than a third of it. Cave floors hide nothing. They come up and go down the same way.
+- State is at `0x0203FD00` (`struct State`). `tools/frlg/roamers.py` builds the payload; `--addresses` finds each
+  cartridge's functions by their code.
+
+Measured 2026-12-22, in mGBA only:
+
+- The 12 cartridges, Route 1: they appear, and touching one starts its battle, same personality. The Japanese ones
+  with a party copied into memory.
+- French FireRed, the 124 maps with a wild table, random keys, about 4300 battles: no reset, none off its ground,
+  none outside the map's table. None appeared in the seven Tanoby chambers, which have no table while locked, on
+  1.107 and 1.108, with five usable tiles, and on 2.22, where a trainer battle starts first.
+- Steps: 1 pixel a frame, 2 when running away, never more.
+- Standing still for 150 seconds: 18 others came, staying 36 to 59 seconds, and the shiny one stayed.
+- A SAVE from the menu: the save holds the map's three object events and none of these.
+- Cycling was not tried.
+
+On a console, 2026-12-22: retail Switch, French FireRed, classic ESP32 (radio 1.14.0), channel 11, `--roamers`. Both
+blocks verified, hook status 0, Mom bound, 100 s from hosting to that point and 110 s to the close. Played
+afterwards on the console, the player reports that it all works.
+
 ### DOOM
 
 `--doom` writes GBADoom with the Squashware E1M1 to `0x08800000`, ROM the game leaves unused, as LZMA

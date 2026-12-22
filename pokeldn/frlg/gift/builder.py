@@ -510,8 +510,16 @@ UNRELEASED = (
                 "first person: D-Pad moves/turns, L/R strafes, B runs, A talks and reads. R+START flies: "
                 "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
                 "returns to 2D. Wild Pokemon and trainers battle in first person, not in flight."),
+    Preset("roamers", "Roaming Pokemon", BOOSTS,
+           "The wild Pokemon of FireRed/LeafGreen walk about in the grass, caves and water where you can see them, "
+           "each with the species, level and nature you will battle. Random encounters stop.",
+           ("--roamers",),
+           when="Connect via Mystery Gift -> Wonder Cards -> Friend. Once it saves, go where wild Pokemon live: walk into "
+                "one, or press A in front of it, to battle it. Some chase you, some run away, and a shiny one "
+                "sparkles. A talk with Mom calls them back or lets them out again. They are gone when the game is "
+                "closed; send them again to have them back."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d", "--rom-homebrew"})     # kept out of the app's All options
+UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--rom-homebrew"})     # kept out of the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

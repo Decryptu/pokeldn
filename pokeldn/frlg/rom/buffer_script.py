@@ -2180,6 +2180,7 @@ RESIDENT_HOOKS = {
     "noclip": ("noclip_hook", {"hold": 0x100, "help": 0x0203F171, "state": 0x0203FF80}),
     "follower": ("follower_hook", {"state": 0x0203FFDC, "images": 0x0203FBB4, "deoxys": None}),
     "kanto3d-hook": ("kanto3d_hook", {}),
+    "roamers-hook": ("roamers_hook", {}),
 }
 # A hook's IWRAM and ROM words are the build's [Build.hook_literals]. RESIDENT_DATA: the data a hook
 # keeps past its code, in bytes.

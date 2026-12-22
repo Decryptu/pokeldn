@@ -100,11 +100,23 @@ def payload_blocks(payload):
 
 
 class Kanto3DTransferServer(save_transfer._Server):
-    """Write Kanto 3D to 0x08F40000, install the resident hook, and bind Mom's RAM script."""
+    """Write Kanto 3D to 0x08F40000, install the resident hook, and bind Mom's RAM script. A subclass sends another
+    payload the same way [roamers_transfer.py]."""
+
+    NAME = "Kanto 3D"
+    FIRST_BLOCK = FIRST_BLOCK
+    HOOK = "kanto3d-hook"
+    READY_MSG, FAILED_MSG = READY_MSG, FAILED_MSG
+    payload_blocks = staticmethod(payload_blocks)
+    patch_for_build = staticmethod(patch_header_for_build)
+
+    @staticmethod
+    def mom_script():
+        return wonder_card_events.build_kanto3d_script()
 
     def __init__(self, payload, **kwargs):
         self._raw_payload = bytes(payload)
-        self.blocks = payload_blocks(self._raw_payload)
+        self.blocks = self.payload_blocks(self._raw_payload)
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
         self.written = 0
         self.failed = None
@@ -121,7 +133,7 @@ class Kanto3DTransferServer(save_transfer._Server):
         while runs:
             count = min(runs, save_transfer.MAX_PASSES)
             yield self.send(MG_LINKID_CLIENT_SCRIPT, save_transfer.passes_script(count))
-            yield self.send(MG_LINKID_RAM_SCRIPT, rom_transfer.survey_message(FIRST_BLOCK, total, tag))
+            yield self.send(MG_LINKID_RAM_SCRIPT, rom_transfer.survey_message(self.FIRST_BLOCK, total, tag))
             for _ in range(count):
                 answer = yield ("recv", MG_LINKID_RESPONSE)
                 hashes += [int.from_bytes(answer[at:at + 4], "little")
@@ -135,9 +147,9 @@ class Kanto3DTransferServer(save_transfer._Server):
             yield from self._finished()
             return
 
-        # Patch header for this console's exact cartridge build (all 12 FRLG versions supported).
-        patched = patch_header_for_build(self._raw_payload, build)
-        self.blocks = payload_blocks(patched)
+        # The addresses of this console's cartridge (all 12 FRLG versions).
+        patched = self.patch_for_build(self._raw_payload, build)
+        self.blocks = self.payload_blocks(patched)
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
 
         # 1. Install asm/rom-transfer.s into the buffer script runner.
@@ -148,14 +160,14 @@ class Kanto3DTransferServer(save_transfer._Server):
 
         # 2. Survey our tail blocks so a resumed session skips blocks already present.
         have = yield from self._survey_tail()
-        writes = [(FIRST_BLOCK + i, raw) for i, raw in enumerate(self.blocks)
+        writes = [(self.FIRST_BLOCK + i, raw) for i, raw in enumerate(self.blocks)
                   if have[i] != self.hashes[i]]
         already = len(self.blocks) - len(writes)
         if already:
-            self.info(f"Kanto 3D: {already}/{len(self.blocks)} blocks already on console, "
+            self.info(f"{self.NAME}: {already}/{len(self.blocks)} blocks already on console, "
                       f"writing {len(writes)} remaining.")
         else:
-            self.info(f"Kanto 3D: writing {len(writes)} blocks ({len(writes) * 4} KiB) to 0x08F40000 "
+            self.info(f"{self.NAME}: writing {len(writes)} blocks ({len(writes) * 4} KiB) to 0x{0x08000000 + self.FIRST_BLOCK * BLOCK:08X} "
                       f"for {build.game_code}.")
 
         # 3. Stream missing blocks.
@@ -177,25 +189,25 @@ class Kanto3DTransferServer(save_transfer._Server):
                 if failed or overflowed:
                     self.failed = first
                     self.outcome = "not-written"
-                    self.info(f"Kanto 3D: {failed} blocks read back wrong (first: 0x{first:03X}), "
+                    self.info(f"{self.NAME}: {failed} blocks read back wrong (first: 0x{first:03X}), "
                               f"{overflowed} overflowed.")
-                    yield from self._end(FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
+                    yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
                     yield from self._finished()
                     return
 
         # 4. Verify tail blocks match expected hashes.
         after = yield from self._survey_tail()
-        mismatch = [FIRST_BLOCK + i for i, h in enumerate(self.hashes) if after[i] != h]
+        mismatch = [self.FIRST_BLOCK + i for i, h in enumerate(self.hashes) if after[i] != h]
         if mismatch:
             self.failed = mismatch[0]
             self.outcome = "not-written"
-            self.info(f"Kanto 3D: {len(mismatch)} blocks failed hash check (first: 0x{mismatch[0]:03X}).")
-            yield from self._end(FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
+            self.info(f"{self.NAME}: {len(mismatch)} blocks failed hash check (first: 0x{mismatch[0]:03X}).")
+            yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
             yield from self._finished()
             return
 
         # 5. Install the resident V-blank hook.
-        install_hook = bs.build_install_resident("kanto3d-hook", build=build)
+        install_hook = bs.build_install_resident(self.HOOK, build=build)
         yield self.send(MG_LINKID_CLIENT_SCRIPT,
                         C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
         yield self.send(MG_LINKID_RAM_SCRIPT, install_hook)
@@ -204,12 +216,12 @@ class Kanto3DTransferServer(save_transfer._Server):
 
         # 6. Bind Mom's RAM script as a backup trigger and save cleanly.
         yield self.send(MG_LINKID_CLIENT_SCRIPT, C.CLIENT_SCRIPT_RUN_MEVENT)
-        yield self.send(MG_LINKID_RAM_SCRIPT, wonder_card_events.build_kanto3d_script(),
+        yield self.send(MG_LINKID_RAM_SCRIPT, self.mom_script(),
                         MG_LINK_BUFFER_SIZE)
         resp = yield ("recv", MG_LINKID_RESPONSE)
         self.mevent_status = int.from_bytes(resp[:4], "little")
-        self.info(f"Kanto 3D: {len(self.blocks)} blocks verified; resident hook installed "
+        self.info(f"{self.NAME}: {len(self.blocks)} blocks verified; resident hook installed "
                   f"(status 0x{self.hook_status:08X}); Mom trigger bound (mevent {self.mevent_status}).")
         self.outcome = "ready"
-        yield from self._end(READY_MSG, True, SVR_MSG_GIFT_SENT_1)
+        yield from self._end(self.READY_MSG, True, SVR_MSG_GIFT_SENT_1)
         yield from self._finished()

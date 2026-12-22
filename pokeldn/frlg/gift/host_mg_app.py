@@ -673,9 +673,18 @@ class DoomHostApplication(MysteryGiftHostApplication):
 
 
 class Kanto3DHostApplication(MysteryGiftHostApplication):
-    """Stream Kanto 3D to 0x08F40000, install its resident V-blank hook, and bind Mom."""
+    """Stream Kanto 3D to 0x08F40000, install its resident V-blank hook, and bind Mom. RoamersHostApplication sends
+    another payload the same way."""
 
     ACTIVITY_NOUN = "Kanto 3D transfer"
+    NAME, TAG = "Kanto 3D", "kanto3d"
+    READY = ("Kanto 3D is loaded! In the field: R+B leans the camera, R+SELECT is first person "
+             "(or talk to MOM), R+START flies.")
+
+    @staticmethod
+    def _server_class():
+        from pokeldn.frlg.gift import kanto3d_transfer
+        return kanto3d_transfer.Kanto3DTransferServer
 
     def __init__(self, config, *, payload, **kwargs):
         super().__init__(config, **kwargs)
@@ -685,12 +694,11 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
         return None
 
     def _progress(self, done, total):
-        progress.show(done, total, "Writing Kanto 3D", "items")
-        print(f"[kanto3d] {done} of {total} blocks", flush=True)
+        progress.show(done, total, f"Writing {self.NAME}", "items")
+        print(f"[{self.TAG}] {done} of {total} blocks", flush=True)
 
     def _build_engine(self, link_player, timing):
-        from pokeldn.frlg.gift import kanto3d_transfer
-        server = kanto3d_transfer.Kanto3DTransferServer(
+        server = self._server_class()(
             self.payload, progress=self._progress, log=self.log,
             expect_console=getattr(self.config, "expect_console", None))
         return HostMysteryGiftEngine(server=server, link_player=link_player,
@@ -698,27 +706,41 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
 
     def _log_identity(self, link_player):
         blocks = (len(self.payload) + 0xFFF) // 0x1000
-        self.info(f"Kanto 3D: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + resident hook + Mom trigger.")
+        self.info(f"{self.NAME}: {len(self.payload)} bytes ({blocks} blocks) into "
+                  f"0x{0x08000000 + self._server_class().FIRST_BLOCK * 0x1000:08X} + resident hook + Mom trigger.")
         _log_advertised_activity(self)
 
     def _hosting_instructions(self):
-        return "Hosting Kanto 3D. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
+        return f"Hosting {self.NAME}. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
 
     def _screen_card(self):
-        return "Mystery Gift", "Kanto 3D", None
+        return "Mystery Gift", self.NAME, None
 
     def run(self):
         HostApplication.run(self)
         engine = self.session.activity if self.session is not None else None
         outcome = getattr(getattr(engine, "server", None), "outcome", None)
         self.delivery_succeeded = outcome == "ready"
-        print({"ready": "Kanto 3D is loaded! In the field: R+B leans the camera, R+SELECT is first person "
-                        "(or talk to MOM), R+START flies.",
-               "not-written": "Kanto 3D could not be written. Starting again resumes from "
+        print({"ready": self.READY,
+               "not-written": f"{self.NAME} could not be written. Starting again resumes from "
                               "blocks already on the console.",
                "refused": "Nothing was written: see the log for why."}.get(
             outcome, "The link dropped. Starting again resumes from blocks already written."))
         return self.delivery_succeeded
+
+
+class RoamersHostApplication(Kanto3DHostApplication):
+    """Stream the roaming Pokemon to 0x08F80000, install their resident V-blank hook, and bind Mom."""
+
+    ACTIVITY_NOUN = "roaming Pokemon transfer"
+    NAME, TAG = "Roaming Pokemon", "roamers"
+    READY = ("The wild Pokemon are out! Walk into one, or press A in front of it, to battle it. "
+             "MOM calls them back or lets them out again.")
+
+    @staticmethod
+    def _server_class():
+        from pokeldn.frlg.gift import roamers_transfer
+        return roamers_transfer.RoamersTransferServer
 
 
 class SaveTransferHostApplication(MysteryGiftHostApplication):
