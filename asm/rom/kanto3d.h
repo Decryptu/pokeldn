@@ -14,7 +14,7 @@ typedef unsigned long long u64;
 
 #define COLS        120             /* one column is two screen pixels: a byte write to bitmap VRAM
                                        lands in both halves of the halfword */
-#define MAX_ROWS    100             /* tile graphics live right after row 100 of each page */
+#define MAX_ROWS    112             /* a battle's picture; tile graphics live right after row 100 of each page */
 #define STRIDE      240
 #define MAX_HITS    6
 #define END_CELL    255             /* the grid's rim: rays stop */
@@ -151,6 +151,7 @@ struct Hot {
     s32 eye;                        /* eye height, 8.8 tiles */
     s32 dv_scale;                   /* texels per row at distance 1, see emit */
     s32 aspect;                     /* columns to a row, 24.8 */
+    s32 centre;                     /* the column straight ahead, 24.8 */
     u8 *page;
     /* world */
     const u8 *cells;                /* grid of solid ids with an END_CELL rim */
@@ -254,6 +255,14 @@ void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 byt
 void floor_near_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u32 count);
 void floor_wide_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u32 count);
 void floor_far_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u32 count);
+
+/* kanto3d-fight.h's picture, in tiles, and what its colours are chosen by. */
+#define SHOT_W      36
+#define SHOT_H      14
+#define SHOT_SHADES 3
+struct Counts { u16 seen[SHOT_SHADES][256], off[SHOT_SHADES][256]; };
+void mix_sort(const u8 *page, u8 *which, struct Counts *n, u32 again);
+void mix_pick(const u16 *all, const u16 *seen, u16 *off, u16 *pal, u8 *ink);
 
 /* kanto3d-hot.c */
 void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);

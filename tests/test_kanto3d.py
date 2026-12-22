@@ -27,6 +27,8 @@ def test_kanto3d_gift_preset_and_bundled_payload():
 
     data = kanto3d_transfer.bundled_payload("default")
     blocks = kanto3d_transfer.payload_blocks(data)
+    with pytest.raises(ValueError):                             # 0xF70 on is the battle's picture
+        kanto3d_transfer.payload_blocks(data.ljust((0xF70 - 0xF40) * 4096 + 1, b"\0"))
     assert data[:4] == b"PK3D"
     assert 1 <= len(blocks) <= 20
 
@@ -40,13 +42,14 @@ def test_kanto3d_gift_preset_and_bundled_payload():
         assert gmain == b.gmain
         assert vmap == b.vmap
         # what follows the two entry points: the game's font (not on the Japanese cartridges), StandardWildEncounter,
-        # ScriptContext_SetupScript, gSpecials
-        font, wild, setup, specials = struct.unpack_from("<4I", patched, kanto3d_transfer.FONT_OFFSET)
+        # ScriptContext_SetupScript, gSpecials, gPlttBufferUnfaded
+        font, wild, setup, specials, palettes = struct.unpack_from("<5I", patched, kanto3d_transfer.FONT_OFFSET)
         assert font == kanto3d_transfer.FONTS.get(code, 0) and bool(font) == (code[3] != "J")
         assert wild == b.standard_wild_encounter | 1
         assert setup == b.setup_script | 1
         assert specials == kanto3d_transfer.SPECIALS[code]
-        assert patched[kanto3d_transfer.FONT_OFFSET + 16:] == data[kanto3d_transfer.FONT_OFFSET + 16:]
+        assert palettes == b.ewram.get("pal_unfaded", 0x020375D4) - 0x3E0
+        assert patched[kanto3d_transfer.FONT_OFFSET + 20:] == data[kanto3d_transfer.FONT_OFFSET + 20:]
         assert patched[:kanto3d_transfer.FONT_OFFSET][0x40:] == data[0x40:kanto3d_transfer.FONT_OFFSET]
 
 
@@ -85,7 +88,12 @@ def _field(build, free=0x1BFF0):
     u32 = lambda at: struct.unpack("<I", uc.mem_read(at, 4))[0]
     put = lambda at, fmt, *values: uc.mem_write(at, struct.pack("<" + fmt, *values))
 
-    def swi(uc, number, _):                                     # CpuFastSet, all the engine asks of the BIOS
+    def swi(uc, number, _):                                     # CpuFastSet, and the emulator's ROM write
+        if uc.mem_read(uc.reg_read(a.UC_ARM_REG_PC) - 2, 1)[0] == 0x48:
+            block, src = uc.reg_read(a.UC_ARM_REG_R0) - 0xFA000, uc.reg_read(a.UC_ARM_REG_R1)
+            if getattr(uc, "rom_writes", True):
+                uc.mem_write(0x08000000 + block * 4096, bytes(uc.mem_read(src, 4096)))
+            return
         src, dst, words = (uc.reg_read(r) for r in (a.UC_ARM_REG_R0, a.UC_ARM_REG_R1, a.UC_ARM_REG_R2))
         uc.mem_write(dst, bytes(uc.mem_read(src, (words & 0x1FFFFF) * 4)))
     uc.hook_add(UC_HOOK_INTR, swi)
@@ -526,6 +534,35 @@ def test_kanto3d_hands_a_step_onto_a_waiting_script_to_the_game(value, starts):
     uc, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: START if n >= 60 else UP if n >= 2 else 0, town=town)
     assert uc.mem_read(AUTO, 1)[0] == (AUTO_STEP if starts else 0)
     assert (len(pages) < 60) == starts
+
+
+SHOT = 0x08F70000                       # struct Shot of asm/rom/kanto3d-fight.h
+BATTLE = b"\x5a\x5c\x03" + struct.pack("<HHI", 5, 0, TEXT)      # faceplayer, trainerbattle_no_intro
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("script, writes, taken", [(BATTLE, True, True), (BATTLE, False, False), (b"\x5a\x02", True, False)])
+def test_kanto3d_takes_a_picture_of_the_place_only_for_a_battle(script, writes, taken):
+    """Of a script that comes to a battle; and where nothing writes the ROM, the battle is left as it was."""
+    AUTO_STEP, UP, VAR = 5, 0x0040, 0x02039000
+
+    def town(uc, head):
+        uc.rom_writes = writes
+        uc.mem_write(SHOT - 4096, b"\xff" * 0x20000)
+        uc.mem_write(SCRIPT, script.ljust(700, b"\0"))
+        uc.mem_write(0x08500300, struct.pack("<hhBxHHxxI", 1, 1, 3, 0x4050, 3, SCRIPT))
+        uc.mem_write(0x08500320, struct.pack("<4B4I", 0, 0, 1, 0, 0, 0, 0x08500300, 0))
+        uc.mem_write(head[4] + 4, struct.pack("<I", 0x08500320))
+        uc.mem_write(head[5] + 0xB, b"\x33")
+        uc.mem_write((head[12] & ~1) - 0x27C, struct.pack("<HHI", 0x4800, 0x4770, VAR))     # GetVarPointer
+        uc.mem_write(VAR, struct.pack("<H", 3))
+    uc, _, _, _ = _engine_field(builds.resolve("BPRF"), lambda n: START if n >= 60 else UP if n >= 2 else 0, town=town)
+    assert uc.mem_read(AUTO, 1)[0] == AUTO_STEP
+    tiles = bytes(uc.mem_read(SHOT, 36 * 14 * 32))
+    assert uc.mem_read(SHOT + len(tiles), 4) == (b"SHOT" if taken else b"\xff" * 4)
+    assert (len(set(tiles)) > 8) == taken
+    assert bytes(uc.mem_read(SHOT - 4096, 4096)) == b"\xff" * 4096     # and not a byte outside its five blocks
+    assert bytes(uc.mem_read(SHOT + 5 * 4096, 4096)) == b"\xff" * 4096
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")

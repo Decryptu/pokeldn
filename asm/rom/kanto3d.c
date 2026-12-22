@@ -247,7 +247,7 @@ struct World {
 #include "kanto3d-odd.h"
 static const s16 SIN[320];
 static const u16 RECIP[1024];
-extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __aside_start[], __aside_end[], __live_start[], __live_end[];
+extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __aside_start[], __aside_end[], __live_start[], __live_end[], __mix_start[], __mix_end[];
 
 /* There is no .bss: the one global pointer follows struct Shared. */
 #define W           (*(struct World **)0x0201FFE0)
@@ -1759,6 +1759,7 @@ static void set_quality(struct Hot *h, u32 *row_dist, s32 rows) {
     h->eye = 168;                                               /* 0.66 tiles */
     h->dv_scale = (s32)(1048576u / (u32)h->scale);
     h->aspect = 80 * 256 / rows;
+    h->centre = COLS / 2 << 8;
     h->far_rows = 0;
     for (s32 i = 0; i < rows - h->horizon; i++) {
         row_dist[i] = ((u32)h->scale << 17) / (u32)(2 * i + 1);
@@ -1836,8 +1837,8 @@ __attribute__((noinline)) static void visit_wait(void) { while (SHARED->flip) {}
 __attribute__((minsize)) static void veil_drop(u32 veil, u32 shown) {
     volatile struct View *const v = VIEW;
     visit_wait();
-    if (veil == VEIL_STILL && !(v->still = heap_take(STILL_BYTES))) veil = VEIL_BLACK;
-    if (veil == VEIL_STILL) {                                   /* the end of our block: textures, done with */
+    if (veil != VEIL_BLACK && !(v->still = heap_take(STILL_BYTES))) veil = VEIL_BLACK;
+    if (veil != VEIL_BLACK) {                                   /* the end of our block: textures, done with */
         copy32(v->still, (void *)(shown ? PAGE1 : PAGE0), STILL_PAGE);
         for (u32 i = 0; i < 256; i++) ((u16 *)(v->still + STILL_PAGE))[i] = BG_PAL[i];
         copy32(v->still + STILL_PAGE + 512, W->was, 512);
@@ -1851,8 +1852,32 @@ __attribute__((minsize)) static void veil_drop(u32 veil, u32 shown) {
     }
     copy32((void *)0x06000000, (void *)TILES_LOW, 0x4000);      /* in this order: the second lands on the first */
     copy32((void *)0x06004000, (void *)TILES_HIGH, 0x4000);
-    v->wait = 0;
+    v->wait = v->clock = 0;
     v->veil = (u8)veil;
+}
+
+/* Into a battle: two flashes, then the picture turns and falls towards us into the dark. */
+static void veil_fall(void) {
+    volatile struct View *const v = VIEW;
+    const u32 t = v->clock;
+    if (t < 255) v->clock = (u8)(t + 1);
+    if (t < 32) {
+        REG_BLDCNT = 0x00BF;
+        REG_BLDY = (u16)((t & 8 ? 7 - (t & 7) : t & 7) * 2);
+        return;
+    }
+    const s32 k = t < 80 ? (s32)t - 32 : 48;
+    const s32 size = 256 - (k * k * 210 / (48 * 48));           /* of a screen pixel in the picture, 24.8 */
+    const u32 turn = (u32)(k * k * 5);
+    const s32 c = sin14(turn + 0x4000) * size >> 14, s = sin14(turn) * size >> 14;
+    REG_BG2PA = (u16)c;
+    REG_BG2PB = (u16)-s;
+    REG_BG2PC = (u16)(s >> 1);
+    REG_BG2PD = (u16)(c >> 1);
+    REG_BG2X = (u32)((120 << 8) - 120 * c + 80 * s);
+    REG_BG2Y = (u32)((40 << 8) - 120 * (s >> 1) - 80 * (c >> 1));
+    REG_BLDCNT = 0x00FF;
+    REG_BLDY = (u16)(k > 16 ? (k - 16) / 2 : 0);
 }
 
 static void veil_vblank(void) {                                 /* after the game's own handler */
@@ -1878,6 +1903,10 @@ static void veil_vblank(void) {                                 /* after the gam
     REG_BG2X = REG_BG2Y = 0;
     REG_MOSAIC = 0;
     REG_BLDCNT = 0;
+    if (v->veil == VEIL_FIGHT) {
+        veil_fall();
+        if (v->clock > 81) return;
+    }
     fast_copy((void *)PAGE1, v->still, STILL_PAGE);             /* the game wrote its windows there */
 }
 
@@ -1887,7 +1916,7 @@ static void veil_lift(int reload) {
     const u32 veil = v->veil;
     v->veil = 0;
     if (!veil) return;
-    if (veil == VEIL_STILL) heap_give(v->still);
+    if (veil != VEIL_BLACK) heap_give(v->still);
     if (reload) { ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))(); return; }
     REG_DISPCNT = GAME_REGS[0];
     for (u32 i = 4; i < 16; i++) REG16(i * 2) = GAME_REGS[i];
@@ -2052,6 +2081,8 @@ static void cast_all(struct Hot *h) {
     dma_copy(IWRAM3, __extra_start, __extra_end);
 }
 
+#include "kanto3d-fight.h"
+
 __attribute__((minsize, noinline)) static void explore(int resume) {
     struct Visit visit, *const v = &visit;
     const u32 kept = VIEW->veil == VEIL_STILL;
@@ -2194,11 +2225,12 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
     u32 stride = 0, page = 0, shown = 0;
     int armed = 0;
     u32 way = 0, phase = 0, veil = 0;                           /* how to leave */
+    u32 due = 0, ahead = 0;                                     /* the phase of a battle, once we look `ahead` at where it will be */
     u32 hop = 0, idle = 0, rng = 1, poured = 0, calm = 0;
     u32 last = SHARED->ticks;
     for (;;) {
         if (HDR->help_disable) *(volatile u8 *)HDR->help_disable = 1;
-        const u32 keys = SHARED->held, fresh = SHARED->fresh;
+        const u32 keys = due ? 0 : SHARED->held, fresh = due ? 0 : SHARED->fresh;
         SHARED->fresh = 0;
         if (!(keys & (KEY_R | KEY_SELECT))) armed = 1;
         if ((fresh & KEY_START) || (armed && (keys & (KEY_R | KEY_SELECT)) == (KEY_R | KEY_SELECT))) break;
@@ -2211,7 +2243,15 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
         u32 looked = 0;
         if ((fresh & KEY_A) && !hop && answers(cx, cy, facing)) {
             const u8 *const script = script_at(cx + DX[facing], cy + DY[facing], facing, &who);
-            if (!FONT || !script || !read_script(script, who ? who->id : 0, &said)) { way = facing; phase = AUTO_TALK; break; }
+            if (!FONT || !script || !read_script(script, who ? who->id : 0, &said)) {
+                way = facing;
+                if (!script || !((FONT && said.fight) || fight_waits(script, 300))) { phase = AUTO_TALK; break; }
+                due = AUTO_TALK;                                /* it comes to a battle */
+                ahead = fight_way(x, y, angle);
+                said.n = 0;
+                last = SHARED->ticks;
+                continue;
+            }
             static const u8 BACK[5] = {0, 2, 1, 4, 3};
             if (who) looked = who->facing;
             if (who && !(graphics(who->gfx)->slot & 0x40)) who->facing = BACK[facing];
@@ -2229,7 +2269,16 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
             struct Person *p = &W->people[(rng >> 8) % (u32)W->npeople];
             if (p->moves) p->facing = (u8)(1 + (rng & 3));
         }
-        while (steps-- && !phase) {
+        if (due) {
+            const s32 turn = (s16)(ahead - angle), most = turn < 0 ? -turn : turn;
+            if (!most) { phase = due; break; }
+            s32 by = (most >> 3) * (s32)steps;
+            by = by < 160 ? 160 : by > most ? most : by;
+            if (by > most) by = most;
+            angle = (angle + (u32)(turn < 0 ? -by : by)) & 0xFFFF;
+            vf = vs = va = 0;
+        }
+        while (steps-- && !phase && !due) {
             if (hop) {                                          /* over a ledge, two cells in half a second */
                 hop--;
                 x += DX[way] << 12;
@@ -2280,7 +2329,7 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
             else { hop = 32; vf = vs = 0; }
         }
         if (phase) break;
-        if ((x >> 16) != cx || (y >> 16) != cy) {
+        if (!due && ((x >> 16) != cx || (y >> 16) != cy)) {
             const s32 ox = cx, oy = cy;
             cx = x >> 16;
             cy = y >> 16;
@@ -2289,9 +2338,15 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
             slide_window(h, cx, cy, ox, oy);
             hud_map(cx, cy);
             rng = noise(rng + now);
-            if (!hop && step_script(cx, cy, W->elevation)) { way = facing; phase = AUTO_STEP; break; }
-            if (!hop && spotted(cx, cy)) { way = facing; phase = AUTO_BACK; break; }
-            if (++calm > WILD_CALM && !hop && ambush(cx, cy, rng)) { way = facing; phase = AUTO_FIGHT; break; }
+            const u8 *const scene = hop ? 0 : step_script(cx, cy, W->elevation);
+            if (scene) {
+                way = facing;
+                if (!fight_waits(scene, 620)) { phase = AUTO_STEP; break; }
+                due = AUTO_STEP;
+            }
+            else if (!hop && spotted(cx, cy)) { way = facing; due = AUTO_BACK; }
+            if (++calm > WILD_CALM && !hop && !due && ambush(cx, cy, rng)) { way = facing; due = AUTO_FIGHT; }
+            if (due) ahead = fight_way(x, y, angle);
         }
 
         if (now - poured > 9 && W->sea_slot != NO_SLOT) {
@@ -2337,6 +2392,11 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
         }
     }
 
+    if (due) {
+        const int shot = shoot(v, h, decor, row_dist, angle);
+        if (due == AUTO_FIGHT && shot) veil = VEIL_FIGHT;
+        page = 1;
+    }
     if (veil) veil_drop(veil, page ^ 1);
     else visit_dark();
 
@@ -2412,7 +2472,7 @@ __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *ava
         AUTO->phase = 0;
         return 1;
     }
-    if (VIEW->veil && ((locked && scripted()) || ++VIEW->wait == 0)) {  /* a scene starts behind the door */
+    if (VIEW->veil && !(VIEW->veil == VEIL_FIGHT && AUTO->phase == AUTO_FIGHT) && ((locked && scripted()) || ++VIEW->wait == 0)) {  /* a scene starts behind the door */
         veil_lift(!elsewhere);
         AUTO->phase = AUTO_BACK;
     }
@@ -2448,7 +2508,9 @@ __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *ava
             const u32 m = vm->map[(pos[1] + 7) * vm->w + pos[0] + 7] & 0x3FF, far = m >= PRIMARY_TILES;
             const u32 what = map->layout->tilesets[far]->attributes[far ? m - PRIMARY_TILES : m];
             int (*const wild)(u32, u32) = (int (*)(u32, u32))WILD;
-            for (u32 i = 0; i < 250 && !(wild(what, what & 0x1FF) & 255); i++) {}
+            u32 i = 0;
+            while (i < 250 && !(wild(what, what & 0x1FF) & 255)) i++;
+            if (i == 250) veil_lift(1);
         }
         break;
     case AUTO_BACK:
@@ -2467,7 +2529,7 @@ __attribute__((section(".text.entry"), naked, used))
 void entries_(void) {
     __asm__(".align 2\n ldr r3, 1f\n bx r3\n .align 2\n 1: .word kanto3d_main\n"
             " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n"
-            " .word 0, 0, 0, 0\n");                                 /* FONT, WILD, SETUP_SCRIPT, SPECIALS */
+            " .word 0, 0, 0, 0, 0\n");                              /* FONT, WILD, SETUP_SCRIPT, SPECIALS, PLTT */
 }
 
 __attribute__((used))
@@ -2532,6 +2594,14 @@ __attribute__((noinline)) static void field_vblank(u32 idle);
 __attribute__((used))
 void kanto3d_vblank(u32 idle) {                                 /* apart: in 3D the stack has no room for the live camera's */
     if (IN_3D_FLAG) return;
+    if (VIEW->fight && VIEW->magic == VIEW_MAGIC) {
+        if (!in_field()) {
+            if (VIEW->veil == VEIL_FIGHT) VIEW->veil = 0;       /* its memory went with the field's heap [CB2_InitBattle] */
+            fight_vblank(idle);
+            return;
+        }
+        fight_over();
+    }
     if (VIEW->veil && VIEW->magic == VIEW_MAGIC) {
         *(volatile u8 *)HDR->help_disable = 1;
         veil_vblank();

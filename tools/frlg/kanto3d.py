@@ -47,7 +47,7 @@ def check_relocated(elf, code, tools):
     nm = pathlib.Path(tools[1]).with_name("arm-none-eabi-nm")
     listing = subprocess.run([str(nm), str(elf)], capture_output=True, text=True, check=True).stdout
     symbols = {name: int(at, 16) for at, _, name in (line.split() for line in listing.splitlines())}
-    for section in ("hot", "prep", "roof", "extra", "floor", "aside", "vox", "live"):
+    for section in ("hot", "prep", "roof", "extra", "floor", "aside", "vox", "live", "mix"):
         start, end = symbols[f"__{section}_start"], symbols[f"__{section}_end"]
         for at in range(start, end, 4):
             word = int.from_bytes(code[at - CODE_ADDR:at - CODE_ADDR + 4], "little")
@@ -74,7 +74,8 @@ def compile_engine(source_dir=SRC):
             "__floor_start = .; *(.floor*) . = ALIGN(4); __floor_end = .; "
             "__aside_start = .; *(.aside*) . = ALIGN(4); __aside_end = .; "
             "__vox_start = .; *(.vox*) . = ALIGN(4); __vox_end = .; "
-            "__live_start = .; *(.live*) . = ALIGN(4); __live_end = .; } "
+            "__live_start = .; *(.live*) . = ALIGN(4); __live_end = .; "
+            "__mix_start = .; *(.mix*) . = ALIGN(4); __mix_end = .; } "
             "/DISCARD/ : { *(.ARM.*) *(.comment) *(.note*) } "
             ".forbidden : { *kanto3d-voxel.o(.text* .rodata*) *(.data*) *(.bss*) *(COMMON) } "
             "ASSERT(SIZEOF(.forbidden) == 0, \"writable data, or flyover code outside IWRAM, has no home\") "
@@ -82,6 +83,7 @@ def compile_engine(source_dir=SRC):
             f"ASSERT(__prep_end - __prep_start <= {kanto3d_transfer.IWRAM_BLOCK}, \"so did getting ready\") "
             f"ASSERT(__floor_end - __floor_start <= {kanto3d_transfer.IWRAM_BLOCK_2 - 0x16C}, \"so did the floor\") "
             f"ASSERT(__extra_end - __extra_start <= {kanto3d_transfer.IWRAM_BLOCK_3}, \"so did what stands on the floor\") "
+            f"ASSERT(__mix_end - __mix_start <= {kanto3d_transfer.IWRAM_BLOCK_3}, \"so did a battle's colours\") "
             "ASSERT(__roof_end - __roof_start <= 832, \"ROOF_BYTES of kanto3d.h\") "
             "ASSERT(__aside_end - __aside_start <= 0x1300, \"so did what VRAM has room for\") "
             "ASSERT(__vox_end - __vox_start <= 3008, \"VOX_CODE of kanto3d-fly.h\") "

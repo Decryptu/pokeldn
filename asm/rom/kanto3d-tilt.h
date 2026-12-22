@@ -60,10 +60,16 @@ struct View {                       /* small, and nobody else's: 0x0203FF5C to F
     u8 dark;                        /* frames the field has been hidden for the way out */
     u8 veil;                        /* VEIL_*: the field runs, unseen, on the way from 3D to 3D */
     u8 *still;                      /* the picture shown meanwhile, its colours, and the game's */
+    u8 fight;                       /* FIGHT_* */
+    u8 clock;                       /* frames of VEIL_FIGHT */
 };
 #define VIEW        ((volatile struct View *)0x0203FF5C)
 #define VEIL_STILL  1               /* over a map's edge */
 #define VEIL_BLACK  2               /* through a door */
+#define VEIL_FIGHT  3               /* into a battle: the picture falls towards whoever jumped out */
+#define FIGHT_READY 1               /* the ROM has a picture of where it will be, */
+#define FIGHT_ON    2               /* and it is under way */
+#define LIVE_FIGHT  2               /* `live` when the DMA is the battle's */
 #define FLIP_IN     1
 #define FLIP_OUT    2
 #define FLIP_EYES   3               /* arrived */
@@ -82,6 +88,8 @@ struct Tiles {
     u8 head[64], next[256];         /* the still ones by a sum of their pixels: many keys make one picture */
 };
 #define TILT_MARK   0x544C4954
+#define QUAD_LIKE   0x8000u         /* in a Quad's meta: no room for one of its tiles */
+#define NO_ROOM     0xFFFD          /* a stamp: some of the cell's tiles are only like it */
 struct Tilt {
     u32 mark;                       /* TILT_MARK until the game unpacks something here */
     u32 which;                      /* the table that is ready; the other is being written */
@@ -106,6 +114,8 @@ struct Tilt {
     u32 *stack;                     /* room for hot_paint, */
     u32 painter;                    /* and whether it is there */
     u32 failed;                     /* a tile found no room */
+    u32 sweep, swept, stuck;        /* what is left of a sweep, the sets it made room in, and that it made none */
+    u32 aimed;                      /* the first table is made */
     u32 pose;                       /* counts the camera's */
     s32 check;                      /* tile being checked for animation */
     s32 widen;                      /* how the kept cells spread to the north */
@@ -264,17 +274,30 @@ static void tiles_clear(u32 set, u32 to, u32 map) {
 
 static u32 slot(u32 key) { return ((key ^ key >> 9 ^ key >> 19) * 0x9E3Bu >> 5) & 511; }
 
-/* Drop the tiles no cell shows any more. */
-static void tiles_sweep(u32 set) {
+/* Forget the tiles no cell shows any more. True if there were some: then tiles_index() must follow. */
+static int tiles_drop(u32 set) {
     struct Tiles *s = &T->set[set];
-    u32 used[8] = {0};
-    const u32 *g = (const u32 *)s->map;
-    for (u32 i = 0; i < 1024; i++)
-        for (u32 v = g[i], k = 0; k < 4; k++, v >>= 8) used[v >> 5 & 7] |= 1u << (v & 31);
+    u8 *const used = (u8 *)T->quad;                             /* room for it; empty again after */
+    const u32 *g = (const u32 *)s->map, *const last = g + 1024;
+    int any = 0;
+    fill32(used, 0, 256);
+    for (u32 was = ~*g; g < last; g++) {
+        const u32 v = *g;
+        if (v == was) continue;                                 /* most of it is blank */
+        was = v;
+        used[v & 255] = used[v >> 8 & 255] = used[v >> 16 & 255] = used[v >> 24] = 1;
+    }
+    for (s32 t = after(set, (s32)blank_of(set)); t < s->count; t = after(set, t))
+        if (s->key[t] && !used[t]) { s->key[t] = 0; any = 1; }
+    fill32(T->quad, 0, sizeof T->quad);
+    return any;
+}
+
+static void tiles_index(u32 set) {
+    struct Tiles *s = &T->set[set];
     fill32(s->find, 0, sizeof s->find);
     fill32(s->head, 0, sizeof s->head);
     for (s32 t = after(set, (s32)blank_of(set)); t < s->count; t = after(set, t)) {
-        if (!((used[t >> 5] >> (t & 31)) & 1)) s->key[t] = 0;
         if (!s->key[t]) continue;
         u32 i = slot(s->key[t]);
         while (s->find[i]) i = (i + 1) & 511;
@@ -329,7 +352,7 @@ static u32 like(u32 set, u32 bottom) {
 /* The tiles of metatile `m`, both layers; a small table of the last ones. */
 static const u8 *quads(u32 m) {
     struct Quad *c = &T->quad[(m ^ m >> 6) & 63];
-    if (c->meta == m + 1) return c->tile;
+    if ((c->meta & ~QUAD_LIKE) == m + 1) return c->tile;
     const struct Tileset *from = T->layout->tilesets[m >= PRIMARY_TILES];
     const u32 k = m >= PRIMARY_TILES ? m - PRIMARY_TILES : m;
     const u16 *e = from->metatiles + k * 8;
@@ -348,7 +371,7 @@ static const u8 *quads(u32 m) {
         }
         if (a == FULL) {
             a = like(GROUND, e[q]);
-            c->meta = 0;                                        /* try again after the next sweep */
+            c->meta |= QUAD_LIKE;                               /* try again after a sweep that makes room */
             T->failed = 1;
         }
         c->tile[q] = (u8)a;
@@ -379,7 +402,7 @@ static int row_draw(s32 oy, u32 *most) {
             if (m == NO_META) m = T->layout->border[((x + 1) & 1) + ((y + 1) & 1) * 2] & 0x3FF; /* [fieldmap.c GetBorderBlockAt] */
         }
         const u32 i = (rx + (u32)ox) & 31;
-        if (stamp[i] == m) continue;
+        if (stamp[i] == m || stamp[i] == NO_ROOM) continue;
         if (!*most) return 0;
         --*most;
         const u32 at = (ry << 7) + (i << 1);
@@ -391,7 +414,7 @@ static int row_draw(s32 oy, u32 *most) {
             continue;
         }
         const u8 *q = quads(m);
-        stamp[i] = T->quad[(m ^ m >> 6) & 63].meta ? (u16)m : 0xFFFF;
+        stamp[i] = T->quad[(m ^ m >> 6) & 63].meta & QUAD_LIKE ? NO_ROOM : (u16)m;
         g[0] = (u16)(q[0] | q[1] << 8);
         g[32] = (u16)(q[2] | q[3] << 8);
         t[0] = (u16)(q[4] | q[5] << 8);
@@ -403,17 +426,30 @@ static int row_draw(s32 oy, u32 *most) {
 /* Some rows of the ring, round and round: after a step what came into view, and at leisure all of it,
  * for the game changes the map under us (a tree cut, a gate, the next map loading). */
 static __attribute__((noinline)) void rows_draw(u32 rows, u32 cells) {
+    if (T->sweep) {                                             /* a bit a frame: past the next VBlank, the HBlank DMA would */
+        const u32 set = --T->sweep >> 1;                        /* run off its table */
+        if (T->sweep & 1) {
+            if (tiles_drop(set)) T->swept |= 1u << set;
+            return;
+        }
+        if (T->swept >> set & 1) tiles_index(set);
+        if (T->sweep) return;
+        if (T->swept) {
+            for (u32 i = 0; i < 1024; i++) if (T->stamp[i] == NO_ROOM) T->stamp[i] = 0xFFFF;
+            T->failed = 0;
+        } else T->stuck = 1;                                    /* all are in use: not again before the next step */
+        T->swept = 0;
+        return;
+    }
     for (; rows; rows--) {
         if (!row_draw(T->row - 16, &cells)) return;
         if (T->behind) T->behind--;
         if (++T->row < 32) continue;
         T->row = 0;
         T->passes++;
-        if (T->failed) {
-            T->failed = 0;
-            tiles_sweep(GROUND);
-            tiles_sweep(TOPS);
-            fill32(T->quad, 0, sizeof T->quad);
+        if (T->failed && !T->stuck) {
+            T->sweep = 4;
+            return;
         }
     }
 }
@@ -704,7 +740,12 @@ static void tilt_keep(void) {
 }
 /* and the tops take their place, */
 static void tilt_start(void) {
-    fast_copy((void *)0x06000000, SPARE, BORROWED);
+    static const u16 PART[3][2] = {{TOPS_MAP, 0x1000}, {0, TOPS_MAP}, {TOPS_MAP + 0x1000, BORROWED - TOPS_MAP - 0x1000}};
+    for (u32 i = 0; i < 3; i++) {                               /* CpuFastSet is not done by the first line; the map first */
+        REG32(0xD4) = (u32)SPARE + PART[i][0];
+        REG32(0xD8) = 0x06000000 + PART[i][0];
+        REG32(0xDC) = 0x84000000 | PART[i][1] / 4u;
+    }
     T->set[TOPS].to = 0x06000000;
     T->set[TOPS].map = 0x06000000 + TOPS_MAP;
 }
@@ -789,6 +830,7 @@ static void tilt_frame(u32 idle) {
     const s32 dx = (x >> 4) - T->cx, dy = (y >> 4) - T->cy;
     T->cx += dx;
     T->cy += dy;
+    if (dx | dy) T->stuck = 0;
     if (map != T->map) {                                        /* walked over a map's edge: the grid's coordinates */
         T->map = map;                                           /* jump, the ground */
         T->rx -= dx + (CAMERA[4] < 0);                          /* does not, but for a first pixel west or north */
@@ -801,12 +843,15 @@ static void tilt_frame(u32 idle) {
         if (T->passes) tilt_keep();
         return;
     }
-    if (!v->live) {                                             /* before the beam is back at the top */
-        v->live = 1;
-        aim(x, y);
-        ground_dma();
-        tilt_start();
-        aim_sprites();
+    if (!v->live) {
+        if (T->sweep) { rows_draw(0, 0); return; }
+        if (T->aimed++) {                                       /* before the beam is back at the top, */
+            v->live = 1;
+            ground_dma();
+            tilt_start();
+        }
+        aim(x, y);                                              /* which this is too long for */
+        if (v->live) aim_sprites();
         return;
     }
     fast_copy((void *)OAM, SPRITES, 1024);

@@ -23,6 +23,7 @@ struct Talk {
     u32 n;
     s32 x, line;                    /* the pen */
     u32 fast;
+    u32 fight;                      /* it stopped at a trainer who has not lost yet */
 };
 
 static u32 read16(const u8 *p) { return p[0] | (u32)p[1] << 8; }
@@ -85,7 +86,7 @@ __attribute__((minsize)) static int read_script(const u8 *p, u32 id, struct Talk
     int (*const flag_get)(u16) = (int (*)(u16))HDR->flag_get;
     const u8 *back[4], *word = 0;
     u32 depth = 0, cmp = 0, result = 0x10000;                   /* VAR_RESULT, once something set it */
-    t->n = t->notes = 0;
+    t->n = t->notes = t->fight = 0;
     for (u32 step = 0; step < MAX_STEPS; step++) {
         if (!in_rom(p)) return 0;
         const u32 c = *p++;
@@ -158,7 +159,8 @@ __attribute__((minsize)) static int read_script(const u8 *p, u32 id, struct Talk
             p++;
             break;
         case 0x5C:                                              /* trainerbattle, once won, goes on */
-            if (*p > 2 || !flag_get((u16)(TRAINER_FLAGS + read16(p + 1)))) return 0;
+            if (!flag_get((u16)(TRAINER_FLAGS + read16(p + 1)))) { t->fight = 1; return 0; }
+            if (*p > 2) return 0;
             p += *p ? 17 : 13;
             break;
         default: return 0;

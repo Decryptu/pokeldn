@@ -15,7 +15,7 @@ from pokeldn.frlg.rom import buffer_script as bs
 C = save_transfer.C
 BLOCK = rom_transfer.BLOCK
 FIRST_BLOCK = 0xF40                    # 0x08F40000: unused 0xFF tail on all 12 FRLG cartridges
-MAX_BLOCKS = 0x1000 - FIRST_BLOCK      # 192 blocks (768 KiB)
+MAX_BLOCKS = 0xF70 - FIRST_BLOCK       # then what asm/rom/kanto3d-fight.h writes itself
 HEADER_SIZE = 0x40
 CODE_ADDR = 0x08F40040
 MAGIC = b"PK3D"
@@ -30,7 +30,7 @@ FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.
 
 # sFontNormalLatinGlyphs [text.c], followed by its widths: what the engine writes its own text boxes with. The
 # Japanese cartridges have another font, and talk in 2D.
-FONT_OFFSET = 0x50                      # then StandardWildEncounter, ScriptContext_SetupScript and gSpecials, behind the entry points
+FONT_OFFSET = 0x50                      # then StandardWildEncounter, ScriptContext_SetupScript, gSpecials and gPlttBufferUnfaded, behind the entry points
 FONTS = {"BPRE": 0x081F2D04, "BPGE": 0x081F2CE0, "BPRF": 0x081ED76C, "BPGF": 0x081ED748,
          "BPRD": 0x081F3230, "BPGD": 0x081F320C, "BPRI": 0x081EC404, "BPGI": 0x081EC3E0,
          "BPRS": 0x081EEACC, "BPGS": 0x081EEAA8}
@@ -81,8 +81,9 @@ def patch_header_for_build(payload, build):
     raw = bytes(payload)
     if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
         raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
-    more = struct.pack("<IIII", FONTS.get(build.game_code, 0), build.standard_wild_encounter | 1,
-                       build.setup_script | 1, SPECIALS[build.game_code])
+    more = struct.pack("<5I", FONTS.get(build.game_code, 0), build.standard_wild_encounter | 1,
+                       build.setup_script | 1, SPECIALS[build.game_code],
+                       build.ewram.get("pal_unfaded", 0x020375D4) - 0x3E0)     # the build's is OBJ palette 15
     return header(build) + raw[HEADER_SIZE:FONT_OFFSET] + more + raw[FONT_OFFSET + len(more):]
 
 

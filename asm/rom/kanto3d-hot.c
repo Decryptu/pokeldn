@@ -422,7 +422,7 @@ __attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struc
 __attribute__((section(".extra"), minsize, noinline)) void hot_sprite(const struct Hot *h, const struct Sprite *s) {
     const s32 size = (h->scale * (s32)h->recip30_aside(h->recip, (u32)s->dist)) >> 6;    /* rows a tile, 24.8 */
     const s32 wide = (size * h->aspect) >> 8;                   /* columns a tile */
-    const s32 centre = (60 << 8) + (((s->side >> 8) * wide) >> 8);
+    const s32 centre = h->centre + (((s->side >> 8) * wide) >> 8);
     const s32 across = (s32)((s->wide * (u32)wide) >> 5);       /* half of them */
     s32 x = (centre - across + 255) >> 8, x1 = (centre + across + 255) >> 8;
     if (x1 <= 0 || x >= COLS || x1 <= x) return;
@@ -684,4 +684,52 @@ PREP u32 prep_common(u8 *px, u32 rows, const u16 *was, s32 *common) {
         common[x] = n;
     }
     return holes;
+}
+
+/* ---- a battle's three palettes ---------------------------------------------------------------- */
+
+/* Give each tile the palette that serves it best (when there are any), and count its colours there. `page` is all of the
+ * picture in 120 columns, so a tile is ten thirds of one wide; four are looked at. */
+__attribute__((section(".mix"))) void mix_sort(const u8 *page, u8 *which, struct Counts *n, u32 again) {
+    for (u32 col = 0, third = 0; col < SHOT_W; col++, third += 10) {
+        const u8 *at = page + (third * 171 >> 9) * 2;
+        for (u32 row = 0; row < SHOT_H; row++, which++) {
+            u8 px[32], *o = px;
+            for (u32 y = 0; y < 8; y++, at += STRIDE) { o[0] = at[0]; o[1] = at[2]; o[2] = at[4]; o[3] = at[6]; o += 4; }
+            if (again) {
+                u32 best = *which, least = 0xFFFFFFFF;
+                for (u32 k = 0; k < SHOT_SHADES; k++) {
+                    u32 off = k == *which ? 0 : 1;
+                    for (const u8 *p = px; p != o; p++) off += n->off[k][*p];
+                    if (off < least) { least = off; best = k; }
+                }
+                *which = (u8)best;
+            }
+            u16 *const seen = n->seen[*which];
+            for (const u8 *p = px; p != o; p++) seen[*p]++;
+        }
+    }
+}
+
+/* Fifteen colours for what `seen` counts, to pal[1] and up: each time the one that is worst served, by how much of it there
+ * is. How far off each colour then is goes to `off`, and which it gets to `ink`. */
+__attribute__((section(".mix"))) void mix_pick(const u16 *all, const u16 *seen, u16 *off, u16 *pal, u8 *ink) {
+    for (u32 c = 0; c < 256; c++) { off[c] = 0x3FFF; ink[c] = 1; }
+    for (u32 k = 1; k < 16; k++) {
+        u32 worst = 0, at = 0;
+        for (u32 c = 1; c < 256; c++) {
+            const u32 bad = (u32)seen[c] * off[c];
+            if (bad > worst) { worst = bad; at = c; }
+        }
+        pal[k] = at ? all[at] : 0;
+        if (!at) continue;
+        const u32 rgb = all[at];
+        const s32 red = (s32)(rgb & 31), green = (s32)(rgb >> 5 & 31), blue = (s32)(rgb >> 10 & 31);
+        for (u32 c = 1; c < 256; c++) {
+            const u32 o = all[c];
+            const s32 r = (s32)(o & 31) - red, g = (s32)(o >> 5 & 31) - green, b = (s32)(o >> 10 & 31) - blue;
+            const u32 e = (u32)(2 * r * r + 4 * g * g + b * b);
+            if (e < off[c]) { off[c] = (u16)e; ink[c] = (u8)k; }
+        }
+    }
 }

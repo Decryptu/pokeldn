@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 65 KiB, 17 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 72 KiB, 18 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -368,7 +368,28 @@ cartridges have another font and always talk in 2D.
 four steps of the last, under a Repel, or before the first Pokemon. There `StandardWildEncounter` is asked
 until it starts a battle, so which Pokemon it is, and its level, are the game's. Trainers who only ever look one
 way and have not lost yet get their battle when the player steps into their sight; those who look around do
-not. The battles are the game's own, in 2D, and 3D resumes where it was left.
+not. 3D resumes where it was left.
+
+*Battles* (`kanto3d-fight.h`). The game's own, fought where the player stands. The battle engine fills video memory
+and leaves 18 to 19 KB of heap, so nothing can be cast while it runs. The place is drawn once, on the way out of first
+person: 288x112 pixels, one ray a pixel, with the horizon and the eye where the battle's sprites have them. The view
+first turns to the roomiest of eight directions; what stands within 4.5 tiles and who stands within eight are left out,
+since the fighters go there. The picture becomes 504 tiles in three palettes, which is what the battle's scenery on BG3
+has [battle_bg.c, `LoadBattleTerrainGfx`], and the console writes it to ROM blocks `0xF70` to `0xF74` with `swi 0x48`.
+The menus and some moves wipe or replace the scenery, and the game loads its own again after them: a checksum of the
+tile map (`0x0600D000`) tells whose is there, and the picture goes back over the game's.
+
+The camera moves for real while the player chooses: under a camera that goes sideways and turns to keep something in
+its middle, a row of floor shifts by what is linear in how far it is under the horizon, and so do the fighters on it.
+HBlank DMA0 gives each scanline of BG3 its shift. The camera leans down for the choice of a move, and is back in the
+middle for the move itself. A move that uses DMA0 has it. What a move does to palettes 2 and 3
+[`GetBattlePalettesMask`] is read off two colours nobody sees and done to the third palette too.
+
+A picture is taken for a wild Pokemon, a trainer whose sight is stepped into, a trainer or gym leader one talks to, and
+a script that comes to `trainerbattle_no_intro`, `trainerbattle_earlyrival` or `setwildbattle`: their bytes are looked
+for in the 620 that follow the start of a scene waiting for a step, 300 for a talk. Battles from the 2D or tilted
+field, from flight, and those of a scene that starts by itself have the game's scenery. So does every battle where
+`swi 0x48` writes nothing, a plain mGBA for one: the picture is read back first.
 
 **Flyover** (`kanto3d-fly.h`, `kanto3d-voxel.c`). The map is a height field of 8x8 cells per metatile, 255
 different metatiles at most. Buildings have textured walls on their four sides and a roof with eaves, trees
@@ -385,7 +406,23 @@ The stack must stay above the sound driver: an earlier build with larger stack b
 English cartridges only, whose variables sit `0xB0` higher. Another froze in Pewter City when the compiler gave the
 entry point and first person a frame each; the views are `noinline` now, and a test limits the depth.
 
-Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from the console run below:
+Measured 2026-12-22 on this version, in mGBA with `swi 0x48` added, with a copy of the save from the console run below:
+
+- A wild battle on 108 maps of groups 1 to 3, random keys until one starts, then A until it ends: the picture was
+  taken and shown, and the player was back in the field, on all of them. On 66 more no battle came in 2500 frames.
+- Seen on French FireRed: Brock, a trainer who steps up, a double battle, the rival in Silph Co., Snorlax, surfing; bag
+  and party and back; Psychic, Hyper Beam, Earthquake, Surf, Fly, Solar Beam; a win and a whiteout. A wild battle on
+  Route 1 on all 12 cartridges, the Japanese ones from a new game.
+- The picture takes 38 to 47 frames, during which first person stands still. The stack stays `0x180` bytes above the
+  sound driver in nine places on three cartridges. In a battle the hook takes 13 of the V-blank's 68 lines.
+- First person on 12 places, against the version before: the same, 24 to 52 pages a second.
+- In towns with more tiles than the tilt has room for (Vermilion), the swoop into first person showed four bursts of
+  about five frames of garbage: the search for room took several frames in the V-blank interrupt, and the HBlank DMA ran
+  off its table. It is spread over frames now and not repeated before the next step. The first frame of every swoop
+  had a garbled top, for the scanline table was made after the V-blank had begun; it is made a frame earlier.
+- This version has not been on a console.
+
+Measured the same day on the version before it, in mGBA only:
 
 - First person on 150 places, against the version before: 39.5 to 37.1 pages a second, worst 22 to 20.5. 54 are slower by more
   than two; the most is a place in Mt. Moon, 35.5 to 23.5. Walls seen under trees cost five pages a second until
@@ -393,9 +430,9 @@ Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from 
 - The stack stays `0x194` bytes above the sound driver in the four places looked at, `0x158` before.
 - 247 maps enter and leave both views; 354 border crossings, 180 doors, 97 triggers and 397 talks: as below. Random keys
   in 24 runs end able to walk, but for one that ends in a dead end of Route 1, where the version before cannot either.
-- This version has not been on a console.
+- That version has not been on a console.
 
-Measured the same day on the version before it, in mGBA only:
+Measured the same day on the version before that, in mGBA only:
 
 - First person on 180 places, against the version before: 41.2 to 40.6 pages a second, worst 20 both, eight
   slower by more than two (58 to 54 at most). It starts four frames later (80 for 76 in Pallet Town).
