@@ -114,6 +114,7 @@ struct Auto {
 #define AUTO_WALK   1               /* hold `key` until somewhere else */
 #define AUTO_TALK   2               /* press A once */
 #define AUTO_BACK   3               /* back to 3D as soon as the field is idle */
+#define AUTO_FIGHT  4               /* a wild Pokemon */
 
 #define NEED_HEAP       (88 * 1024)
 #define FLOOR_SLOTS     54
@@ -1328,6 +1329,22 @@ __attribute__((minsize)) static int answers(s32 x, s32 y, u32 way) {
 
 #include "kanto3d-talk.h"
 
+/* ---- wild Pokemon -------------------------------------------------------------------------- */
+
+#define WILD        (*(const volatile u32 *)0x08F40054)     /* StandardWildEncounter [wild_encounter.c] */
+#define WILD_HEADER 0x388                                       /* GetCurrentMapWildMonHeaderId is this far before it */
+#define WILD_ODDS   12                                          /* one step in so many, about the game's in tall grass */
+#define WILD_CALM   4                                           /* steps without any after the last */
+
+/* Does something jump out here? Which one is the game's to say, once we are back in 2D. */
+__attribute__((minsize)) static int ambush(s32 x, s32 y, u32 rng) {
+    const u8 *const save1_ = *(const u8 **)HDR->sb1ptr;
+    if (!WILD || !(attributes(meta_at(x, y)) >> 24 & 7) || (rng >> 8) % WILD_ODDS) return 0;
+    if (*(const u16 *)(save1_ + 0x1040)) return 0;              /* VAR_REPEL_STEP_COUNT */
+    if (!((int (*)(u16))HDR->flag_get)(0x828)) return 0;        /* FLAG_SYS_POKEMON_GET */
+    return ((u32 (*)(void))(WILD - WILD_HEADER))() << 16 != 0xFFFFu << 16;
+}
+
 /* ---- the whole thing ----------------------------------------------------------------------- */
 
 static u8 *heap_block(u32 *bytes) {
@@ -1673,7 +1690,7 @@ __attribute__((minsize)) static void explore(int resume) {
     u32 stride = 0, page = 0, shown = 0;
     int armed = 0;
     u32 way = 0, phase = 0;                                     /* how to leave */
-    u32 hop = 0, idle = 0, rng = 1, poured = 0;
+    u32 hop = 0, idle = 0, rng = 1, poured = 0, calm = 0;
     u32 last = SHARED->ticks;
     for (;;) {
         if (HDR->help_disable) *(volatile u8 *)HDR->help_disable = 1;
@@ -1761,6 +1778,8 @@ __attribute__((minsize)) static void explore(int resume) {
             if (e && e != 15) W->elevation = (u8)e;
             slide_window(h, cx, cy, ox, oy);
             hud_map(cx, cy);
+            rng = noise(rng + now);
+            if (++calm > WILD_CALM && !hop && ambush(cx, cy, rng)) { way = facing; phase = AUTO_FIGHT; break; }
         }
 
         if (now - poured > 9 && W->sea != NO_META && W->slot_of[W->sea] != NO_SLOT) {
@@ -1853,6 +1872,19 @@ __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *ava
         *held = *fresh = KEY_A;
         AUTO->phase = AUTO_BACK;
         break;
+    case AUTO_FIGHT:
+        if (!still) break;
+        AUTO->phase = AUTO_BACK;
+        {
+            /* the odds were ours: ask until the game agrees, or shows it never will */
+            const struct MapHeader *const map = (const struct MapHeader *)HDR->map_header;
+            const struct VMap *const vm = (const struct VMap *)HDR->vmap;
+            const u32 m = vm->map[(pos[1] + 7) * vm->w + pos[0] + 7] & 0x3FF, far = m >= PRIMARY_TILES;
+            const u32 what = map->layout->tilesets[far]->attributes[far ? m - PRIMARY_TILES : m];
+            int (*const wild)(u32, u32) = (int (*)(u32, u32))WILD;
+            for (u32 i = 0; i < 250 && !(wild(what, what & 0x1FF) & 255); i++) {}
+        }
+        break;
     case AUTO_BACK:
         AUTO->quiet = still ? AUTO->quiet + 1 : 0;
         if (AUTO->quiet > 8) { AUTO->phase = 0; return 1; }
@@ -1869,7 +1901,7 @@ __attribute__((section(".text.entry"), naked, used))
 void entries_(void) {
     __asm__(".align 2\n ldr r3, 1f\n bx r3\n .align 2\n 1: .word kanto3d_main\n"
             " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n"
-            " .word 0\n");                                       /* FONT of kanto3d-talk.h */
+            " .word 0, 0\n");                                       /* FONT of kanto3d-talk.h, WILD */
 }
 
 __attribute__((used))
