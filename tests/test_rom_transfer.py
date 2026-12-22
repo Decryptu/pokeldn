@@ -292,6 +292,27 @@ def test_the_encoder_runs_as_a_child_of_the_app_and_gives_what_the_inline_one_gi
     assert result == rom_transfer._worker_encode(*job)
 
 
+def test_the_matches_read_from_liblzma_rebuild_the_data_and_make_a_smaller_stream():
+    from pokeldn.frlg.gift import rom_lzma
+    rng = random.Random(9)
+    words = [rng.randbytes(rng.randrange(2, 14)) for _ in range(300)]
+    data = b"".join(rng.choice(words) for _ in range(12000))
+    data = data[:len(data) // 4096 * 4096]
+    covered = 0
+    for at, n, dist in rom_lzma._parse(data):
+        for i in range(at, at + n):
+            assert data[i] == data[i - dist - 1]
+        covered += n
+    assert covered > len(data) * 0.9
+    blocks = rom_transfer.blocks_of(data)
+    job = (bytes(rom_transfer.BLOCKS * 4096), [False] * rom_transfer.BLOCKS, dict(enumerate(blocks)), range(len(blocks) - 1, -1, -1), {})
+    size = sum(len(c[2]) for c in rom_lzma.Stream(*job).chunks())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rom_lzma, "lzma", None)
+        greedy = sum(len(c[2]) for c in rom_lzma.Stream(*job).chunks())
+    assert size < greedy * 0.97
+
+
 def test_with_no_cartridge_the_stream_is_lzma_all_the_same():
     """An empty base: LZMA that names no block of the console's copy."""
     sent = []

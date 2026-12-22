@@ -229,9 +229,11 @@ def _worker_encode(code, sources, top, slots, patch_librfu=True, first=0):
             copy[m * BLOCK:(m + 1) * BLOCK] = raw
             known[m] = True
     targets = {b: blocks[b - first] for b in range(first, top + 1)}
-    refs = rom_lzma.Stream(copy, known, targets, range(top, first - 1, -1), slots, free=True).references()
-    order = rom_lzma.order(refs, targets, slots)
-    return order, rom_lzma.Stream(copy, known, targets, order, slots).chunks()
+    order = range(top, first - 1, -1)
+    if not rom_lzma.planned(known, order, slots):
+        refs = rom_lzma.Stream(copy, known, targets, order, slots, free=True).references()
+        order = rom_lzma.order(refs, targets, slots)
+    return list(order), rom_lzma.Stream(copy, known, targets, order, slots).chunks()
 
 
 class _Child:

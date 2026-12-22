@@ -1,5 +1,6 @@
 """The ROM transfer's LZMA stream: what asm/rom-lzma.c decodes [docs/rse_switch_build.md, The LZMA
-stream]. lc = 0, lp = 0, pb = 2, greedy parse, a model reset every chunk.
+stream]. lc = 0, lp = 0, pb = 2, a model reset every chunk. The matches are liblzma's [_parse] when the
+stream has little but itself to copy from, and a greedy search's when it has a cartridge.
 
 The dictionary is the console's ROM copy as it stands while the stream decodes: virtual position
 v < BLOCKS * BLOCK is the copy's byte v, and past it the stream's own output, block k of it being ROM
@@ -7,11 +8,15 @@ block order[k]. A copy block is a source only while it still holds what the host
 yet overwritten by the stream, and known from the survey. The order puts a block before the copy
 blocks it would copy from [order]."""
 
+import bisect
 import heapq
-
 import struct
 from array import array
 
+try:
+    import lzma
+except ImportError:                     # a Python built without it: the greedy search alone
+    lzma = None
 
 BLOCK = 0x1000
 BLOCKS = 0x1000
@@ -162,6 +167,125 @@ def order(refs, blocks, live, least=8):
     return out
 
 
+def _parse(data):
+    """-> liblzma's matches in `data`, [(position, length, distance - 1)] in order; the rest is literals. It searches
+    far better than a loop here can, but knows neither the chunks nor the copy: its stream is only read for them."""
+    packed = lzma.compress(data, lzma.FORMAT_RAW, filters=[{
+        "id": lzma.FILTER_LZMA1, "dict_size": max(1 << 16, len(data)), "lc": 0, "lp": 0, "pb": 2, "mode": lzma.MODE_NORMAL,
+        "mf": lzma.MF_BT4, "nice_len": MATCH_MAX, "depth": 1000}])
+    size, at, out = len(data), 5, []
+    rng, code = 0xFFFFFFFF, int.from_bytes(packed[1:5], "big")
+    packed += bytes(8)
+    model = _Model()
+
+    def bit(probs, i):
+        nonlocal rng, code, at
+        p = probs[i]
+        bound = (rng >> 11) * p
+        if code < bound:
+            rng, b = bound, 0
+            probs[i] = p + ((2048 - p) >> 5)
+        else:
+            code -= bound
+            rng -= bound
+            b = 1
+            probs[i] = p - (p >> 5)
+        if rng < 1 << 24:
+            rng <<= 8
+            code = code << 8 | packed[at]
+            at += 1
+        return b
+
+    def tree(probs, base, n):
+        m = 1
+        for _ in range(n):
+            m = m << 1 | bit(probs, base + m)
+        return m - (1 << n)
+
+    def rtree(probs, base, n):
+        m, sym = 1, 0
+        for k in range(n):
+            b = bit(probs, base + m)
+            m = m << 1 | b
+            sym |= b << k
+        return sym
+
+    def length(probs):
+        if not bit(probs, 0):
+            return tree(probs, 2 + (ps << 3), 3) + 2
+        if not bit(probs, 1):
+            return tree(probs, 130 + (ps << 3), 3) + 10
+        return tree(probs, 258, 8) + 18
+
+    i, state, reps, lit = 0, 0, [0, 0, 0, 0], model.lit
+    while i < size:
+        ps = i & PB_MASK
+        if not bit(model.match, (state << 4) + ps):
+            sym = 1
+            if state >= 7:
+                mb, offs = data[i - reps[0] - 1], 0x100
+                while sym < 0x100:
+                    mb <<= 1
+                    b = bit(lit, offs + (mb & offs) + sym)
+                    sym = sym << 1 | b
+                    offs &= mb if b else ~mb
+            else:
+                while sym < 0x100:
+                    sym = sym << 1 | bit(lit, sym)
+            state = NEXT_LIT[state]
+            i += 1
+            continue
+        if bit(model.rep, state):
+            if not bit(model.repg0, state):
+                if not bit(model.rep0long, (state << 4) + ps):
+                    out.append((i, 1, reps[0]))
+                    state = 9 if state < 7 else 11
+                    i += 1
+                    continue
+            elif not bit(model.repg1, state):
+                reps.insert(0, reps.pop(1))
+            else:
+                reps.insert(0, reps.pop(2 + bit(model.repg2, state)))
+            n = length(model.lens[1])
+            state = 8 if state < 7 else 11
+        else:
+            n = length(model.lens[0])
+            dist = slot = tree(model.slot, min(n - 2, 3) << 6, 6)
+            if slot >= 4:
+                nd = (slot >> 1) - 1
+                dist = (2 | slot & 1) << nd
+                if slot < 14:
+                    dist += rtree(model.spec, dist - slot - 1, nd)
+                else:
+                    v = 0
+                    for _ in range(nd - 4):
+                        rng >>= 1
+                        v <<= 1
+                        if code >= rng:
+                            code -= rng
+                            v |= 1
+                        if rng < 1 << 24:
+                            rng <<= 8
+                            code = code << 8 | packed[at]
+                            at += 1
+                    dist += (v << 4) + rtree(model.align, 0, 4)
+            reps = [dist] + reps[:3]
+            state = 7 if state < 7 else 10
+        out.append((i, n, reps[0]))
+        i += n
+    return out
+
+
+PLAN_BLOCKS = 1024                      # of the copy at most for `plan`: a resumed stream's own, not a cartridge
+
+
+def planned(known, order, slots):
+    """Whether liblzma finds the matches: the stream overwrites nothing it could copy from, and what is left of the copy
+    is small. Then `order` need not be chosen."""
+    return (lzma is not None and not slots and not any(known[b] for b in order)
+            and sum(map(bool, known)) <= PLAN_BLOCKS)
+
+
 class Stream:
     """`copy`: the host's model of the console's 16 MB copy; `known[m]`: whether block m of it is
     what the copy holds. `targets`: block -> its 4 KB; `order`: the blocks in emission order;
@@ -186,7 +310,33 @@ class Stream:
                 self.kind[m] = STILL
         self.refs = {}
         self.v = bytes(copy) + b"".join(targets[b] for b in self.order)
-        self._index()
+        self.matches = self._plan() if not free and planned(known, self.order, slots) else None
+        if self.matches is None:
+            self._index()
+
+    def _plan(self):
+        """-> liblzma's matches [(virtual position, length, distance - 1)], after the blocks of the copy to copy from."""
+        still = [m for m in range(BLOCKS) if self.kind[m] == STILL]
+        size = len(still) * BLOCK
+        out = []
+        for i, n, dist in _parse(b"".join(self.v[m * BLOCK:(m + 1) * BLOCK] for m in still) + self.v[BASE:]):
+            while n and i >= size:
+                src = i - dist - 1
+                run, at = n, BASE + i - size
+                if src >= size:
+                    out.append((at, n, dist))
+                    break
+                k = src >> 12                   # in the copy: to the end of blocks that follow each other there
+                last = k
+                while last + 1 < len(still) and still[last + 1] == still[last] + 1:
+                    last += 1
+                end = (last + 1) * BLOCK
+                run = min(n, end - src)
+                keep = run - (src + run == end)     # a literal after it reads one byte more
+                if keep:
+                    out.append((at, keep, at - (still[k] * BLOCK + (src & (BLOCK - 1))) - 1))
+                i, n = i + run, n - run
+        return out
 
     def _index(self):
         """Hash chains over every 4-byte key, copy and stream alike; a chain skips 0xFF runs."""
@@ -244,9 +394,11 @@ class Stream:
         return out
 
     def _chunk(self, begin, end):
-        enc, model, v, prev = _Encoder(), _Model(), self.v, self.prev
+        enc, model, v, prev = _Encoder(), _Model(), self.v, None if self.matches is not None else self.prev
         state, reps, i = 0, [0, 0, 0, 0], begin
         cost, marks = 0, []
+        plan = self.matches
+        nth = bisect.bisect_right(plan, begin, key=lambda m: m[0] + m[1]) if plan is not None else 0
         while i < end:
             if cost >= (len(marks) + 1) * MARK_STEP:
                 marks.append((len(enc.out) + enc.csize, cost))
@@ -269,13 +421,13 @@ class Stream:
                 return 0 <= src < i and (src >= BASE or self._available(src >> 12, current))
 
             rep_k, rep_n = -1, 0
-            for k, r in enumerate(reps):
+            for k, r in enumerate(reps if plan is None else ()):
                 src = i - r - 1
                 if usable(src):
                     n = run(src)
                     if n > rep_n:
                         rep_k, rep_n = k, n
-            best_n, best_d, c, tries = 0, 0, prev[i] if i < len(prev) else -1, 0
+            best_n, best_d, c, tries = 0, 0, prev[i] if plan is None and i < len(prev) else -1, 0
             while c >= 0 and tries < CHAIN:
                 if usable(c):
                     n = run(c)
@@ -284,6 +436,16 @@ class Stream:
                         if n == room:
                             break
                 c, tries = prev[c], tries + 1
+            if plan is not None:
+                while nth < len(plan) and plan[nth][0] + plan[nth][1] <= i:
+                    nth += 1
+                if nth < len(plan) and plan[nth][0] <= i:
+                    at, n, dist = plan[nth]
+                    n = min(at + n - i, room)
+                    if dist in reps:
+                        rep_k, rep_n = reps.index(dist), n
+                    else:
+                        best_n, best_d = n, dist
             ps = (i - BASE) & PB_MASK
             if rep_n >= 2 and rep_n + 1 >= best_n:
                 enc.bit(model.match, (state << 4) + ps, 1)
@@ -301,7 +463,7 @@ class Stream:
                 state = 8 if state < 7 else 11
                 i += rep_n
                 cost += SYMBOL_COST + rep_n
-            elif best_n >= 3 or (best_n == 2 and best_d < 128):
+            elif best_n >= 3 or (best_n == 2 and best_d < 128 << (4 if plan else 0)):
                 if self.free and i - best_d - 1 < BASE:
                     taken = self.refs.setdefault(self.order[current], {})
                     m = (i - best_d - 1) >> 12

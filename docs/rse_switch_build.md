@@ -314,6 +314,16 @@ sort, highest block first). A match names a copy byte only while that block stil
 survey showed: not yet overwritten by the stream, a live block, or an untouched one. A match stops before a block it may not read, and a
 literal after a match is coded against the byte the console holds there.
 
+When the stream overwrites nothing it could copy from and at most 1024 other blocks are known (DOOM, Linux, a
+standalone ROM, and what is left of one after an interruption), liblzma finds the matches instead of the encoder's greedy
+search: the host compresses the blocks with it, reads the matches back from its stream and codes them
+in the chunks the console decodes. The decoder is the same. It has no one-byte repeat, so those are literals.
+
+| stream, with no block of it on the console | greedy | liblzma's matches |
+|---|---|---|
+| DOOM, 550 blocks | 676,159 | 569,726 |
+| Linux, 470 blocks | 782,710 | 689,534 |
+
 The decoder (`asm/rom-lzma.c`, 1768 bytes of Thumb built by clang) runs from ROM block `0xFFF`,
 which the host writes first and the boot's fill clears with the order table. Its state, 6.9 KB with 5.2 KB of
 probabilities, sits at `gDecompressionBuffer + 0x2000`. It decodes about a thousand bytes a frame
