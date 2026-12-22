@@ -97,9 +97,9 @@ struct Sprite {
     u32 mirror, lift;               /* 1/16 tiles off the ground */
     s32 end;                        /* no row from here down */
 };
-#define DECOR_R     6               /* cells around the viewer whose plants stand up */
+#define DECOR_R     5               /* cells around the viewer whose plants stand up */
 #define PLANTS      8
-struct Plant { const u8 *tex; u8 width, height, wide, tall; };
+struct Plant { const u8 *tex; u8 width, height, wide, tall, lift; };
 struct Decor {
     const u8 *map;                  /* by cell: a plant << 4, | 0x80 where someone stands */
     s32 w, h;
@@ -107,6 +107,10 @@ struct Decor {
     u32 people;
     struct { u32 cell; struct Sprite sprite; } person[16];
 };
+
+/* The third IWRAM block: hot_roof() and its kin, struct Hot's work, span()'s pairs, its faces. */
+#define IWRAM3_BYTES 0x800
+#define ROOF_BYTES   512
 
 /* What the rays leave for the other passes, by column. */
 struct Columns {

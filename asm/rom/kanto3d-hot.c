@@ -50,6 +50,8 @@ struct Column {
     u32 done, gap;
 };
 
+_Static_assert(ROOF_BYTES + 8 * sizeof(struct Column) + 2 * MAX_FACES * 4 + 5 * sizeof(struct Faces) <= IWRAM3_BYTES, "the third block");
+
 /* What all columns of one face share. */
 struct Look {
     const u8 *occ, *tex;
@@ -153,7 +155,7 @@ static inline __attribute__((always_inline)) u32 place(const struct Hot *h, stru
             c->clip = opaque;
             /* the floor still shows over anything lower than the eye, and under a gap */
             if (opaque <= h->horizon && c->floor_top == h->horizon && !c->gap)
-                c->floor_top = ground > h->rows ? h->rows : ground - 1;     /* a row under the wall's edge */
+                c->floor_top = ground > h->rows ? h->rows : ground - 3 - (size >> 14);     /* under the wall's edge, which rounding may leave short */
             if (opaque == 0) return 1;
             const s32 reach = (s32)(z * h->reach[over]);
             if (reach < c->limit) c->limit = reach;
@@ -300,9 +302,10 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
 __attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b,
                                            struct Faces *spare) {
     const u32 count = 1u << bits;
+    const struct Faces *const e = bits ? b : a;
     struct Column *const cs = h->work;
-    const struct Face *p = a->face, *q = bits ? b->face : p, *const pe = p + a->n, *const qe = bits ? q + b->n : pe;
-    const struct Face *pairs[MAX_FACES * 2], **o = pairs;
+    const struct Face *p = a->face, *q = e->face, *const pe = p + a->n, *const qe = q + e->n;
+    const struct Face **const pairs = (const struct Face **)(void *)(cs + 8), **o = pairs;     /* done with before this nests */
     for (;;) {
         const int more = p != pe, also = q != qe;
         if (more && also && p->key == q->key) {
@@ -387,7 +390,6 @@ __attribute__((section(".extra"), minsize, noinline)) void hot_sprite(const stru
 __attribute__((section(".extra"), minsize)) void hot_decor(const struct Hot *h, const struct Decor *d) {
     const s32 cx = h->px >> 16, cy = h->py >> 16;
     struct Sprite s;
-    s.lift = 0;
     s.end = h->rows;
     for (s32 j = DECOR_R * 2; j >= 0; j--) {
         const s32 y = cy + (j & 1 ? (j + 1) >> 1 : -(j >> 1));
@@ -415,6 +417,7 @@ __attribute__((section(".extra"), minsize)) void hot_decor(const struct Hot *h, 
             s.height = p->height;
             s.wide = p->wide;
             s.tall = p->tall;
+            s.lift = p->lift;
             if (z > (DECOR_R - 1) << 16) s.tall = s.tall * (u32)((DECOR_R << 16) - z) >> 16;     /* grows out of the ground */
             s.mirror = mess >> 1 & 1;
             hot_sprite(h, &s);

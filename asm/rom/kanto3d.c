@@ -42,9 +42,7 @@ struct Header {
  * cast its start is hot_roof and the rest what they work on; then the code that draws goes over both.
  * The byte after it keeps the handler from taking any of that for a copy to make. */
 #define IWRAM3       0x030000C8
-#define IWRAM3_BYTES 0x800
 #define DMA3_LOCKED  (*(volatile u8 *)(IWRAM3 + IWRAM3_BYTES))
-#define ROOF_BYTES   512
 #define HDR ((const volatile struct Header *)0x08F40000)
 /* CB2_ReturnToFieldFromDiploma, a return to the field that fades in from black, is this far behind
  * CB2_Overworld in every build. */
@@ -199,6 +197,7 @@ struct World {
     u8 *floor_far;
     s32 slots;
     u32 plain;                      /* the metatile walked on most */
+    u32 lawn;                       /* the one around most trees */
     struct Facade *facades;
     s32 ids;
     u8 *occ;
@@ -213,10 +212,13 @@ struct World {
     const u8 *people_tex[MAX_PEOPLE][3];
     u8 indoor, cave, shade, elevation, surfing, flowers;     /* flowers: which of plant_trees()'s tilesets this is */
     s32 colours;
+    const u16 *pal;                 /* ours */
     const u16 *was;                 /* the game's palette, which ours replaces */
     u8 blade[3];                    /* our colours for tall grass: dark, green, light */
+    u32 sea, drift;                 /* the commonest metatile of open water, how far it has moved, */
+    u8 sea_px[256];                 /* and its picture */
     u8 grass;                       /* its place in `plant`, or 0 */
-    u8 px[512];                     /* scratch: the stack is short */
+    u8 px[512] __attribute__((aligned(4)));                     /* scratch: the stack is short */
     u8 *mini;                       /* the HUD map's colour of every cell, | struct Decor.map */
     struct Part *part;              /* by facade id */
     u16 plant[PLANTS];              /* metatiles that are drawn standing */
@@ -333,12 +335,13 @@ __attribute__((minsize)) static void survey(u8 *used) {
     for (u32 m = 0; m < 1024; m++) W->meta_info[m] = 0;
     u16 *const seen_times = (u16 *)W->arena;                    /* nothing is baked yet */
     fill32(seen_times, 0, 2048);
-    W->plain = NO_META;
+    W->plain = W->sea = NO_META;
     for (s32 i = 0; i < n; i++) {
         const u32 b = map[i], m = b & 0x3FF;
         if (m == NO_META) continue;
         if (!(b & 0xC00) && layer_type(m) == 1 && behaviour(m) - 0x10u > 11 && ++seen_times[m] > (W->plain == NO_META ? 0 : seen_times[W->plain]))
             W->plain = m;
+        if (behaviour(m) - 0x10u < 12 && layer_type(m) == 1 && ++seen_times[m] > (W->sea == NO_META ? 0 : seen_times[W->sea])) W->sea = m;
         if (W->meta_info[m]) continue;
         u32 info = M_KNOWN;
         const u32 beh = behaviour(m);
@@ -492,6 +495,12 @@ static int leafy(u32 m) {
     return n > 140;
 }
 
+/* 1 for the left half of the foot of a tree, 2 for the right one. */
+static u32 foot_at(s32 x, s32 y) {
+    const u32 m = meta_at(x, y);
+    return (m & ~0x33u) == 0x04 && m - 0x14u < 0x14 ? 1 + (m & 1) : 0;
+}
+
 /* The game's trees stand on two or three cells by two and are one picture three metatiles high, which the
  * tree in front of it covers in part. Whole, by the numbers of the outdoor tileset: 1C to 1F are the middle
  * of a tree, FA and FB one in water; of Viridian Forest's and the Pattern Bush's, 290 to 292 and 2A0 to 2A2. */
@@ -508,7 +517,10 @@ __attribute__((minsize)) static void plant_trees(void) {
             const u32 m = meta_at(x, y), n = meta_at(x + 1, y);
             u32 wide = 0;
             if (!collides(x, y) || *cell(x, y)) continue;
-            if ((m == 0x1C || m == 0x1E || m == 0xFA) && (n == 0x1D || n == 0x1F || n == 0xFB)) wide = 2;
+            const int left = m == 0x1C || m == 0x1E || m == 0xFA, right = n == 0x1D || n == 0x1F || n == 0xFB;
+            /* one half may be a metatile of the town's own, over an ordinary foot */
+            if ((left && right) || (left && collides(x + 1, y) && foot_at(x + 1, y + 1) == 2)
+                || (right && foot_at(x, y + 1) == 1)) wide = 2;
             else if ((m == 0x290 || m == 0x2A0) && (n == 0x291 || n == 0x2A1) && x + 2 < W->w
                      && (meta_at(x + 2, y) == 0x292 || meta_at(x + 2, y) == 0x2A2)) wide = 3;
             if (!wide || !(kinds >> wide & 1)) continue;
@@ -773,6 +785,34 @@ __attribute__((minsize)) static void close_rooms(void) {
 
 static u32 noise(u32 x) { x = (x ^ 61) * 9; x ^= x >> 4; x *= 0x27D4EB2D; return x ^ (x >> 15); }
 
+/* The ground under a tree has numbers past every metatile's: SHADE, | 4 under one three cells wide, + its cell. */
+#define SHADE       1024
+#define SLOT_IDS    (SHADE + 10)
+__attribute__((minsize)) static void shade_picture(u32 cell_, u8 *px) {
+    const s32 wide = cell_ >= 4 ? 3 : 2, k = (s32)(wide == 3 ? cell_ - 4 : cell_);
+    const s32 rx = wide == 3 ? 21 : 14, ry = 12;
+    for (s32 y = 0; y < 16; y++) for (s32 x = 0; x < 16; x++) {
+        const s32 dx = (k % wide) * 16 + x - wide * 8, dy = (k / wide) * 16 + y - 16;
+        if (dx * dx * ry * ry + dy * dy * rx * rx < rx * rx * ry * ry) px[y * 16 + x] = W->dark[px[y * 16 + x]];
+    }
+}
+
+/* A colour in the haze; the darkened ones' are looked up when first wanted. */
+static u8 hazed(u32 c) {
+    if (!W->haze[c]) W->haze[c] = (u8)nearest(W->pal, PAL_BASE, 256, mix(W->pal[c], sky_palette()[8], W->cave ? 14 : 7), 0);
+    return W->haze[c];
+}
+
+/* Open water drifts: its floor texture, `W->drift` texels on. */
+static void pour(u32 slot, const u8 *from) {
+    u8 *const px = W->px, *far = W->floor_far + (slot << 6);
+    for (u32 y = 0; y < 16; y++) for (u32 x = 0; x < 16; x++)
+        px[y * 16 + x] = from[((y + W->drift) & 15) * 16 + ((x + (W->drift >> 1)) & 15)];
+    copy16((void *)(FLOOR_NEAR + (slot << 8)), px, 256);
+    for (u32 y = 0; y < 8; y++) for (u32 x = 0; x < 8; x++) *far++ = W->haze[px[(y << 5) + (x << 1) + ((x ^ y) & 1)]];
+}
+
+static u32 plant_of(u32 m);
 static u32 floor_slot(u32 meta) {
     u32 s = W->slot_of[meta];
     if (s != NO_SLOT) return s;
@@ -780,6 +820,8 @@ static u32 floor_slot(u32 meta) {
     s = (u32)W->slots++;
     W->slot_of[meta] = (u8)s;
     u8 *const near = W->px, *far = W->floor_far + (s << 6);
+    const u32 shade = meta - SHADE;
+    if (shade < 10) meta = W->lawn;
     compose(meta, W->meta_info[meta] & M_OVERHEAD ? COMPOSE_BOTTOM : COMPOSE_FLOOR, near);
     u32 bare = 0;
     for (u32 i = 0; i < 256; i++) bare += !near[i];
@@ -792,11 +834,13 @@ static u32 floor_slot(u32 meta) {
         compose(W->plain, COMPOSE_FLOOR, near);                 /* the flower stands on it */
     for (u32 i = 0; i < 256; i++) near[i] = W->bg_map[near[i]];
     if (W->grass && W->meta_info[meta] & M_GRASS)               /* down between the blades */
-        for (u32 i = 0; i < 256; i++) { const u32 n = noise((i >> 5) * 16 + (i & 15) + 7) & 7; near[i] = W->blade[n < 5 ? 0 : 1]; }
+        for (u32 i = 0; i < 256; i++) { const u32 n = noise((i >> 5) * 16 + (i & 15) + 7) & 7; near[i] = W->blade[n < 6 ? 0 : 1]; }
+    if (shade < 10) shade_picture(shade, near);
+    if (meta == W->sea) copy32(W->sea_px, near, 256);
     copy16((void *)(FLOOR_NEAR + (s << 8)), near, 256);
     for (u32 y = 0; y < 8; y++)
         for (u32 x = 0; x < 8; x++)
-            *far++ = W->haze[near[(y << 5) + (x << 1) + ((x ^ y) & 1)]];
+            *far++ = hazed(near[(y << 5) + (x << 1) + ((x ^ y) & 1)]);
     return s;
 }
 
@@ -812,11 +856,31 @@ static u32 ground_meta(s32 x, s32 y) {
     return meta_at(x, y);
 }
 
+__attribute__((minsize)) static void find_lawn(void) {
+    u16 *const seen = (u16 *)W->arena;                          /* nothing is baked yet */
+    fill32(seen, 0, 2048);
+    W->lawn = NO_META;
+    for (u32 any = 0; any < 2 && W->lawn == NO_META; any++)     /* or failing that the commonest at all */
+    for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) {
+        if (meta_at(x, y) == NO_META || *cell(x, y) || info_at(x, y) & (any ? M_GRASS | M_WATER : M_GRASS | M_WATER | M_OVERHEAD) || plant_of(meta_at(x, y))) continue;
+        u32 beside = any;
+        for (s32 k = 0; k < 4; k++) {
+            const u32 id = *cell(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3));
+            beside |= id && id < END_CELL && W->part[id].wide;
+        }
+        const u32 m = meta_at(x, y);
+        if (beside && ++seen[m] > (W->lawn == NO_META ? 0 : seen[W->lawn])) W->lawn = m;
+    }
+}
+
 static u32 window_cell(s32 x, s32 y) {
     if ((u32)x >= (u32)W->w || (u32)y >= (u32)W->h) {
         x = x < 0 ? 0 : x >= W->w ? W->w - 1 : x;
         y = y < 0 ? 0 : y >= W->h ? W->h - 1 : y;
     }
+    const struct Part *p = W->part && *cell(x, y) < END_CELL ? &W->part[*cell(x, y)] : 0;
+    if (p && p->wide && p->oy && W->lawn != NO_META)
+        return floor_slot(SHADE + (p->wide == 3 ? 4u : 0) + (u32)((1 - p->oy) / 2 * p->wide + (p->wide - 1 - p->ox) / 2));
     const u32 m = ground_meta(x, y);
     return m == NO_META ? NO_SLOT : floor_slot(m);
 }
@@ -835,7 +899,7 @@ static void slide_window(struct Hot *h, s32 cx, s32 cy, s32 ox, s32 oy) {
             }
         }
         if (!full || W->slots < FLOOR_SLOTS) return;
-        for (u32 m = 0; m < 1024; m++) W->slot_of[m] = NO_SLOT;  /* out of slots: keep this window's */
+        for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;  /* out of slots: keep this window's */
         W->slots = 0;
         ox = oy = -1000;
     }
@@ -989,18 +1053,19 @@ __attribute__((minsize)) static void grass_shades(const u16 *pal) {
     for (u32 i = 0; i < 3; i++) W->blade[i] = (u8)nearest(pal, PAL_BASE, PAL_BASE + (u32)W->colours, shade[i], 0);
 }
 
-/* A tuft of blades, 32 columns of 16: those behind first, each wider and darker towards the ground. */
+/* A tuft of blades, 32 columns of TUFT rows: those behind first, each wider and darker towards the ground. */
 #define BLADES      18
+#define TUFT        15
 __attribute__((minsize)) static void grass_picture(u8 *tex) {
     for (u32 b = 0; b < BLADES; b++) {
         const u32 n = noise(b * 29 + 3), front = b >= BLADES / 2;
         const s32 x0 = (s32)(((b % (BLADES / 2)) * 64 + 32 * front) / BLADES + (n & 1));
         const s32 tall = 16 - (s32)front * 4 - (s32)(n >> 4 & 3), lean = (s32)(n >> 8 & 7) - 3;
-        for (s32 t = 0; t < tall; t++) {
+        for (s32 t = 16 - TUFT; t < tall; t++) {
             const s32 x = x0 + lean * t * t / 100;
             const u32 c = t * 3 < tall ? 0 : t * 4 < tall * 3 - 4 * !front ? 1 : 2;
-            tex[(x & 31) * 16 + 15 - t] = W->blade[c];
-            if (t * 2 < tall + 2) tex[((x + 1) & 31) * 16 + 15 - t] = W->blade[c ? c - 1 : 0];
+            tex[(x & 31) * TUFT + 15 - t] = W->blade[c];
+            if (t * 2 < tall + 2) tex[((x + 1) & 31) * TUFT + 15 - t] = W->blade[c ? c - 1 : 0];
         }
     }
 }
@@ -1011,12 +1076,13 @@ __attribute__((minsize)) static void plant_picture(struct Decor *d, u32 i) {
     struct Plant *const p = &d->plant[i];
     const u32 m = W->plant[i], grass = i == W->grass;
     p->width = grass ? 32 : 16;
-    p->height = 16;
-    p->wide = grass ? 20 : 16;
-    p->tall = grass ? 7 : 9;
-    u8 *const tex = arena_take((u32)p->width * 16, &p->tex);
+    p->height = grass ? TUFT : 16;
+    p->lift = 0;
+    p->wide = grass ? 20 : 12;
+    p->tall = 7;
+    u8 *const tex = arena_take((u32)p->width * p->height, &p->tex);
     if (grass) {
-        fill32(tex, 0, 512);
+        fill32(tex, 0, 32 * TUFT);
         grass_picture(tex);
     } else {
         compose(m, W->meta_info[m] & M_OVERHEAD ? COMPOSE_BOTTOM : COMPOSE_FLOOR, px);
@@ -1040,8 +1106,8 @@ typedef void (*DecorFn)(const struct Hot *, const struct Decor *);
 
 /* People and plants, over the walls. */
 static void draw_people(struct Hot *h, struct Decor *d) {
-    u8 order[MAX_PEOPLE];
-    s32 depth[MAX_PEOPLE], n = 0;
+    u8 *const order = W->px;                                    /* the stack is short */
+    s32 *const depth = (s32 *)(void *)(W->px + MAX_PEOPLE), n = 0;
     d->people = 0;
     for (s32 i = 0; i < W->npeople; i++) {
         const s32 ox = (W->people[i].x - h->px) >> 8, oy = (W->people[i].y - h->py) >> 8;
@@ -1090,7 +1156,7 @@ static void draw_people(struct Hot *h, struct Decor *d) {
 
 #define HUD_R 14                    /* cells */
 __attribute__((minsize)) static void hud_init(void) {
-    static const u16 PAL[16] = {0, 0x0842, 0x3E10, 0x1CE7, 0x7E0A, 0x03FF, 0x2B0A, 0x1C9F, 0x7FFF, 0x5294};
+    static const u16 PAL[16] = {0, 0x0842, 0x3E10, 0x1CE7, 0x7E0A, 0x03FF, 0x2B0A, 0x1C9F, 0x7FFF, 0x5294, 0x1964};
     for (u32 i = 0; i < 16; i++) OBJ_PAL[240 + i] = PAL[i];
     for (u32 i = 0; i < 128; i++) { OAM[i * 4] = 0x0200; }
     /* tile 512+64: the player's arrow, 8x8 */
@@ -1105,7 +1171,7 @@ __attribute__((minsize)) static void hud_colours(void) {
     for (s32 y = 0; y < W->h; y++)
         for (s32 x = 0; x < W->w; x++) {
             const u32 info = info_at(x, y);
-            *o++ = nothing(x, y) ? 1 : *cell(x, y) ? 2 : info & M_WATER ? 4 : info & M_GRASS ? 6
+            *o++ = nothing(x, y) ? 1 : *cell(x, y) ? (W->part && *cell(x, y) < END_CELL && W->part[*cell(x, y)].wide ? 10 : 2) : info & M_WATER ? 4 : info & M_GRASS ? 6
                  : behaviour(meta_at(x, y)) - 0x60u < 16 ? 7 : 3;
         }
     for (s32 i = 0; W->map->events && i < W->map->events->warps; i++) {     /* doors */
@@ -1377,7 +1443,7 @@ __attribute__((minsize)) static int visit_open(struct Visit *v) {
     W->elevation = me->elevation & 15;
     W->surfing = ((const u8 *)HDR->avatar)[0] >> 3 & 1;
     W->meta_info = TAKE(u8, 1024);
-    W->slot_of = TAKE(u8, 1024);
+    W->slot_of = TAKE(u8, SLOT_IDS);
     W->bg_map = TAKE(u8, 256);
     W->obj_map = TAKE(u8, 256);
     W->dark = TAKE(u8, 256);
@@ -1398,6 +1464,7 @@ __attribute__((minsize)) static int visit_open(struct Visit *v) {
     copy32((void *)TILES_HIGH, (void *)0x06004000, 0x4000);
     copy32((void *)TILES_LOW, (void *)0x06000000, 0x4000);
     W->arena = v->mem;                                          /* a scratch until something is baked */
+    W->pal = v->pal;
     v->used = W->haze;                                          /* free until the palette is built */
     survey(v->used);
     build_palette(v->used, v->pal);
@@ -1498,7 +1565,7 @@ __attribute__((minsize)) static void explore(int resume) {
     copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);     /* the renderer */
     for (s32 i = 1; i <= W->ids; i++) if (!W->part[i].wide) measure((u32)i);
     if (W->indoor || W->cave) close_rooms();
-    for (u32 m = 0; m < 1024; m++) W->slot_of[m] = NO_SLOT;
+    for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;
     gather_people(((const u8 *)HDR->avatar)[5] & 15);
     hud_colours();
     decor->map = W->mini;
@@ -1507,6 +1574,8 @@ __attribute__((minsize)) static void explore(int resume) {
     for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++)
         if (!*cell(x, y)) W->mini[y * W->w + x] |= (u8)(plant_of(meta_at(x, y)) << 4);
     grass_shades(v->pal);
+    find_lawn();
+    if (W->lawn != NO_META && !W->indoor) W->plain = W->lawn;
     for (s32 i = 0; i < W->npeople; i++) {
         const s32 x = W->people[i].x >> 16, y = W->people[i].y >> 16;
         if ((u32)x < (u32)W->w && (u32)y < (u32)W->h) W->mini[y * W->w + x] |= 0x80;
@@ -1593,7 +1662,7 @@ __attribute__((minsize)) static void explore(int resume) {
     u32 stride = 0, page = 0, shown = 0;
     int armed = 0;
     u32 way = 0, phase = 0;                                     /* how to leave */
-    u32 hop = 0, idle = 0, rng = 1;
+    u32 hop = 0, idle = 0, rng = 1, poured = 0;
     u32 last = SHARED->ticks;
     for (;;) {
         if (HDR->help_disable) *(volatile u8 *)HDR->help_disable = 1;
@@ -1670,6 +1739,12 @@ __attribute__((minsize)) static void explore(int resume) {
             if (e && e != 15) W->elevation = (u8)e;
             slide_window(h, cx, cy, ox, oy);
             hud_map(cx, cy);
+        }
+
+        if (now - poured > 9 && W->sea != NO_META && W->slot_of[W->sea] != NO_SLOT) {
+            poured = now;
+            W->drift++;
+            pour(W->slot_of[W->sea], W->sea_px);
         }
 
         h->px = x;
@@ -1825,9 +1900,12 @@ __attribute__((minsize)) static void chords(void) {
 }
 
 /* From the hook, every VBlank after the game's own handler; `idle` when the field had finished its frame. */
+__attribute__((noinline)) static void field_vblank(u32 idle);
 __attribute__((used))
-void kanto3d_vblank(u32 idle) {
-    if (IN_3D_FLAG) return;
+void kanto3d_vblank(u32 idle) {                                 /* apart: in 3D the stack has no room for the live camera's */
+    if (!IN_3D_FLAG) field_vblank(idle);
+}
+static void field_vblank(u32 idle) {
     if (VIEW->magic != VIEW_MAGIC) {
         for (u32 i = 0; i < sizeof(struct View); i++) ((volatile u8 *)VIEW)[i] = 0;
         VIEW->magic = VIEW_MAGIC;
