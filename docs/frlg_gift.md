@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 37 KiB, 10 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 40 KiB, 10 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -314,12 +314,17 @@ scanline its scale and origin; sprites are projected and scaled. Battles, menus,
 dialogue work under it. It goes flat by itself while something needs what it borrows: a window whose tiles
 it holds, a scanline effect on DMA0 (the circle of light in a dark cave), and a field move's cut-in or
 a script's Pokemon picture, both unpacked to `gDecompressionBuffer`. It returns when the script lets go of the player.
+Map tiles that make the same picture share one: Lavender Town has more combinations than the 227 an affine
+background has room for, and showed black patches before.
 
 **First person** (`kanto3d.c`). Doors, stairs, exit mats and map edges are walked through by the 2D game,
-then 3D resumes.
+then 3D resumes. The lower half of a building's picture stands upright and the rest leans back as its roof.
 
-**Flyover** (`kanto3d-fly.h`, `kanto3d-voxel.c`). Every 8x8 tile is a column whose height comes from collision
-and the metatile's layers. No wild encounter or trainer battle starts in first person or in flight. Both show a dark cave lit.
+**Flyover** (`kanto3d-fly.h`, `kanto3d-voxel.c`). The map is a height field of 8x8 cells per metatile, 255
+different metatiles at most. Buildings have textured walls on their four sides and a roof with eaves, trees
+are domes, fences and signs thin sheets. 30 of the 65 maps of group 3 that were counted need more than 255
+(Saffron 555, Celadon 496): the ones closest in height and colour share, so some details there are another
+building's. No wild encounter or trainer battle starts in first person or in flight. Both show a dark cave lit.
 
 The views borrow memory the idle field does not use and put it back: the largest free block of the
 heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s packet queues in IWRAM.
@@ -327,7 +332,17 @@ The tilt holds 41 KB of the heap and the first 13 KiB of VRAM, whose tiles it ke
 The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
 English cartridges only, whose variables sit `0xB0` higher.
 
-Measured 2026-12-21:
+Measured 2026-12-22 on this version, in mGBA only:
+
+- French FireRed, the 249 maps of groups 1 to 3: three (1.79, 1.80, 2.22) never reach an idle field; on the
+  others both 3D views start, draw and come back. French LeafGreen: all the views on four maps.
+- Scanlines a picture takes (228 are a 60th of a second), 12 maps, before and after the new models: first
+  person mean 290 to 313, worst 515 to 545; flyover mean 579 to 510, worst 1049 to 632. All 60 flyover views
+  are at 20 pages a second or more; 8 were not.
+- From the keys to the flyover: mean 135 to 196 frames, worst 219 to 303 (Celadon).
+- Not run in the Switch wrapper, over LDN or on a console.
+
+Measured 2026-12-21 on the version before it:
 
 - French FireRed in the Switch wrapper on a computer, written through the GDB stub, keys fed through a
   patched `REG_KEYINPUT` address: the three chords, both tilts at 60 fps, first person 32 pages a

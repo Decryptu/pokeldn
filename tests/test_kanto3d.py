@@ -125,12 +125,14 @@ def _field(build):
     return uc, head, link, before, heap
 
 
-def _engine_field(build, keys, go=0):
+def _engine_field(build, keys, go=0, town=None):
     """The 3D engine in `_field`, run until it returns to 2D. `keys(frames)` is what the pad holds once
-    that many pages are shown; `go` is what the hook asked for."""
+    that many pages are shown; `go` is what the hook asked for, `town(uc, head)` changes the map first."""
     from unicorn import UC_HOOK_CODE, arm_const as a
 
     uc, head, link, before, heap = _field(build)
+    if town:
+        town(uc, head)
     u32 = lambda at: struct.unpack("<I", uc.mem_read(at, 4))[0]
     put = lambda at, fmt, *values: uc.mem_write(at, struct.pack("<" + fmt, *values))
     put(VIEW, "HBBBB", 0x4B33, 0, 0, 0, go)
@@ -224,6 +226,29 @@ def test_kanto3d_flyover_draws_the_town_and_leaves_the_player_alone(code):
     assert struct.unpack("<hh", uc.mem_read(0x02025000, 4)) == (1, 0)
 
 
+def _house(uc, head):
+    """Seven tiles wide and four deep, seven south of the player; its rows are colours 1 to 4 from the back."""
+    for i, (x, y) in enumerate(((8, 3), (2, 3))):
+        uc.mem_write(head[5] + i * 0x24 + 0x10, struct.pack("<hh", x, y))
+    uc.mem_write(0x02025000, struct.pack("<hh", 1, -4))
+    for row in range(4):
+        uc.mem_write(0x02038080 + 16 * (3 + row), struct.pack("<8H", *[3 + row | 1 << 12] * 8))
+        uc.mem_write(0x06000000 + 32 * (3 + row), bytes([0x11 * (row + 1)]) * 32)
+        for x in range(5, 12):
+            uc.mem_write(0x02031DF8 + 2 * (16 * (10 + row) + x), struct.pack("<H", 3 + row | 1 << 10))
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_roofs_lean_back_over_an_upright_front():
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0, town=_house)
+    _, page, palette = pages[0]
+    column = [palette[page[240 * y + 120]] for y in range(80)]
+    roof, *front = (column.count(0x021F - i) for i in (1, 2, 3, 4))
+    assert min(front) >= 12 and max(front) - min(front) <= 2    # upright: the same height each
+    assert 1 <= roof <= 4                                       # seen at a slant
+    assert not {column[0], column[5]} & {0x021F - i for i in range(1, 5)}       # and sky over it
+
+
 def _call(uc, at, r0):
     from unicorn import arm_const as a
     uc.reg_write(a.UC_ARM_REG_SP, 0x03007D00)
@@ -290,6 +315,26 @@ def test_kanto3d_tilt_leans_the_live_field_and_puts_everything_back(build):
     assert bytes(uc.mem_read(0x04000000, 2)) == struct.pack("<H", 0x7F60)
     assert bytes(uc.mem_read(0x04000008, 24)) == struct.pack("<12H", *regs[4:])
     assert bytes(uc.mem_read(0x02000000, 16)) == heap
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_tilt_draws_identical_tiles_once():
+    """Lavender Town has more combinations of tiles than an affine background can hold, but not more pictures."""
+    build = builds.resolve("BPRF")
+    uc, *_ = _field(build)
+    uc.mem_write(build.gmain + 0x38, struct.pack("<4H", 0x0200, 0, 0, 0) * 128)
+    uc.mem_write(0x02038080 + 16 * 3, struct.pack("<8H", *[3 | 2 << 12] * 8))   # the floor's twin
+    uc.mem_write(0x06000060, bytes(uc.mem_read(0x06000040, 32)))
+    for x in range(1, 15):
+        uc.mem_write(0x02031DF8 + 2 * (16 * 8 + x), struct.pack("<H", 3))
+    for i in range(40):
+        uc.mem_write(0x04000130, struct.pack("<H", 0x03FF & ~(0 if i else 0x0102)))
+        uc.mem_write(0x040000BA, bytes(2))
+        _call(uc, 0x08F40048, 1)
+    shown = set(uc.mem_read(0x0600D000, 0x1000))
+    assert len(shown) == 3                                      # nothing, a wall, the floor
+    pictures = {bytes(uc.mem_read(0x06008000 + 64 * t, 64)) for t in shown}
+    assert len(pictures) == 3
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")

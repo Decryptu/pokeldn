@@ -42,6 +42,22 @@ C_SOURCES = (("kanto3d.c", ("-mthumb", "-Os")), ("kanto3d-hot.c", ("-marm", "-O2
 ASM_SOURCES = ("kanto3d-spans.s", "kanto3d-rt.s")
 
 
+def check_relocated(elf, code, tools):
+    """The renderers run from a copy in IWRAM: a call out of a copied section would land anywhere."""
+    nm = pathlib.Path(tools[1]).with_name("arm-none-eabi-nm")
+    listing = subprocess.run([str(nm), str(elf)], capture_output=True, text=True, check=True).stdout
+    symbols = {name: int(at, 16) for at, _, name in (line.split() for line in listing.splitlines())}
+    for section in ("hot", "floor", "vox", "live"):
+        start, end = symbols[f"__{section}_start"], symbols[f"__{section}_end"]
+        for at in range(start, end, 4):
+            word = int.from_bytes(code[at - CODE_ADDR:at - CODE_ADDR + 4], "little")
+            if word >> 24 != 0xEB:                              # bl
+                continue
+            offset = (word & 0xFFFFFF) - ((word & 0x800000) << 1)
+            if not start <= at + 8 + offset * 4 < end:
+                raise SystemExit(f"0x{at:08X} in .{section} calls 0x{at + 8 + offset * 4:08X}, outside its copy")
+
+
 def compile_engine(source_dir=SRC):
     """Compile asm/rom/kanto3d*.{c,s} into raw machine code linked at 0x08F40040."""
     tools = custom_code.toolchain()
@@ -56,11 +72,11 @@ def compile_engine(source_dir=SRC):
             "__vox_start = .; *(.vox*) . = ALIGN(4); __vox_end = .; "
             "__live_start = .; *(.live*) . = ALIGN(4); __live_end = .; } "
             "/DISCARD/ : { *(.ARM.*) *(.comment) *(.note*) } "
-            ".forbidden : { *(.data*) *(.bss*) *(COMMON) } "
-            "ASSERT(SIZEOF(.forbidden) == 0, \"writable data has no home\") "
+            ".forbidden : { *kanto3d-voxel.o(.text* .rodata*) *(.data*) *(.bss*) *(COMMON) } "
+            "ASSERT(SIZEOF(.forbidden) == 0, \"writable data, or flyover code outside IWRAM, has no home\") "
             f"ASSERT(__hot_end - __hot_start <= {kanto3d_transfer.IWRAM_BLOCK}, \"the renderer outgrew its IWRAM\") "
             f"ASSERT(__floor_end - __floor_start <= {kanto3d_transfer.IWRAM_BLOCK_2 - 0x16C}, \"so did the floor\") "
-            "ASSERT(__vox_end - __vox_start <= 2560, \"VOX_CODE of kanto3d-fly.h\") "
+            "ASSERT(__vox_end - __vox_start <= 3008, \"VOX_CODE of kanto3d-fly.h\") "
             "ASSERT(__live_end - __live_start <= 4 * 84, \"PAINT_WORDS of kanto3d-tilt.h\") }\n",
             encoding="utf-8",
         )
@@ -79,7 +95,9 @@ def compile_engine(source_dir=SRC):
                        check=True)
         if os.environ.get("KANTO3D_ELF"):
             shutil.copy(tmp / "kanto3d.elf", os.environ["KANTO3D_ELF"])
-        return (tmp / "kanto3d.bin").read_bytes()
+        code = (tmp / "kanto3d.bin").read_bytes()
+        check_relocated(tmp / "kanto3d.elf", code, tools)
+        return code
 
 
 def build_payload(build=None, source_dir=SRC):

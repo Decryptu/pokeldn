@@ -51,10 +51,10 @@ march:
 @ void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 bytes)
 @ Each column has `bytes` of hits, nearest first; draw them farthest first. Texel 0 is transparent.
 @ 9 cycles a row, 10 when shaded.
-    .macro  rows shaded
-1:  subs    r7, r7, #8
+    .macro  rows shaded, n
+1:  subs    r7, r7, #\n
     blt     2f
-    .rept 8
+    .rept \n
     ldrb    r12, [r4, r5, lsr #24]
     add     r5, r5, r6
     cmp     r12, #0
@@ -65,9 +65,9 @@ march:
     strbne  r12, [lr, #(240 * ((. - 1b - 8) / 16))]
     .endif
     .endr
-    add     lr, lr, #1920
+    add     lr, lr, #(240 * \n)
     b       1b
-2:  adds    r7, r7, #8
+2:  adds    r7, r7, #\n
     beq     hit_next
 3:  ldrb    r12, [r4, r5, lsr #24]
     add     r5, r5, r6
@@ -97,9 +97,9 @@ hit_next:
     movs    r8, r7, lsr #16
     bic     r7, r7, r8, lsl #16
     bne     shaded_rows
-    rows    0
+    rows    0, 8
 shaded_rows:
-    rows    1
+    rows    1, 8
 column_done:
     subs    r2, r2, #1
     bne     next_column
@@ -289,62 +289,160 @@ hot_paint:
 .Lnibbles:
     .word   0x0F0F0F0F
 
-@ The flyover's inner loop: `count` columns of one slice, all inside the map. 29 cycles for a column
-@ with nothing to draw.
+@ The flyover's inner loop: `count` columns of one slice, all inside the map. 33 cycles for a column
+@ with nothing to draw, 42 with one row of ground, 16 for one nothing can rise above any more.
 @ void voxel_span(const struct Span *s); the fields are in the order of the registers.
     .section .vox, "ax", %progbits
-    .global voxel_span, voxel_stride
+    .global voxel_span, voxel_stride, voxel_haze, voxel_hazed
     .type voxel_span, %function
     .align 2
-@ r0 x, r1 y (16.16 cells), r2, r3 their steps, r4 grid, r5 tiles, r6 rows a texel (16.16),
-@ r7 the row of height 0 (16.16), r8 clip, r9 count
+@ r0 x, r1 y (16.16 cells, counted from r5), r2, r3 their steps, r4 the page, r5 tiles, r6 rows a texel (16.16),
+@ r7 the row of height 0 (16.16), r8 clip, r9 count | (the row of the greatest height) << 16
+    .equ    SIDE, 0x40000000                    @ in a wall's address: seen from the side too (WALL_SIDES)
 voxel_span:
     push    {r4-r11, lr}
-    ldr     r10, [r0, #40]                      @ colours
-    ldr     r11, [r0, #44]                      @ page, see below
-    push    {r10, r11}
+    add     r12, r0, #40                        @ colours, walls, wall texels a row, eye x, y
+    ldmia   r12, {r1-r5}
+    push    {r1-r5}
     ldmia   r0, {r0-r9}
 .Lcolumn:
-    mov     r10, r1, lsr #16
-voxel_stride:                                   @ fly() makes it #8 for maps wider than 128
-    add     r10, r4, r10, lsl #7
+    ldrb    r12, [r8], #1
+    cmp     r12, r9, lsr #16
+    ble     .Lnext
+    mov     r10, r1, asr #16
+voxel_stride:                                   @ fly() makes it the map's
+    add     r10, r5, r10, lsl #7
     ldrb    r10, [r10, r0, lsr #16]
     and     r11, r1, #0xE000
     and     lr, r0, #0xE000
     orr     r11, lr, r11, lsl #3
     add     r10, r5, r10, lsl #7
     add     r10, r10, r11, lsr #12
-    ldrh    r10, [r10]                          @ height << 8 | colour
-    ldrb    r12, [r8], #1
-    mov     r11, r10, lsr #8
+    ldrh    lr, [r10]                           @ height << 8 | colour
+    mov     r11, lr, lsr #8
     mul     r11, r6, r11
     rsb     r11, r11, r7
     cmp     r12, r11, asr #16
-    bgt     .Ldraw
+    ble     .Lnext
+voxel_haze:                                     @ hot_voxel() makes it `b voxel_hazed` for the hazed slices
+    sub     r11, r12, r11, asr #16              @ rows to fill
+.Lclear:
+    cmp     r11, #1
+    bne     .Ldraw
+    sub     r11, r12, #1                        @ mostly ground, and mostly one
+    strb    r11, [r8, #-1]
+    rsb     r12, r12, r12, lsl #4               @ page - STRIDE - 2 * (clip + 1), which is r4, + 2 * r8 + 240 * r12
+    add     r12, r8, r12, lsl #3
+    strb    lr, [r4, r12, lsl #1]
 .Lnext:
     add     r0, r0, r2
     add     r1, r1, r3
-    subs    r9, r9, #1
+    sub     r9, r9, #1
+    tst     r9, #0xFF
     bne     .Lcolumn
-    add     sp, sp, #8
+    add     sp, sp, #20
     pop     {r4-r11, lr}
     bx      lr
+voxel_hazed:
+    sub     r11, r12, r11, asr #16
+    cmp     r11, #2
+    bhi     .Lclear                             @ .Lwall and .Ldraw look the colour up themselves
+    and     lr, lr, #0xFF
+    ldr     r10, [sp]
+    ldrb    lr, [r10, lr]
+    b       .Lclear
 .Ldraw:
-    movs    r11, r11, asr #16
-    movmi   r11, #0
-    subs    lr, r12, r11                        @ rows to fill
-    beq     .Lnext
-    strb    r11, [r8, #-1]
-    ldr     r11, [sp]
-    and     r10, r10, #0xFF
-    ldrb    r10, [r11, r10]
-    ldr     r11, [sp, #4]                       @ page - STRIDE - 2 * (clip + 1): here + 2 * r8 + 240 * r12
-    add     r11, r11, r8, lsl #1                @ is the lowest pixel
-    add     r11, r11, r12, lsl #8
-    sub     r11, r11, r12, lsl #4
-1:  strb    r10, [r11], #-240
-    subs    lr, lr, #1
-    strbne  r10, [r11], #-240
-    subsne  lr, lr, #1
+    cmp     r11, r12
+    movgt   r11, r12                            @ up to row 0
+    sub     r12, r12, r11
+    strb    r12, [r8, #-1]
+    add     r12, r12, r11
+    cmp     r11, #2
+    bhi     .Lwall
+1:  rsb     r12, r12, r12, lsl #4
+    add     r12, r8, r12, lsl #3
+    add     r10, r4, r12, lsl #1
+    strb    lr, [r10], #-240
+    strb    lr, [r10]
+    b       .Lnext
+.Lflat:                                         @ three rows or more
+    and     lr, lr, #0xFF
+    ldr     r10, [sp]
+    ldrb    lr, [r10, lr]
+    rsb     r12, r12, r12, lsl #4
+    add     r12, r8, r12, lsl #3
+    add     r10, r4, r12, lsl #1
+1:  strb    lr, [r10], #-240
+    subs    r11, r11, #1
+    strbne  lr, [r10], #-240
+    subsne  r11, r11, #1
     bne     1b
     b       .Lnext
+
+@ Something stands up here: its picture, by the height of every row. Texel 0 is the tile's own colour.
+.Lwall:
+    push    {r0-r3}
+    sub     r10, r10, r5                        @ tile << 7 | y << 4 | x << 1
+    ldr     r0, [sp, #20]
+    mov     r1, r10, lsr #7
+    ldr     r0, [r0, r1, lsl #2]
+    cmp     r0, #0
+    beq     2f
+    and     lr, lr, #0xFF
+    ldr     r2, [sp, #16]
+    ldrb    lr, [r2, lr]
+    tst     r0, #SIDE
+    beq     3f
+    ldr     r3, [sp]                            @ which side of the cell the line of sight came in by
+    mov     r1, r3, lsl #16
+    ldr     r12, [sp, #28]
+    subs    r3, r3, r12
+    mov     r3, r3, asr #8                      @ how far east, and in from the edge it crossed there
+    mvnmi   r1, r1
+    rsbmi   r3, r3, #0
+    push    {r1, r3}
+    ldr     r3, [sp, #12]
+    mov     r1, r3, lsl #16
+    ldr     r12, [sp, #40]
+    subs    r3, r3, r12
+    mov     r3, r3, asr #8
+    mvnmi   r1, r1
+    rsbmi   r3, r3, #0
+    mov     r1, r1, lsr #16
+    pop     {r12}
+    mov     r12, r12, lsr #16
+    mul     r12, r3, r12
+    pop     {r3}
+    mul     r1, r3, r1
+    cmp     r1, r12                             @ the east or west one is nearer: that is it
+    bichi   r0, r0, #SIDE
+    andhi   r1, r10, #0x70
+    addhi   r0, r0, r1, lsl #1
+    addhi   r2, r2, #104                        @ PAL_MAX: the darkened colours
+    bhi     4f
+    bic     r0, r0, #SIDE
+3:  and     r1, r10, #0x0E
+    add     r0, r0, r1, lsl #4
+4:  ldrb    r12, [r8, #-1]
+    add     r12, r12, r11                       @ the clip as it was
+    ldr     r3, [sp, #24]
+    sub     r1, r7, r12, lsl #16
+    add     r1, r1, #0x8000
+    mov     r1, r1, asr #12
+    mul     r1, r3, r1
+    mov     r1, r1, asr #4                      @ the texel at the lowest row, 16.16
+    rsb     r12, r12, r12, lsl #4
+    add     r12, r8, r12, lsl #3
+    add     r10, r4, r12, lsl #1
+1:  ldrb    r12, [r0, r1, lsr #16]
+    add     r1, r1, r3
+    cmp     r12, #0
+    ldrbne  r12, [r2, r12]
+    moveq   r12, lr
+    strb    r12, [r10], #-240
+    subs    r11, r11, #1
+    bne     1b
+    pop     {r0-r3}
+    b       .Lnext
+2:  pop     {r0-r3}
+    b       .Lflat

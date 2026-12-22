@@ -7,40 +7,52 @@
 #define VOX __attribute__((section(".vox")))
 
 /* 2^30 / x for 1024 <= x < 2^21, to ten bits. */
-static inline u32 recip30v(const u16 *table, u32 x) {
+VOX static inline __attribute__((always_inline)) u32 recip30v(const u16 *table, u32 x) {
     u32 s = 0;
     while (x >= 2048) { x >>= 1; s++; }
     return ((u32)table[x - 1024] << 4) >> s;
 }
 
 /* Rows (and columns) one texel spans at distance z, 16.16. */
-static inline u32 texel_rows(const u16 *table, s32 z) {
+VOX static __attribute__((noinline)) u32 texel_rows(const u16 *table, s32 z) {
     return ((recip30v(table, (u32)z >> 6) >> 4) * 340) >> 6;
 }
 
-/* A column past the map's edge: the game's border goes on for ever. */
-VOX static __attribute__((noinline)) void edge_column(struct Voxel *v, s32 x, s32 y, u32 c, s32 level, s32 inv, const u8 *colours) {
-    const u32 id = v->border[((u32)y >> 16 & 1) << 1 | ((u32)x >> 16 & 1)];
-    const u32 t = v->tiles[id << 6 | ((u32)y >> 13 & 7) << 3 | ((u32)x >> 13 & 7)];
-    s32 row = (level - (s32)(t >> 8) * inv) >> 16;
-    const s32 floor = v->clip[c];
-    if (row < 0) row = 0;
-    if (row >= floor) return;
-    v->clip[c] = (u8)row;
-    volatile u8 *o = v->page + (floor - 1) * STRIDE + c * 2;
-    const u8 colour = colours[t & 255];
-    for (s32 n = floor - row; n; n--, o -= STRIDE) *o = colour;
+/* `count` columns from `c` of a slice, the first at (x, y) of `grid`. */
+VOX static __attribute__((noinline, minsize)) void columns(const struct Voxel *v, struct Span *s, const u8 *grid, s32 x, s32 y, u32 c, u32 n) {
+    const s32 from = grid - (const u8 *)s->tiles, row = from >> v->shift, col = from - (row << v->shift);
+    s->px = v->px + (col << 16);                                /* cells are counted from `tiles` */
+    s->py = v->py + (row << 16);
+    s->x = x + (col << 16);
+    s->y = y + (row << 16);
+    s->clip = (u8 *)v->clip + c;
+    s->count = (s->count & 0xFFFF0000) | n;
+    voxel_span(s);
 }
 
-VOX __attribute__((used)) void hot_voxel(struct Voxel *v) {
+/* Columns `c` to `end` lie past the map's edge: the game's border goes on for ever. */
+VOX static __attribute__((noinline, minsize)) void edge_columns(const struct Voxel *v, struct Span *s, s32 x, s32 y, u32 c, u32 end) {
+    while (c < end) {
+        const u32 n = end - c < BORDER_SPAN ? end - c : BORDER_SPAN;
+        const s32 bx = x >> 17, by = y >> 17;                   /* every other cell is the same */
+        columns(v, s, v->border - (by << 1 << v->shift) - (bx << 1), x, y, c, n);
+        c += n;
+        x += s->sx * (s32)n;
+        y += s->sy * (s32)n;
+    }
+}
+
+VOX __attribute__((used, minsize)) void hot_voxel(struct Voxel *v) {
     u8 *const clip = v->clip;
     for (u32 c = 0; c < COLS; c++) clip[c] = VOX_ROWS;
-    const u8 *const grid = v->grid;
     const u16 *const tiles = v->tiles;
     const s32 eye = v->eye, horizon = v->horizon;
     const u32 w = (u32)v->w, h = (u32)v->h;
     u8 *const page = v->page;
     s32 z = v->znear, last = 0;
+    u32 slices = 0;
+    volatile u32 *const haze = v->haze_switch;
+    *haze = v->haze_off;
     while (z < v->zfar) {
         for (s32 k = 0; k < v->people; k++)                     /* what hides them is what is drawn by now */
             if (v->person_z[k] >= last && v->person_z[k] < z) {
@@ -55,20 +67,30 @@ VOX __attribute__((used)) void hot_voxel(struct Voxel *v) {
         const s32 across = half * 1092;                         /* 2 / COLS, 16.16 */
         const s32 sx = -((across >> 8) * v->dy >> 14), sy = (across >> 8) * v->dx >> 14;
         const u8 *const colours = z < v->zhaze ? v->near : v->haze;
+        if (z >= v->zhaze) *haze = v->haze_on;
         const s32 level = (horizon << 16) + eye * inv;
         u32 c = 0, end = COLS;
         s32 ex = x + (COLS - 1) * sx, ey = y + (COLS - 1) * sy;
+        s32 first = (level - v->tallest * inv) >> 16;           /* nothing shows over this row */
+        if (first < 0) first = 0;
+        if (first < VOX_ROWS) {
+            struct Span s = {x, y, sx, sy, (u8 *)((u32)page - STRIDE - 2 * ((u32)clip + 1)), tiles, inv, level,
+                             clip, (u32)first << 16, colours, v->walls, z * 193 >> 11, 0, 0};
 #define INSIDE(x, y) ((u32)(x) >> 16 < w && (u32)(y) >> 16 < h)
-        while (c < end && !INSIDE(x, y)) { edge_column(v, x, y, c, level, inv, colours); c++; x += sx; y += sy; }
-        while (end > c && !INSIDE(ex, ey)) { end--; edge_column(v, ex, ey, end, level, inv, colours); ex -= sx; ey -= sy; }
-        if (end > c) {
-            struct Span s = {x, y, sx, sy, grid, tiles, inv, level, clip + c, end - c, colours,
-                             (u8 *)((u32)page - STRIDE - 2 * ((u32)clip + 1))};
-            voxel_span(&s);
+            s32 mx = x, my = y;
+            while (c + 8 <= end && !INSIDE(mx + 7 * sx, my + 7 * sy) && !INSIDE(mx, my)) { c += 8; mx += 8 * sx; my += 8 * sy; }
+            while (c < end && !INSIDE(mx, my)) { c++; mx += sx; my += sy; }
+            if (c) edge_columns(v, &s, x, y, 0, c);
+            while (end >= c + 8 && !INSIDE(ex - 7 * sx, ey - 7 * sy) && !INSIDE(ex, ey)) { end -= 8; ex -= 8 * sx; ey -= 8 * sy; }
+            while (end > c && !INSIDE(ex, ey)) { end--; ex -= sx; ey -= sy; }
+            if (end < COLS) edge_columns(v, &s, ex + sx, ey + sy, end, COLS);
+            if (end > c) columns(v, &s, v->grid, mx, my, c, end - c);
         }
-        u32 open = 0;
-        for (u32 i = 0; i < COLS / 4; i++) open |= ((const u32 *)clip)[i];
-        if (!open) return;
+        if (!(++slices & 7)) {
+            u32 open = 0;
+            for (u32 i = 0; i < COLS / 4; i++) open |= ((const u32 *)clip)[i];
+            if (!open) return;
+        }
         const s32 zq = z >> 10;
         s32 dz = (zq * zq >> 4) * v->pace >> 12;
         if (dz < v->least) dz = v->least;
@@ -79,7 +101,7 @@ VOX __attribute__((used)) void hot_voxel(struct Voxel *v) {
 }
 
 /* Someone at column `centre` (24.8), a picture by columns, top first. */
-VOX __attribute__((used)) void hot_voxel_person(struct Voxel *v, u32 k, s32 centre, const u8 *tex, u32 width, u32 height, s32 base) {
+VOX __attribute__((used, minsize)) void hot_voxel_person(struct Voxel *v, u32 k, s32 centre, const u8 *tex, u32 width, u32 height, s32 base) {
     const s32 z = v->person_z[k], inv = (s32)texel_rows(v->recip, z), step = z * 193 >> 10;
     const s32 w = (s32)(width & 0xFFFF), tall = (s32)height;
     const s32 feet = v->horizon + ((v->eye - base) * inv >> 16);

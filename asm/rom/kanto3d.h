@@ -16,7 +16,7 @@ typedef unsigned long long u64;
                                        lands in both halves of the halfword */
 #define MAX_ROWS    100             /* tile graphics live right after row 100 of each page */
 #define STRIDE      240
-#define MAX_HITS    3
+#define MAX_HITS    4
 #define END_CELL    255             /* the grid's rim: rays stop */
 #define MAX_IDS     250
 #define VIEW_DIST   (14 << 16)
@@ -64,6 +64,19 @@ struct Ray {
     s32 dist;                       /* where it entered the cell */
 };
 
+/* A wall as one column's ray met it. Within one face everything but `key` runs (nearly) straight
+ * from column to column, so columns between two rays that met the same faces are interpolated. */
+struct Face {
+    u32 key;                        /* its cell, bit 31 for the north-south side */
+    s32 d;                          /* 16.16 */
+    s32 size;                       /* rows a tile there, 24.8 */
+    u32 u;                          /* 0..4095 across */
+    s32 ridge, rsize;               /* under a roof: how far its ridge is, and its size there */
+};
+#define MAX_FACES   7
+#define TOO_MANY    255
+struct Faces { u32 n; struct Face face[MAX_FACES]; };
+
 /* What the rays leave for the other passes, by column. */
 struct Columns {
     u8 nhits[COLS + 1];
@@ -96,6 +109,8 @@ struct Hot {
     const u8 *(*bake)(u32 id, u32 far);
     const u16 *reach;               /* by occ: how many times farther the tallest solid stays hidden, 8.8 */
     const u8 *shape;                /* by id: height in tiles | KIND_* << 4; END_CELL's is 255 */
+    const u8 *front, *deep;         /* by id: the rows of its picture that stand upright; under a roof the
+                                       cells it is deep, else 0 */
     u16 *zdist;                     /* by column, for people: first opaque solid, 8.8 tiles, */
     u8 *zclip;                      /* and the row its top is at */
     struct Hit *hits;               /* MAX_HITS per column */
@@ -109,10 +124,16 @@ struct Hot {
 /* The flyover's frame, in IWRAM after its code. Heights and texels: 16 a tile. */
 #define VOX_ROWS    80
 #define VOX_PEOPLE  6
+#define BORDER_CELLS 14             /* more than BORDER_SPAN columns reach */
+#define BORDER_SPAN 30
 struct Voxel {
-    const u8 *grid;                 /* voxel tile of every cell */
+    const u8 *grid;                 /* voxel tile of every cell; both grids are near `tiles` */
     const u16 *tiles;               /* 8x8 of them each: colour | height << 8 */
-    s32 w, h;                       /* the map's size; the grid's stride is in voxel_stride */
+    const u32 *walls;               /* by voxel tile: its side, 8 columns of 32 texels from height 0 up
+                                       (0: its colour) | WALL_SIDES; or 0 */
+    s32 tallest;                    /* height */
+    s32 w, h;                       /* the map's size; the grid's stride is in voxel_stride, */
+    s32 shift;                      /* and this is its log2 */
     const u16 *recip;
     u8 *page;
     s32 px, py;                     /* 16.16 tiles */
@@ -122,25 +143,30 @@ struct Voxel {
     s32 pace, least;                /* a slice's depth: 3 * 65536 / eye makes it one row of ground; at least this */
     s32 people;
     s32 person_z[VOX_PEOPLE];
-    u8 border[4];                   /* voxel tiles past the map's edge */
+    const u8 *border;               /* a grid of what is past the map's edge, BORDER_CELLS around (0, 0) */
     u8 clip[COLS];                  /* by column: rows from here down are drawn */
     u8 person_clip[VOX_PEOPLE][COLS];
-    u8 near[256], haze[256];        /* the palette, and hazed */
+    volatile u32 *haze_switch;      /* voxel_haze, where it was copied, */
+    u32 haze_off, haze_on;          /* and what goes there */
+    u8 *near, *haze;                /* the palette, and hazed: 256 each, in the other IWRAM block */
 };
 
 /* kanto3d-spans.s: some columns of a slice, fields as voxel_span loads them. */
 struct Span {
     s32 x, y, sx, sy;
-    const u8 *grid;
+    const u8 *base;                 /* page - STRIDE - 2 * (clip + 1): with r8 and a row, a pixel */
     const u16 *tiles;
     s32 inv, level;
     u8 *clip;
-    u32 count;
+    u32 count;                      /* | the row of the greatest height << 16 */
     const u8 *colours;
-    u8 *base;
+    const u32 *walls;
+    s32 wall_step;                  /* wall texels a row, 16.16 */
+    s32 px, py;                     /* the eye, as x and y */
 };
+#define WALL_SIDES  0x40000000      /* its east and west sides run along y */
 void voxel_span(const struct Span *s);
-extern u32 voxel_stride[];
+extern u32 voxel_stride[], voxel_haze[], voxel_hazed[];
 
 /* kanto3d-voxel.c */
 void hot_voxel(struct Voxel *v);
@@ -156,8 +182,10 @@ void floor_far_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u
 /* kanto3d-hot.c */
 void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);
 void hot_paint(const u32 *a, const u32 *b, u32 key, u32 *out);
-void hot_cast(struct Hot *h);
+void cast(struct Hot *h, u32 col, struct Faces *list);
+void fill(struct Hot *h, u32 col, u32 half, const struct Faces *a, const struct Faces *b, struct Faces *mid);
 void hot_floor(struct Hot *h);
-void hot_sprite(struct Hot *h, s32 dist, s32 centre, const u8 *tex, u32 width, u32 height);
+u32 recip30(const u16 *table, u32 x);
+int emit(struct Hit *hit, u32 dv, s32 top, u32 texels, s32 end, const u8 *tex, u8 *at, u32 half, u32 shade);
 
 #endif

@@ -9,8 +9,8 @@
  *
  * An affine background has 256 tiles and no flips, so a town does not fit in one. BG3 is the ground,
  * under the sprites; BG2 is what covers the player (treetops, roofs), over them. Measured over every
- * town and seven other maps, leaning 27 degrees back: ground 211 tiles at most (Lavender 279), tops
- * 155 [docs/frlg_gift.md, Kanto 3D].
+ * town and seven other maps, leaning 27 degrees back: ground 211 combinations of tiles at most (Lavender 279), tops
+ * 155 [docs/frlg_gift.md, Kanto 3D]. Combinations that make the same picture share a tile.
  *
  * VRAM: the ground's tiles take the message windows' pixels (charblock 2), free while no window is
  * open. The map name (tiles 1 to 0x36) and the message box (0x198 up) keep theirs, and show through a
@@ -73,6 +73,7 @@ struct Tiles {
     s32 count;                      /* the next one never used */
     u32 to;                         /* where they are drawn, and their map */
     u32 map;
+    u8 head[64], next[256];         /* the still ones by a sum of their pixels: many keys make one picture */
 };
 #define TILT_MARK   0x544C4954
 struct Tilt {
@@ -89,7 +90,7 @@ struct Tilt {
     u16 stamp[1024];                /* metatile drawn in each cell of the ring */
     struct Quad { u16 meta; u8 tile[8]; } quad[64];
     struct Tiles set[2];
-    u16 sum[2][256];                /* of the pixels of animated ones */
+    u16 sum[2][256];                /* of the pixels: the game's for animated ones, else as drawn */
     u32 from;                       /* the game's tiles 0 to 415 */
     s32 rx, ry;                     /* ring position of the map's (0, 0): crossing into the next map moves it */
     s32 cx, cy;                     /* the cell the camera is over */
@@ -190,7 +191,10 @@ static inline const u32 *tile_4bpp(u32 entry) {
     entry = (entry & 0x3FF) << 5;
     return (const u32 *)(entry < BORROWED ? T->from + entry : 0x06000000 + entry);
 }
-static inline int animated(u32 key) { return (key & 0x3FF) >= BORROWED / 32 || (key >> 16 & 0x3FF) >= BORROWED / 32; }
+/* What the game may redraw: 416 to 511 of the primary tiles, and the secondary ones from 736 (the first
+ * it animates is 744; doors open in the last 8). Measured over the maps of groups 1 to 3. */
+static int moves(u32 tile) { tile &= 0x3FF; return tile - 416 < 96 || tile >= 736; }
+static int animated(u32 key) { return moves(key) || moves(key >> 16); }
 
 static u32 tile_sum(u32 key) {
     const u32 *a = tile_4bpp(key), *b = tile_4bpp(key >> 16);
@@ -202,14 +206,40 @@ static u32 tile_sum(u32 key) {
  * IWRAM) while the game owns the rest; there from its first use in a frame. */
 typedef void (*PaintFn)(const u32 *, const u32 *, u32, u32 *);
 #define PAINT_WORDS 84
-static void paint(u32 set, u32 t) {
+static void paint_to(u32 key, u32 *to) {
     if (!T->painter) {
         copy32(T->stack, __live_start, PAINT_WORDS * 4);
         T->painter = 1;
     }
+    ((PaintFn)T->stack)(tile_4bpp(key), tile_4bpp(key >> 16), key, to);
+}
+static void paint(u32 set, u32 t) {
     const u32 key = T->set[set].key[t];
-    ((PaintFn)T->stack)(tile_4bpp(key), tile_4bpp(key >> 16), key, (u32 *)(T->set[set].to + (t << 6)));
+    paint_to(key, (u32 *)(T->set[set].to + (t << 6)));
     if (animated(key)) T->sum[set][t] = (u16)tile_sum(key);
+}
+
+static inline void chain(u32 set, u32 t) {                      /* a still tile, by its sum */
+    struct Tiles *s = &T->set[set];
+    u8 *head = &s->head[T->sum[set][t] & 63];
+    s->next[t] = *head;
+    *head = (u8)t;
+}
+
+/* The still tile that looks like `px`, or 0; *sum is what it goes by. */
+static u32 twin(u32 set, const u32 *px, u32 *sum) {
+    const struct Tiles *s = &T->set[set];
+    u32 h = 0;
+    for (u32 i = 0; i < 16; i++) h = (h ^ px[i]) * 0x01000193u;
+    *sum = h >> 16;
+    for (u32 t = s->head[h >> 16 & 63]; t; t = s->next[t]) {
+        if (T->sum[set][t] != h >> 16) continue;
+        const u32 *at = (const u32 *)(s->to + (t << 6));
+        u32 i = 0;
+        while (i < 16 && at[i] == px[i]) i++;
+        if (i == 16) return t;
+    }
+    return 0;
 }
 
 static inline u32 blank_of(u32 set) { return set == GROUND ? VT_FIRST : 0; }
@@ -236,12 +266,14 @@ static void tiles_sweep(u32 set) {
     for (u32 i = 0; i < 1024; i++)
         for (u32 v = g[i], k = 0; k < 4; k++, v >>= 8) used[v >> 5 & 7] |= 1u << (v & 31);
     fill32(s->find, 0, sizeof s->find);
+    fill32(s->head, 0, sizeof s->head);
     for (s32 t = after(set, (s32)blank_of(set)); t < s->count; t = after(set, t)) {
         if (!((used[t >> 5] >> (t & 31)) & 1)) s->key[t] = 0;
         if (!s->key[t]) continue;
         u32 i = slot(s->key[t]);
         while (s->find[i]) i = (i + 1) & 511;
         s->find[i] = (u8)t;
+        if (!animated(s->key[t])) chain(set, (u32)t);
     }
 }
 
@@ -254,6 +286,13 @@ static u32 tile_for(u32 set, u32 bottom, u32 top) {
     if (!key) return blank_of(set);
     u32 i = slot(key);
     for (; s->find[i]; i = (i + 1) & 511) if (s->key[s->find[i]] == key) return s->find[i];
+    u32 px[16], sum;
+    const int still = !animated(key);
+    if (still) {
+        paint_to(key, px);
+        const u32 same = twin(set, px, &sum);
+        if (same) return same;
+    }
     const s32 end = end_of(set), first = after(set, (s32)blank_of(set));
     s32 t = s->count;
     if (t < end) s->count = after(set, t);
@@ -263,7 +302,11 @@ static u32 tile_for(u32 set, u32 bottom, u32 top) {
     }
     s->key[t] = key;
     s->find[i] = (u8)t;
-    paint(set, (u32)t);
+    if (still) {
+        copy32((void *)(s->to + ((u32)t << 6)), px, sizeof px);
+        T->sum[set][t] = (u16)sum;
+        chain(set, (u32)t);
+    } else paint(set, (u32)t);
     return (u32)t;
 }
 
