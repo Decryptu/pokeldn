@@ -25,7 +25,7 @@ def test_kanto3d_gift_preset_and_bundled_payload():
     data = kanto3d_transfer.bundled_payload("default")
     blocks = kanto3d_transfer.payload_blocks(data)
     assert data[:4] == b"PK3D"
-    assert 1 <= len(blocks) <= 10
+    assert 1 <= len(blocks) <= 16
 
     # Header patching works for every supported FRLG build (Latin + Japanese)
     for code in ("BPRF", "BPRE", "BPGF", "BPGE", "BPRJ", "BPGJ"):
@@ -58,11 +58,12 @@ def test_kanto3d_guard_stub_returns_cleanly_when_unloaded():
 
 VIEW = 0x0203FF5C                       # struct View of asm/rom/kanto3d-tilt.h
 GO_FLY = 2
+IWRAM_3 = 0x030000C8                                            # gDma3Requests; its lock is the byte after
 
 
 def _field(build):
     """A 16x16 walled town with one NPC two tiles south of the player, and the engine in the ROM tail."""
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_INTR, arm_const as a
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_INTR, UC_HOOK_MEM_WRITE, arm_const as a
 
     uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     for base, size in ((0x02000000, 0x40000), (0x03000000, 0x8000), (0x04000000, 0x1000),
@@ -77,6 +78,19 @@ def _field(build):
         uc.mem_write(dst, bytes(uc.mem_read(src, (words & 0x1FFFFF) * 4)))
     uc.hook_add(UC_HOOK_INTR, swi)
 
+    stale = []
+
+    def dma3(uc, access, at, size, value, _):                   # the overlays of the third block, and the sky
+        if at == 0x040000DC and size == 4 and value >> 31:
+            src, dst = u32(0x040000D4), u32(0x040000D8)
+            size = (value & 0xFFFF) * (4 if value & 1 << 26 else 2)
+            uc.mem_write(dst, bytes(uc.mem_read(src, size)))
+            if dst >> 24 == 3:                                  # it still has the last overlay translated: stop for
+                stale.append(1) if not stale else stale.clear()     # _engine_field to drop that, and store again
+                if stale:
+                    uc.emu_stop()
+    uc.hook_add(UC_HOOK_MEM_WRITE, dma3, None, 0x040000DC, 0x040000DF)
+
     uc.mem_write(0x08000000, bytes.fromhex("7047") * 0x80000)   # every game routine is `bx lr`
     uc.mem_write(0x08F40000, kanto3d_transfer.patch_header_for_build(
         kanto3d_transfer.bundled_payload("default"), build))
@@ -85,7 +99,8 @@ def _field(build):
     heap = struct.pack("<HHIII", 0, 0xA3A3, 0x1BFF0, 0x02000000, 0x02000000)
     uc.mem_write(0x02000000, heap)
     head = struct.unpack("<16I", kanto3d_transfer.header(build))
-    link = [(head[11], kanto3d_transfer.IWRAM_BLOCK), (head[15], kanto3d_transfer.IWRAM_BLOCK_2)]
+    link = [(head[11], kanto3d_transfer.IWRAM_BLOCK), (head[15], kanto3d_transfer.IWRAM_BLOCK_2),
+            (IWRAM_3, kanto3d_transfer.IWRAM_BLOCK_3)]
     before = []
     for at, size in link:
         before.append(bytes((i * 17 + 5) & 0xFF for i in range(size)))
@@ -147,8 +162,9 @@ def _engine_field(build, keys, go=0, town=None):
     uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
     uc.reg_write(a.UC_ARM_REG_R0, 1)
     pc, pages, shown = 0x08F40041, [], 0
-    for _ in range(3000):
+    for _ in range(4000):
         put(0x04000130, "H", 0x03FF & ~keys(len(pages)))
+        uc.ctl_remove_cache(IWRAM_3, IWRAM_3 + kanto3d_transfer.IWRAM_BLOCK_3)
         uc.emu_start(pc, STOP, count=60_000)
         if uc.reg_read(a.UC_ARM_REG_PC) == STOP:
             break
@@ -171,6 +187,7 @@ def _engine_field(build, keys, go=0, town=None):
         raise AssertionError("the engine never came back")
     for (at, size), was in zip(link, before):
         assert bytes(uc.mem_read(at, size)) == was
+    assert uc.mem_read(IWRAM_3 + kanto3d_transfer.IWRAM_BLOCK_3, 1)[0] == 0     # the game's copies go on
     assert bytes(uc.mem_read(0x02000000, 16)) == heap
     return uc, head, pages, called
 
