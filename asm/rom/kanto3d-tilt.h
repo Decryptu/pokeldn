@@ -83,6 +83,7 @@ struct Tiles {
     u32 key[256];                   /* bottom | top << 16 map entries of each tile */
     u8 find[512];                   /* key -> tile, open addressing */
     s32 count;                      /* the next one never used */
+    s32 hole;                       /* past that, none before this one is free: a full set is asked often */
     u32 to;                         /* where they are drawn, and their map */
     u32 map;
     u8 head[64], next[256];         /* the still ones by a sum of their pixels: many keys make one picture */
@@ -115,6 +116,9 @@ struct Tilt {
     u32 painter;                    /* and whether it is there */
     u32 failed;                     /* a tile found no room */
     u32 sweep, swept, stuck;        /* what is left of a sweep, the sets it made room in, and that it made none */
+    u32 outer[32];                  /* by metatile: someone may stand on one of its cells, or right in front */
+    s32 scan;                       /* the ground is full for good: the next row of the map to look at for that, + 1; */
+    u32 tight;                      /* then the others may go to the tops */
     u32 aimed;                      /* the first table is made */
     u32 pose;                       /* counts the camera's */
     s32 check;                      /* tile being checked for animation */
@@ -267,7 +271,7 @@ static void tiles_clear(u32 set, u32 to, u32 map) {
     struct Tiles *s = &T->set[set];
     s->to = to;
     s->map = map;
-    s->count = after(set, (s32)blank_of(set));
+    s->count = s->hole = after(set, (s32)blank_of(set));
     fill32((void *)(to + (blank_of(set) << 6)), 0, 64);
     fill32((void *)map, blank_of(set) * 0x01010101u, 4096);
 }
@@ -289,6 +293,7 @@ static int tiles_drop(u32 set) {
     }
     for (s32 t = after(set, (s32)blank_of(set)); t < s->count; t = after(set, t))
         if (s->key[t] && !used[t]) { s->key[t] = 0; any = 1; }
+    s->hole = after(set, (s32)blank_of(set));
     fill32(T->quad, 0, sizeof T->quad);
     return any;
 }
@@ -322,11 +327,12 @@ static u32 tile_for(u32 set, u32 bottom, u32 top) {
         const u32 same = twin(set, px, &sum);
         if (same) return same;
     }
-    const s32 end = end_of(set), first = after(set, (s32)blank_of(set));
+    const s32 end = end_of(set);
     s32 t = s->count;
     if (t < end) s->count = after(set, t);
     else {
-        for (t = first; t < end && s->key[t]; t = after(set, t)) {}
+        for (t = s->hole; t < end && s->key[t]; t = after(set, t)) {}
+        s->hole = t;
         if (t >= end) return FULL;
     }
     s->key[t] = key;
@@ -339,13 +345,42 @@ static u32 tile_for(u32 set, u32 bottom, u32 top) {
     return (u32)t;
 }
 
-/* When a set is full: some tile of the same ground. */
+/* When a set is full: some tile of the same ground, or at least of its colours, or any: blank is black. */
 static u32 like(u32 set, u32 bottom) {
     const struct Tiles *s = &T->set[set];
-    s32 t = after(set, (s32)blank_of(set));
-    for (; t < end_of(set); t = after(set, t)) if ((s->key[t] ^ bottom) << 22 == 0) return (u32)t;
-    return blank_of(set);
+    u32 best = blank_of(set), alike = 0;
+    for (s32 t = after(set, (s32)best); t < end_of(set); t = after(set, t)) {
+        if (!s->key[t]) continue;
+        if ((s->key[t] ^ bottom) << 22 == 0) return (u32)t;
+        const u32 near = (s->key[t] ^ bottom) & 0xF000 ? 1 : 2;
+        if (near > alike) { alike = near; best = (u32)t; }
+    }
+    return best;
 }
+
+/* A few more rows of the map looked at for `outer`. A town like Lavender has more ground than the ground has tiles, and
+ * room among the tops: what nobody is ever in front of can go there and hide no one. */
+static void outer_scan(s32 rows) {
+    const struct VMap *const vm = VMAP;
+    const s32 w = vm->w;
+    for (; rows && T->scan <= vm->h; rows--, T->scan++) {
+        const u16 *const row = vm->map + (T->scan - 1) * w, *const south = T->scan < vm->h ? row + w : 0;
+        for (s32 x = 0; x < w; x++) {
+            const u32 m = row[x] & 0x3FF, open = m != NO_META && !(row[x] & 0xC00);
+            if (open || (south && (south[x] & 0x3FF) != NO_META && !(south[x] & 0xC00))) T->outer[m >> 5] |= 1u << (m & 31);
+        }
+    }
+    if (T->scan <= vm->h) return;
+    T->scan = 0;
+    T->tight = 1;
+    fill32(T->stamp, 0xFFFFFFFF, sizeof T->stamp);              /* all of it again, each cell in its place */
+    fill32(T->quad, 0, sizeof T->quad);
+    T->failed = T->stuck = 0;
+    T->row = 0;
+    T->behind = 32;
+    if (!VIEW->live) T->passes = 0;
+}
+#define TOPS_SPARE  12              /* tiles the tops keep for what is theirs */
 
 /* ---- cells --------------------------------------------------------------------------------- */
 
@@ -358,7 +393,12 @@ static const u8 *quads(u32 m) {
     const u16 *e = from->metatiles + k * 8;
     const u32 over = ((from->attributes[k] >> 29) & 3) != 1;    /* its top layer covers the player */
     c->meta = (u16)(m + 1);
+    const u32 inner = !over && T->tight && !(T->outer[m >> 5] >> (m & 31) & 1);
     for (u32 q = 0; q < 4; q++) {
+        if (inner && T->set[TOPS].count < end_of(TOPS) - TOPS_SPARE) {
+            const u32 up = tile_for(TOPS, e[q], e[q + 4]);
+            if (up != FULL) { c->tile[q] = VT_FIRST; c->tile[q + 4] = (u8)up; continue; }
+        }
         u32 a = tile_for(GROUND, e[q], over ? 0 : e[q + 4]);
         u32 b = over ? tile_for(TOPS, 0, e[q + 4]) : 0;
         if (b == FULL) {                                        /* one layer then; whoever walks here is not hidden */
@@ -379,6 +419,10 @@ static const u8 *quads(u32 m) {
     }
     return c->tile;
 }
+
+/* On screen, and too far down it to start on more: the next VBlank has to find us done, or the HBlank DMA runs off its
+ * table and the picture is a frame of garbage. */
+static int late(u32 line) { return VIEW->live && REG_VCOUNT - line < 160 - line; }
 
 /* Bring one row of the ring up to date, `oy` cells south of the camera; at most `most` cells of it.
  * True when it is. */
@@ -403,7 +447,7 @@ static int row_draw(s32 oy, u32 *most) {
         }
         const u32 i = (rx + (u32)ox) & 31;
         if (stamp[i] == m || stamp[i] == NO_ROOM) continue;
-        if (!*most) return 0;
+        if (!*most || late(64)) return 0;
         --*most;
         const u32 at = (ry << 7) + (i << 1);
         volatile u16 *g = (volatile u16 *)(T->set[GROUND].map + at), *t = (volatile u16 *)(T->set[TOPS].map + at);
@@ -426,6 +470,8 @@ static int row_draw(s32 oy, u32 *most) {
 /* Some rows of the ring, round and round: after a step what came into view, and at leisure all of it,
  * for the game changes the map under us (a tree cut, a gate, the next map loading). */
 static __attribute__((noinline)) void rows_draw(u32 rows, u32 cells) {
+    if (late(64)) return;
+    if (T->scan) { outer_scan(VIEW->live ? 1 : 4); return; }
     if (T->sweep) {                                             /* a bit a frame: past the next VBlank, the HBlank DMA would */
         const u32 set = --T->sweep >> 1;                        /* run off its table */
         if (T->sweep & 1) {
@@ -437,7 +483,11 @@ static __attribute__((noinline)) void rows_draw(u32 rows, u32 cells) {
         if (T->swept) {
             for (u32 i = 0; i < 1024; i++) if (T->stamp[i] == NO_ROOM) T->stamp[i] = 0xFFFF;
             T->failed = 0;
-        } else T->stuck = 1;                                    /* all are in use: not again before the next step */
+            if (!VIEW->live) T->row = T->passes = 0;            /* and they are drawn before anyone sees the ground */
+        } else {                                                /* all are in use: not again before the next step */
+            T->stuck = 1;
+            if (!T->tight) T->scan = 1;
+        }
         T->swept = 0;
         return;
     }
@@ -837,6 +887,9 @@ static void tilt_frame(u32 idle) {
         T->ry -= dy + (CAMERA[5] < 0);
         T->layout = ((const struct MapHeader *)HDR->map_header)->layout;
         T->row = 0;
+        T->scan = 0;
+        T->tight = 0;
+        fill32(T->outer, 0, sizeof T->outer);
     }
     if (!T->passes) {
         rows_draw(5, 60);
@@ -844,7 +897,7 @@ static void tilt_frame(u32 idle) {
         return;
     }
     if (!v->live) {
-        if (T->sweep) { rows_draw(0, 0); return; }
+        if (T->sweep || T->scan) { rows_draw(0, 0); return; }
         if (T->aimed++) {                                       /* before the beam is back at the top, */
             v->live = 1;
             ground_dma();

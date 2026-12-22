@@ -237,6 +237,7 @@ struct World {
     u8 blade[3];                    /* our colours for tall grass: dark, green, light */
     u32 sea, drift;                 /* the commonest metatile of open water, how far it has moved, */
     u8 sea_px[256];                 /* and its picture */
+    u8 yellow;                      /* the leaves here are, as in Berry Forest: see is_leaf() */
     u8 grass, afoot;                /* its place in `plant`, or 0; whether the player is at_foot() */
     u8 px[512] __attribute__((aligned(4)));                     /* scratch: the stack is short */
     u8 *mini;                       /* the HUD map's colour of every cell, | struct Decor.map */
@@ -298,10 +299,10 @@ static inline u32 info_at(s32 x, s32 y) {
 }
 static inline int collides(s32 x, s32 y) { return (block_at(x, y) >> 10) & 3; }
 
-/* Leaves have little blue in them, unlike the grass around a tree in its picture. */
+/* Leaves have little blue in them, unlike the grass around a tree in its picture. The Berry Forest's are yellow. */
 static int is_leaf(u32 c) {
     const s32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
-    return g > r + 1 && b * 5 <= g * 3 + 2;
+    return (g > r + 1 || (W->yellow && g + 1 >= r)) && b * 5 <= g * 3 + 2;
 }
 static int is_green(u32 c) {
     const s32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
@@ -326,7 +327,8 @@ __attribute__((minsize)) static void tree_picture(const struct Facade *f, u32 r,
         if (t >= 0 && row != have) { have = row; compose(f->meta[row], COMPOSE_FLOOR, raw); }
         for (s32 x = 0; x < 16; x++) {
             u32 c = t < 0 ? 0 : raw[v * 16 + x];
-            if (!is_leaf(W->was[c])) c = 0;
+            const u32 rgb = W->was[c];
+            if (!is_leaf(rgb) || (W->yellow && (rgb >> 5 & 31) > (rgb & 31) + 1 && rgb >> 10 > 7)) c = 0;     /* the ground's edge shows among yellow */
             if (t >= 0 && !row) {
                 s32 off = 2 * (strip * 16 + x) + 1 - wide * 16;
                 if (off < 0) off = -off;
@@ -605,8 +607,10 @@ __attribute__((minsize)) static void plant_trees(void) {
                                       {0x2A3, 0x2A0, 0x288}, {0x2A4, 0x2A1, 0x299}, {0x2A5, 0x2A2, 0x28A}};
     u8 first[4] = {0};                                          /* by width: its picture's facade, */
     u8 parts[4][2] = {{0}};                                     /* and, by depth, its first cell's */
+    W->yellow = W->shade && !leafy(0x291);
     const u32 kinds = (leafy(0x1E) && leafy(0x1D) ? 4u : 0) | (leafy(0x291) && leafy(0x2A1) ? 8u : 0);
     W->flowers = (u8)kinds;
+    if (!(kinds & 8)) W->yellow = 0;
     if (!kinds) return;
     for (s32 y = 0; y < W->h; y++)
         for (s32 x = 0; x + 1 < W->w; x++) {
@@ -887,7 +891,7 @@ __attribute__((used)) static const u8 *bake(u32 id, u32 far) {
     for (u32 x = 0; x < (far ? 8u : 16u); x++) {
         const u8 *o = W->occ + (id << 4) + (far ? x * 2 : x);
         const u32 a = o[0], b = far ? o[1] : a;
-        if (!a || !b) continue;
+        if (!(a | b)) continue;                                 /* one is enough: the other relies on it */
         const u32 hides = (a & 127) > (b & 127) ? a & 127 : b & 127;
         u8 *t = tex + x * rows, last = 0;
         u32 y = (tall - hides) >> far, end = rows;
@@ -1175,20 +1179,33 @@ static u32 ground_meta(s32 x, s32 y) {
     return W->plain != NO_META && !W->indoor && !W->cave ? W->plain : meta_at(x, y);     /* inside a building: never seen */
 }
 
+/* Whether metatile `m` is mostly grass. */
+static int verdant(u32 m) {
+    u32 n = 0;
+    compose(m, COMPOSE_FLOOR, W->px);
+    for (u32 i = 0; i < 256; i++) n += is_green(W->was[W->px[i]]);
+    return n > 128;
+}
+
+/* What trees stand on: the commonest grass beside them, for a pier may run along them; failing that, whatever is. */
 __attribute__((minsize)) static void find_lawn(void) {
     u16 *const seen = (u16 *)W->arena;                          /* nothing is baked yet */
-    fill32(seen, 0, 2048);
     W->lawn = NO_META;
-    for (u32 any = 0; any < 2 && W->lawn == NO_META; any++)     /* or failing that the commonest at all */
-    for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) {
-        if (meta_at(x, y) == NO_META || *cell(x, y) || info_at(x, y) & (any ? M_GRASS | M_WATER : M_GRASS | M_WATER | M_OVERHEAD) || plant_of(meta_at(x, y))) continue;
-        u32 beside = any;
-        for (s32 k = 0; k < 4; k++) {
-            const u32 id = *cell(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3));
-            beside |= id && id < END_CELL && W->part[id].wide;
+    for (u32 pass = 0; pass < 3 && W->lawn == NO_META; pass++) {        /* or the commonest at all */
+        const u32 any = pass == 2;
+        fill32(seen, 0, 2048);
+        for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) {
+            if (meta_at(x, y) == NO_META || *cell(x, y) || info_at(x, y) & (any ? M_GRASS | M_WATER : M_GRASS | M_WATER | M_OVERHEAD) || plant_of(meta_at(x, y))) continue;
+            u32 beside = any;
+            for (s32 k = 0; k < 4; k++) {
+                const u32 id = *cell(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3));
+                beside |= id && id < END_CELL && W->part[id].wide;
+            }
+            const u32 m = meta_at(x, y);
+            if (!beside || seen[m] == 0xFFFF) continue;
+            if (!pass && !seen[m] && !verdant(m)) { seen[m] = 0xFFFF; continue; }
+            if (++seen[m] > (W->lawn == NO_META ? 0 : seen[W->lawn])) W->lawn = m;
         }
-        const u32 m = meta_at(x, y);
-        if (beside && ++seen[m] > (W->lawn == NO_META ? 0 : seen[W->lawn])) W->lawn = m;
     }
 }
 
@@ -2071,6 +2088,16 @@ static void cast_all(struct Hot *h) {
     const CastFn ray = (CastFn)HOT(cast);
     const SpanFn between = (SpanFn)HOT(span);
     struct Faces *a = &h->faces[0], *b = &h->faces[1];
+    struct Run *const r = h->shared;
+    r->level = h->horizon << 8;
+    r->eye = h->eye;
+    r->dv_scale = h->dv_scale;
+    r->rows = h->rows;
+    r->horizon = h->horizon;
+    r->reach = h->reach;
+    r->h = h;
+    r->texture = h->texture;
+    r->roof = h->roof;
     dma_copy(IWRAM3, __roof_start, __roof_end);
     ray(h, 0, a);
     for (u32 col = 0; col < COLS; col += 8) {
@@ -2128,7 +2155,7 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
         if ((u32)x < (u32)W->w && (u32)y < (u32)W->h) W->mini[y * W->w + x] |= 0x80;
     }
 
-    u32 shared[LOOK_WORDS];
+    struct Run shared;
     struct Hot hot, *const h = &hot;                            /* the stack is IWRAM too */
     const HotFn floor_ = (HotFn)(HDR->iwram2 + ((u32)hot_floor - (u32)__floor_start));
     const ColumnsFn columns = (ColumnsFn)DRAW(draw_columns);
@@ -2136,7 +2163,7 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
     h->recip30 = (void *)(IWRAM3 + ((u32)recip30 - (u32)__roof_start));
     h->aim = (void *)(ASIDE + ((u32)hot_aim - (u32)__aside_start));
     h->murky = W->cave;
-    h->shared = shared;
+    h->shared = &shared;
     h->recip30_aside = (void *)(ASIDE + ((u32)recip30_aside - (u32)__aside_start));
     h->roof = (void *)(IWRAM3 + ((u32)hot_roof - (u32)__roof_start));
     h->march = (void *)(IWRAM3 + ((u32)march - (u32)__roof_start));

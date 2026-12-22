@@ -88,161 +88,470 @@ draw_column:
 
 @ void draw_columns(const struct Hit *hits, const u8 *counts, u32 columns, u32 bytes)
 @ Each column has `bytes` of hits, nearest first; draw them farthest first. Texel 0 is transparent.
-@ 9 cycles a row, 10 when shaded.
-    .macro  rows shaded, n
-1:  subs    r7, r7, #\n
-    blt     2f
-    .rept \n
-    ldrb    r12, [r4, r5, lsr #24]
-    add     r5, r5, r6
+@ A texel is mostly several rows tall: it is read once, when the position's fraction carries into the next. 5 cycles a
+@ row and 4 a texel, 1 more a row when shaded; where texels are passed over, 11 a row.
+    .macro  rows shaded
+    .irp    n, 0, 1, 2, 3
     cmp     r12, #0
     .if \shaded
-    addne   r12, r12, r8
-    strbne  r12, [lr, #(240 * ((. - 1b - 8) / 20))]
+    addne   r3, r12, r8
+    strbne  r3, [lr, #(240 * \n)]
     .else
-    strbne  r12, [lr, #(240 * ((. - 1b - 8) / 16))]
+    strbne  r12, [lr, #(240 * \n)]
     .endif
+    adds    r5, r5, r6
+    ldrbcs  r12, [r4, #1]!
     .endr
-    add     lr, lr, #(240 * \n)
-    b       1b
-2:  adds    r7, r7, #\n
-    beq     hit_next
-3:  ldrb    r12, [r4, r5, lsr #24]
-    add     r5, r5, r6
-    cmp     r12, #0
-    addne   r12, r12, r8
-    strbne  r12, [lr]
-    add     lr, lr, #240
-    subs    r7, r7, #1
-    bne     3b
-    b       hit_next
+    add     lr, lr, #(240 * 4)
     .endm
 
     .global draw_columns
     .type draw_columns, %function
 draw_columns:
-    push    {r4-r11, lr}
-    mov     r11, #20                @ sizeof(struct Hit)
+    push    {r3-r11, lr}
 next_column:
     ldrb    r9, [r1], #1
-    mla     r10, r9, r11, r0        @ past the last hit
+    add     r10, r9, r9, lsl #2     @ sizeof(struct Hit) is 20
+    add     r10, r0, r10, lsl #2    @ past the last hit
+    ldr     r3, [sp]
     add     r0, r0, r3
 hit_next:
     subs    r9, r9, #1
     blt     column_done
     ldr     lr, [r10, #-20]!
     ldmib   r10, {r4-r7}            @ tex, v, dv, rows | shade << 16
-    movs    r8, r7, lsr #16
+    mov     r8, r7, lsr #16
     bic     r7, r7, r8, lsl #16
+    cmp     r6, #1 << 24
+    bhs     far_rows
+    add     r4, r4, r5, lsr #24
+    mov     r5, r5, lsl #8
+    mov     r6, r6, lsl #8
+    ldrb    r12, [r4]
+    rsb     r3, r7, #0              @ the first time round less than four, or all of them
+    ands    r3, r3, #3
+    add     r7, r7, r3
+    sub     lr, lr, r3, lsl #8      @ rows before the first
+    add     lr, lr, r3, lsl #4
+    cmp     r8, #0
     bne     shaded_rows
-    rows    0, 8
+    add     pc, pc, r3, lsl #4      @ four instructions a row
+    nop
+1:  rows    0
+    subs    r7, r7, #4
+    bgt     1b
+    b       hit_next
 shaded_rows:
-    rows    1, 4
+    add     r3, r3, r3, lsl #2      @ five
+    add     pc, pc, r3, lsl #2
+    nop
+1:  rows    1
+    subs    r7, r7, #4
+    bgt     1b
+    b       hit_next
+far_rows:
+    ldrb    r12, [r4, r5, lsr #24]
+    add     r5, r5, r6
+    cmp     r12, #0
+    addne   r12, r12, r8
+    strbne  r12, [lr]
+    add     lr, lr, #240
+    subs    r7, r7, #1
+    bne     far_rows
+    b       hit_next
 column_done:
     subs    r2, r2, #1
     bne     next_column
+    pop     {r3-r11, lr}
+    bx      lr
+
+@ u32 place_run(struct Run *r): one face over some columns. Offsets are struct Run's (its struct FaceLook comes first) and
+@ struct Column's.
+@ r4 d, r5 size, r6 u, r7 column, r8 its first byte, r9 the run, r10 the row of the wall's top (24.8)
+    .equ    L_STRIP, 12
+    .equ    L_ROOF, 20
+    .equ    L_HEIGHT, 24
+    .equ    L_WALL, 28
+    .equ    L_EAVE, 32
+    .equ    L_FULL, 36
+    .equ    L_FAR, 40
+    .equ    L_SHADE, 44
+    .equ    L_SKIN, 56
+    .equ    L_LAST, 60
+    .equ    L_OTHER, 64
+    .equ    L_WHOLE, 68
+    .equ    R_D, 72
+    .equ    R_WIDTH, 92
+    .equ    R_STEPS, 116
+    .equ    R_TEXELS, 132
+    .equ    R_STRIDE, 136
+    .equ    R_TEX, 140
+    .equ    R_FIRST, 144
+    .equ    R_RIDGE, 148
+    .equ    R_RSIZE, 152
+    .equ    R_DR, 156
+    .equ    R_DRS, 160
+    .equ    R_DV, 164
+    .equ    R_ROWS, 168
+    .equ    R_HORIZON, 172
+    .equ    R_REACH, 176
+    .equ    R_H, 180
+    .equ    R_TEXTURE, 184
+    .equ    R_ROOF, 188
+    .equ    R_DONE, 192
+    .equ    R_KEPT, 196
+    .equ    C_LIMIT, 8
+    .equ    C_FLOOR, 12
+    .equ    C_ZDIST, 14
+    .equ    C_CLIP, 16
+    .equ    C_ZCLIP, 17
+    .equ    C_DONE, 18
+    .equ    C_GAP, 19
+
+    .section .hot.place, "ax", %progbits
+    .align 2
+    .global place_run
+    .type place_run, %function
+place_run:
+    push    {r4-r11, lr}
+    mov     r9, r0
+    mov     r1, #0
+    str     r1, [r9, #R_DONE]
+    add     r0, r0, #R_D
+    ldmia   r0, {r4-r8}
+.Lplace:
+    ldrb    r1, [r7, #C_DONE]
+    ldr     r0, [r7, #C_LIMIT]
+    cmp     r1, #0
+    bne     .Lbeside
+    cmp     r4, r0
+    bge     .Lfull
+    add     r12, r9, #R_WIDTH
+    ldmia   r12, {r0-r3, r11, lr}   @ width, wrap, occ, level, eye, front
+    cmp     r6, r0
+    bhs     .Lbeside                @ a tree
+    and     r1, r1, r6, lsr #8      @ texels across the whole of it
+    mul     r12, r5, r11
+    add     r3, r3, r12, asr #8     @ the ground there, 24.8
+    mul     r12, r5, lr
+    sub     r10, r3, r12
+    ldr     r12, [r9, #L_SKIN]
+    mov     r11, r1                 @ across its wall
+    cmp     r12, #0
+    mov     lr, r1, lsr #4          @ which metatile
+    bne     .Lskin
+.Lskinned:
+    ldrb    r2, [r2, r1]
+    ldrb    r12, [r7, #C_GAP]       @ nothing shows from here down: a gap is under what hides the rest
+    cmp     r12, #0
+    ldrbeq  r12, [r7, #C_CLIP]
+    add     r0, r9, #R_KEPT
+    stmia   r0, {r1-r3, r12}
+
+    add     r0, r3, #128
+    mov     r0, r0, asr #8
+    cmp     r0, r12
+    movgt   r0, r12
+    add     r1, r10, #127
+    movs    r1, r1, asr #8          @ first row,
+    movmi   r1, #0
+    subs    r0, r0, r1              @ and how many
+    ble     .Lhide
+    ldmia   r7, {r2, r12}
+    cmp     r2, r12
+    beq     .Lfull                  @ no room to draw it, so it may not hide anything either
+    ldr     r12, [r9, #L_STRIP]
+    cmp     r12, lr
+    bne     .Lstrip
+.Lstripped:
+    ldr     r3, [r9, #R_DV]
+    mov     r12, r4, lsr #4
+    mul     r3, r12, r3
+    mov     r12, r1, lsl #8
+    add     r12, r12, #128
+    sub     r12, r12, r10
+    mov     r2, r3, lsr #12
+    mul     r2, r12, r2             @ the first row's texel, 8.24
+    mov     r3, r3, lsr #4          @ and from one row to the next
+    sub     r0, r0, #1
+    mla     r12, r3, r0, r2
+    ldr     lr, [r9, #R_TEXELS]
+1:  cmp     r12, lr                 @ rounding past the last texel: from a little higher up, or the last row stays bare
+    blo     2f
+    sub     r12, r12, lr
+    cmp     r2, r12
+    subhi   r2, r2, r12
+    subhi   r2, r2, #1
+    bhi     2f
+    add     r12, r12, lr
+    sub     r12, r12, r3
+    subs    r0, r0, #1
+    bpl     1b
+    b       .Lhide
+2:  ldr     r12, [r9, #L_FAR]
+    and     lr, r11, #15
+    mov     lr, lr, lsr r12
+    mov     r11, r3, lsr r12
+    mov     r3, r2, lsr r12
+    ldr     r12, [r9, #R_STRIDE]
+    ldr     r2, [r9, #R_TEX]
+    mla     r2, lr, r12, r2
+    ldr     r12, [r9, #L_SHADE]
+    add     r0, r0, #1
+    orr     r12, r12, r0
+    rsb     r1, r1, r1, lsl #4
+    add     r1, r8, r1, lsl #4
+    ldr     r0, [r7]
+    stmia   r0!, {r1-r3, r11, r12}  @ struct Hit
+    str     r0, [r7]
+.Lhide:
+    add     r0, r9, #R_KEPT
+    ldmia   r0, {r1-r3, r12}
+    cmp     r2, #0
+    beq     .Lbeside
+    ldr     r0, [r9, #L_ROOF]
+    and     r11, r2, #127           @ what hides the rest: how high,
+    mov     lr, r4, lsr #8          @ how far
+    cmp     r0, #0
+    ldrne   r0, [r9, #L_WALL]
+    cmpne   r11, r0
+    bhi     .Lroof                  @ not taken on 0 = 0
+    mul     r0, r5, r11
+    sub     r0, r3, r0, lsr #4
+.Lroofed:
+    add     r0, r0, #255
+    movs    r0, r0, asr #8          @ the first row it hides
+    movmi   r0, #0
+    ldrh    r1, [r7, #C_ZDIST]
+    add     r1, r1, #1
+    cmp     r1, #0x10000
+    bne     3f
+    mov     r1, r4, lsr #8
+    strh    r1, [r7, #C_ZDIST]
+    ldr     r1, [r9, #R_ROWS]
+    cmp     r0, r1
+    movle   r1, r0
+    strb    r1, [r7, #C_ZCLIP]
+3:  tst     r2, #0x80               @ OCC_GAP
+    bne     .Lgap
+    cmp     r0, r12
+    bge     4f
+    ldr     r2, [r9, #R_HORIZON]
+    ldrb    r1, [r7, #C_GAP]
+    cmp     r1, #0
+    strbne  r0, [r7, #C_GAP]
+    cmp     r0, r2                  @ the floor still shows over anything lower than the eye, and under a gap
+    bgt     4f
+    mov     r1, #0
+    strb    r1, [r7, #C_GAP]
+    ldrsh   r1, [r7, #C_FLOOR]
+    cmp     r1, r2
+    bne     4f
+    ldr     r2, [r9, #R_ROWS]
+    add     r3, r3, #128
+    mov     r3, r3, asr #8
+    cmp     r3, r2
+    movgt   r3, r2
+    suble   r3, r3, #3              @ under the wall's edge, which rounding may leave short
+    suble   r3, r3, r5, asr #14
+    strh    r3, [r7, #C_FLOOR]
+4:  ldrb    r1, [r7, #C_CLIP]
+    cmp     r0, r1
+    bge     5f
+    strb    r0, [r7, #C_CLIP]
+    ldr     r1, [r9, #R_REACH]
+    add     r1, r1, r11, lsl #1
+    ldrh    r1, [r1]
+    mul     r3, r1, lr
+    ldrb    r1, [r7, #C_GAP]
+    ldr     r2, [r7, #C_LIMIT]
+    cmp     r1, #0
+    beq     6f
+    cmp     r3, r4, lsl #1          @ about where one sees the ground through it
+    movlt   r3, r4, lsl #1
+6:  cmp     r3, r2
+    strlt   r3, [r7, #C_LIMIT]
+5:  ldr     r1, [r7, #C_CLIP]
+    tst     r1, #0xFF
+    tsteq   r1, #0xFF000000         @ the gap
+    beq     .Lfull
+.Lbeside:
+    add     r12, r9, #R_STEPS
+    ldmia   r12, {r0-r3}
+    add     r7, r7, #20
+    add     r8, r8, #2
+    add     r4, r4, r0
+    add     r5, r5, r1
+    add     r6, r6, r2
+    cmp     r7, r3
+    bne     .Lplace
+    ldr     r0, [r9, #R_DONE]
     pop     {r4-r11, lr}
     bx      lr
+.Lfull:
+    mov     r1, #1
+    strb    r1, [r7, #C_DONE]
+    ldr     r0, [r9, #R_DONE]
+    add     r0, r0, #1
+    str     r0, [r9, #R_DONE]
+    b       .Lbeside
+.Lgap:
+    ldrb    r1, [r7, #C_CLIP]
+    ldr     r2, [r9, #R_HORIZON]
+    cmp     r1, r2
+    strbgt  r12, [r7, #C_GAP]
+    b       4b
+.Lskin:
+    mov     r0, r12, lsr #8
+    and     r0, r0, #15
+    eor     r11, r11, r0
+    ldr     r0, [r9, #L_LAST]
+    sub     r0, r0, r11
+    cmp     r11, r0
+    movhi   r11, r0
+    mov     r0, r12, lsr #16
+    and     r0, r0, #15
+    cmp     r11, r0
+    movhi   r11, r0
+    eor     r11, r11, r12, lsr #24
+    ldr     lr, [r9, #L_OTHER]
+    ldr     r0, [r9, #L_WHOLE]
+    cmp     r0, #0
+    movne   r1, r11                 @ else only the wall is another's: the roof goes on
+    b       .Lskinned
+.Lstrip:
+    str     lr, [r9, #L_STRIP]
+    push    {r0, r1}
+    ldr     r0, [r9, #R_H]
+    mov     r1, r9
+    mov     r2, lr
+    ldr     r3, [r9, #R_TEXTURE]
+    mov     lr, pc
+    bx      r3
+    ldr     r1, [r9, #L_EAVE]
+    add     r0, r0, r1
+    str     r0, [r9, #R_TEX]
+    pop     {r0, r1}
+    b       .Lstripped
+.Lroof:                             @ of the lower rows it is the wall that hides, or the roof up to its ridge
+    ldr     r0, [r9, #R_H]
+    mov     r1, r9
+    mov     r2, #0
+    ldr     r3, [r9, #R_TEXTURE]
+    mov     lr, pc
+    bx      r3
+    mov     r3, r0
+    ldr     r12, [r9, #R_FIRST]
+    sub     r12, r8, r12
+    mov     r11, r12, lsr #1        @ how many columns on
+    ldr     r0, [r9, #R_DRS]
+    ldr     r1, [r9, #R_RSIZE]
+    mla     r0, r11, r0, r1
+    ldr     r1, [r9, #R_KEPT]
+    mov     r2, r8
+    push    {r0-r3}                 @ rsize, u, at, tex
+    ldr     r0, [r9, #R_H]
+    mov     r1, r7
+    mov     r2, r9
+    mov     r3, r10
+    ldr     r12, [r9, #R_ROOF]
+    mov     lr, pc
+    bx      r12
+    add     sp, sp, #16
+    ldr     r1, [r9, #R_DR]
+    ldr     r2, [r9, #R_RIDGE]
+    mla     lr, r11, r1, r2
+    mov     lr, lr, lsr #8
+    add     r3, r9, #R_KEPT
+    ldmia   r3, {r1-r3, r12}
+    str     r0, [r9, #R_KEPT]       @ the texel is done with
+    ldr     r11, [r9, #L_WALL]
+    mvn     r1, #0x80000000         @ no roof in sight
+    cmp     r0, r1
+    beq     7f
+    and     r0, r2, #127
+    ldr     r1, [r9, #L_FULL]
+    cmp     r0, r1
+    ldrhs   r1, [r9, #L_ROOF]
+    blo     7f
+    add     r11, r11, r1, lsl #3
+    ldr     r1, [r9, #L_HEIGHT]
+    rsb     r1, r0, r1, lsl #4      @ of its ragged top so much is bare, at most as many rows of so many texels:
+    ldr     r0, [r9, #R_KEPT]       @ the ridge's row
+    sub     r12, r10, r0
+    mul     r1, r12, r1
+    add     r0, r0, r1, asr #4      @ what is behind shows that far down
+    ldr     r12, [r9, #(R_KEPT + 12)]
+    b       .Lroofed
+7:  mov     r0, r10
+    mov     lr, r4, lsr #8
+    b       .Lroofed
 
     .section .floor.spans, "ax", %progbits
     .align 2
 
 @ void floor_near_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u32 count)
-@ uv packs v (high half) and u (low half) as 5.11 tiles, wrapping at the 32-tile window.
-    .global floor_near_span
-    .type floor_near_span, %function
-floor_near_span:
-    push    {r4-r9, lr}
-    ldr     r4, [sp, #28]           @ duv
-    ldr     r5, [sp, #32]           @ count
-    mov     r6, #0x1F
-    mov     r7, #0xF0
-    mov     r8, #0x0F
-1:  subs    r5, r5, #2
-    blt     2f
-    .rept 2
-    and     r12, r6, r3, lsr #11    @ tile x
-    mov     lr, r3, lsr #27         @ tile y
-    orr     r12, r12, lr, lsl #5
-    ldrb    r12, [r2, r12]          @ slot
-    and     lr, r7, r3, lsr #19     @ texel y << 4
-    orr     r12, lr, r12, lsl #8
-    and     lr, r8, r3, lsr #7      @ texel x
-    orr     r12, r12, lr
-    ldrb    r12, [r1, r12]
+@ uv packs v (high half) and u (low half) as 5.11 tiles, wrapping at the 32-tile window. One mask takes the same bits of
+@ both, and adding u's to them higher up puts the two side by side: the tile's at bit 22, the texel's under bit 27.
+    .macro  texel fold, low, size
+    and     r12, r6, r3
+    orr     r12, r12, r12, lsl #11
+    ldrb    r12, [r2, r12, lsr #22] @ slot
+    and     lr, r7, r3
+    orr     lr, lr, lr, lsl #\fold
+    add     r12, r1, r12, lsl #\size
+    ldrb    r12, [r12, lr, lsr #\low]
     add     r3, r3, r4
+    .endm
+    .macro  span name, times, mask, fold, low, size
+    .global \name
+    .type \name, %function
+\name:
+    push    {r4-r7, lr}
+    add     r12, sp, #20
+    ldmia   r12, {r4, r5}           @ duv, count
+    ldr     r6, .Ltiles
+    ldr     r7, .L\name
+    rsb     r12, r5, #0             @ the first time round only what is over
+    ands    r12, r12, #(\times - 1)
+    add     r12, r12, r12, lsl #3   @ nine instructions each
+    add     pc, pc, r12, lsl #2
+.L\name:
+    .word   \mask
+1:
+    .rept   \times
+    texel   \fold, \low, \size
     strb    r12, [r0], #2
     .endr
-    b       1b
-2:  adds    r5, r5, #2
-    beq     4f
-3:  and     r12, r6, r3, lsr #11
-    mov     lr, r3, lsr #27
-    orr     r12, r12, lr, lsl #5
-    ldrb    r12, [r2, r12]
-    and     lr, r7, r3, lsr #19
-    orr     r12, lr, r12, lsl #8
-    and     lr, r8, r3, lsr #7
-    orr     r12, r12, lr
-    ldrb    r12, [r1, r12]
-    add     r3, r3, r4
-    strb    r12, [r0], #2
-4:  pop     {r4-r9, lr}
+    subs    r5, r5, #\times
+    bgt     1b
+    pop     {r4-r7, lr}
     bx      lr
+    .endm
+    span    floor_near_span, 4, 0x07800780, 12, 19, 8
+.Ltiles:
+    .word   0xF800F800
 
-@ The same for rows so near that a texel is over four pixels wide: `count` pairs of columns, on a
+@ The same with 8x8-texel slots.
+    span    floor_far_span, 2, 0x07000700, 13, 21, 6
+
+@ The same as floor_near_span for rows so near that a texel is over four pixels wide: `count` pairs of columns, on a
 @ word boundary.
     .global floor_wide_span
     .type floor_wide_span, %function
 floor_wide_span:
-    push    {r4-r9, lr}
-    ldr     r4, [sp, #28]
-    ldr     r5, [sp, #32]
-    mov     r6, #0x1F
-    mov     r7, #0xF0
-    mov     r8, #0x0F
-1:  and     r12, r6, r3, lsr #11
-    mov     lr, r3, lsr #27
-    orr     r12, r12, lr, lsl #5
-    ldrb    r12, [r2, r12]
-    and     lr, r7, r3, lsr #19
-    orr     r12, lr, r12, lsl #8
-    and     lr, r8, r3, lsr #7
-    orr     r12, r12, lr
-    ldrb    r12, [r1, r12]
-    add     r3, r3, r4
+    push    {r4-r7, lr}
+    add     r12, sp, #20
+    ldmia   r12, {r4, r5}
+    ldr     r6, .Ltiles
+    ldr     r7, .Lfloor_near_span
+1:  texel   12, 19, 8
     orr     r12, r12, r12, lsl #8
     orr     r12, r12, r12, lsl #16
     str     r12, [r0], #4
     subs    r5, r5, #1
     bne     1b
-    pop     {r4-r9, lr}
-    bx      lr
-
-@ The same as floor_near_span with 8x8-texel slots.
-    .global floor_far_span
-    .type floor_far_span, %function
-floor_far_span:
-    push    {r4-r9, lr}
-    ldr     r4, [sp, #28]
-    ldr     r5, [sp, #32]
-    mov     r6, #0x1F
-    mov     r7, #0x38
-    mov     r8, #0x07
-1:  and     r12, r6, r3, lsr #11
-    mov     lr, r3, lsr #27
-    orr     r12, r12, lr, lsl #5
-    ldrb    r12, [r2, r12]
-    and     lr, r7, r3, lsr #21
-    orr     r12, lr, r12, lsl #6
-    and     lr, r8, r3, lsr #8
-    orr     r12, r12, lr
-    ldrb    r12, [r1, r12]
-    add     r3, r3, r4
-    strb    r12, [r0], #2
-    subs    r5, r5, #1
-    bne     1b
-    pop     {r4-r9, lr}
+    pop     {r4-r7, lr}
     bx      lr
 
 @ The live camera's (kanto3d-tilt.h), alone in its section because it runs from the stack: a map tile's

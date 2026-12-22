@@ -286,6 +286,31 @@ def test_kanto3d_first_person_roofs_lean_back_over_an_upright_front():
     assert not {column[0], column[5]} & {0x021F - i for i in range(1, 5)}       # and sky over it
 
 
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_paints_every_pixel():
+    """What rounding, or a roof with a ragged top, left to nobody showed the picture before."""
+    fresh, seen = 0xFF, []
+
+    def town(uc, head):
+        _house(uc, head)
+        uc.mem_write(head[5] + 0x10, struct.pack("<hh", 8, 8))
+        uc.mem_write(0x02025000, struct.pack("<hh", 1, 1))
+        town.uc = uc
+
+    def keys(n):
+        if n % 4 == 2 and n not in seen:                        # both pages; the next but one is all new
+            seen.append(n)
+            for page in (0x06000000, 0x0600A000):
+                town.uc.mem_write(page, bytes([fresh]) * (240 * 80))
+        return 0x0008 if n >= 60 else 0x0050 if n < 30 else 0x0040 if n < 45 else 0x0020
+
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), keys, town=town)
+    assert len(seen) > 10
+    for n in seen[:-1]:
+        for _, page, _ in pages[n + 1:n + 4]:
+            assert not [(x, y) for y in range(80) for x in range(0, 240, 2) if page[240 * y + x] == fresh]
+
+
 def _house_with_a_door(at, facing):
     """A `_house` with walls of colour 3, a post of colour 7 at either end and a door of colour 5, seen by a player
     `at` a place, `facing` a way. The west post stands two pixels off the edge of its tile."""

@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 72 KiB, 18 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 73 KiB, 19 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -315,7 +315,10 @@ dialogue work under it. It goes flat by itself while something needs what it bor
 it holds, a scanline effect on DMA0 (the circle of light in a dark cave), and a field move's cut-in or
 a script's Pokemon picture, both unpacked to `gDecompressionBuffer`. It returns when the script lets go of the player.
 Map tiles that make the same picture share one: Lavender Town has more combinations than the 227 an affine
-background has room for, and showed black patches before.
+background has room for. Where they run out, the metatiles nobody can stand on or in front of go to the other
+background, which has 144; the start then takes 125 frames instead of 83. A tile that still finds no room looks like
+one with the same number, else with the same palette, and is never black. Drawing a row of tiles stops 64 lines before the
+HBlank DMA needs its table; when it did not, single frames of garbage showed in Saffron and Lavender Town.
 
 **First person** (`kanto3d.c`). Doors, stairs, exit mats and map edges are walked through by the 2D game,
 out of sight: the last picture stays up across a map edge, the screen stays black through a door, and 3D
@@ -333,7 +336,8 @@ first column that is only wall, that column stretched along the side, and the ti
 column is the one whose colours are most common in the tile and change least sideways; green ones do not count, and grass at the foot of that column is painted over with the wall above it. A back has
 its two end tiles, and the west one's column between them, so it has no door and no windows. Hedges and other
 pictures with holes, fences, trees and furniture keep their own picture on every side, and so does the flyover.
-Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
+Trees are whole pictures that face the viewer, with their shade on the ground, the yellow ones of Berry Forest too; what
+is under them is the grass found beside trees, not the pier or the paving next to one; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
 
@@ -351,6 +355,9 @@ side; the roof over Vermilion's quay is over the path; Celadon's fountain is one
 outdoors, in caves and on Mt. Ember, is a wall two metatiles high, three where more rock is behind it, with the same face
 on every side and a top that leans back. The bushes of Celadon's gym stand one by one. The tiles of a doorway do not count as
 ground, or the walls that share its bricks would have holes.
+
+A column of the picture has room for six pieces of wall. One that finds none hides nothing either, and a roof with a
+ragged top hides only from where it is solid: a row that nobody draws would show the picture before.
 
 Floors have 54 textures. The metatiles nearest to the player get them, and farther ones share that of the
 closest colour, dealt again every three steps; Vermilion has up to 118 kinds within 16 tiles. The versions
@@ -406,7 +413,20 @@ The stack must stay above the sound driver: an earlier build with larger stack b
 English cartridges only, whose variables sit `0xB0` higher. Another froze in Pewter City when the compiler gave the
 entry point and first person a frame each; the views are `noinline` now, and a test limits the depth.
 
-Measured 2026-12-22 on this version, in mGBA with `swi 0x48` added, with a copy of the save from the console run below:
+Measured 2026-12-22 on this version, in mGBA only, on French FireRed, against the version before:
+
+- First person on 59 places in four directions: 39.2 to 42.7 pages a second, worst 19 to 23. A page takes 414,000 cycles
+  for 456,000. The loop that places the columns of a wall is in assembly now (`place_run`), a texel of a wall is read
+  once for all the rows it covers, and a floor's takes two instructions less.
+- Pixels nobody painted, found by filling both pages with a colour not in use: 157 in 7 of these 236 views, and 251 in 20
+  of 576 along random walks; none in either now (236 and 582 views).
+- Tilt on eight maps, standing and walking: Lavender Town had 72 and 157 frames with black patches, none now. The black
+  round the harbour of Cinnabar is the map's edge.
+- The flyover's speed is the same, 20.7 pages a second on 30 maps.
+- The lowest the stack was seen is `0x03007768`, `0x0300765C` before.
+- This version has not been on a console.
+
+Measured the same day on the version before it, in mGBA with `swi 0x48` added, with a copy of the save from the console run below:
 
 - A wild battle on 108 maps of groups 1 to 3, random keys until one starts, then A until it ends: the picture was
   taken and shown, and the player was back in the field, on all of them. On 66 more no battle came in 2500 frames.
@@ -420,9 +440,9 @@ Measured 2026-12-22 on this version, in mGBA with `swi 0x48` added, with a copy 
   about five frames of garbage: the search for room took several frames in the V-blank interrupt, and the HBlank DMA ran
   off its table. It is spread over frames now and not repeated before the next step. The first frame of every swoop
   had a garbled top, for the scanline table was made after the V-blank had begun; it is made a frame earlier.
-- This version has not been on a console.
+- That version has not been on a console.
 
-Measured the same day on the version before it, in mGBA only:
+Measured the same day on the version before that, in mGBA only:
 
 - First person on 150 places, against the version before: 39.5 to 37.1 pages a second, worst 22 to 20.5. 54 are slower by more
   than two; the most is a place in Mt. Moon, 35.5 to 23.5. Walls seen under trees cost five pages a second until

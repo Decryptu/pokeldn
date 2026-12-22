@@ -29,8 +29,11 @@ static inline __attribute__((always_inline)) int emit(struct Hit *hit, u32 dv, s
     if (y < 0) y = 0;
     s32 n = end - y;
     if (n <= 0) return 0;
-    const u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
-    while (n && v + (u32)(n - 1) * dv >= texels << 24) n--;         /* rounding past the last texel */
+    u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
+    for (u32 past; n && (past = v + (u32)(n - 1) * dv) >= texels << 24; n--) {      /* rounding past the last texel: */
+        past -= (texels << 24) - 1;
+        if (v >= past) { v -= past; break; }                    /* from a little higher up, or the last row stays bare */
+    }
     hit->dst = at + y * STRIDE;
     hit->tex = tex;
     hit->v = v >> half;
@@ -39,42 +42,31 @@ static inline __attribute__((always_inline)) int emit(struct Hit *hit, u32 dv, s
     return n;
 }
 
-/* A column of the picture while faces are added to it, nearest first. */
-struct Column {                     /* one while its faces come in, nearest first */
-    struct Hit *hit, *end;
-    s32 limit;                      /* nothing farther can show */
-    s16 floor_top;
-    u16 zdist;
-    u8 clip, zclip, done, gap;
-};
-_Static_assert(sizeof(struct Column) == 20, "eight are in the third block");
+/* place_run() is in assembly and has these by number. */
+#define AT(s, f, n) _Static_assert(__builtin_offsetof(struct s, f) == n, #s "." #f " moved: see kanto3d-spans.s")
+AT(FaceLook, strip, 12); AT(FaceLook, roof, 20); AT(FaceLook, height, 24); AT(FaceLook, wall, 28); AT(FaceLook, eave, 32);
+AT(FaceLook, full, 36); AT(FaceLook, far, 40); AT(FaceLook, shade, 44); AT(FaceLook, skin, 56); AT(FaceLook, last, 60);
+AT(FaceLook, other, 64); AT(FaceLook, whole, 68);
+AT(Run, d, 72); AT(Run, width, 92); AT(Run, dd, 116); AT(Run, texels, 132); AT(Run, stride, 136); AT(Run, tex, 140);
+AT(Run, first, 144); AT(Run, ridge, 148); AT(Run, rsize, 152); AT(Run, dr, 156); AT(Run, drs, 160); AT(Run, dv_scale, 164);
+AT(Run, rows, 168); AT(Run, horizon, 172); AT(Run, reach, 176); AT(Run, h, 180); AT(Run, texture, 184); AT(Run, roof, 188);
+AT(Run, full, 192); AT(Run, kept, 196);
+AT(Column, limit, 8); AT(Column, floor_top, 12); AT(Column, zdist, 14); AT(Column, clip, 16); AT(Column, zclip, 17);
+AT(Column, done, 18); AT(Column, gap, 19); AT(Hit, dst, 0); AT(Hit, tex, 4); AT(Hit, v, 8); AT(Hit, dv, 12); AT(Hit, rows, 16);
+#undef AT
 
 _Static_assert(ROOF_BYTES + 8 * sizeof(struct Column) + 2 * MAX_FACES * 4 + 5 * sizeof(struct Faces) <= IWRAM3_BYTES, "the third block");
 
 typedef char face_size[sizeof(struct Face) == 28 ? 1 : -1];
 
-/* What all columns of one face share. */
-struct Look {
-    const u8 *occ, *tex;
-    u32 id, strip;
-    u32 front, roof, height;        /* rows of metatiles */
-    u32 wall, eave, full;           /* texels: the front's, over it in `tex`, all but the ragged top */
-    u32 far, shade;
-    u32 width;                      /* u ends here */
-    u32 wrap;                       /* and starts over past this many texels */
-    u32 skin, last;                 /* SKIN(), the wall's last texel */
-    u32 other, whole;               /* how much farther on its picture is; whether the roof goes with it */
-};
-_Static_assert(sizeof(struct Look) <= LOOK_WORDS * 4, "what explore() has for it");
-
 /* What is in .aside runs from VRAM, at half the speed. */
-__attribute__((section(".aside"), noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
+__attribute__((section(".aside"), noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct FaceLook *l, u32 strip) {
     const u8 *tex = h->tex[(l->id + strip) * 2 + l->far];
     return tex ? tex : h->bake(l->id + strip, l->far);
 }
 
 /* How long a wall with a SKIN() is, if it is a west or an east side: from its near end, where u is 0, to the other. */
-__attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, const struct Face *f, struct Look *l) {
+__attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
     l->last = 0xFFF;
     l->other = (l->skin & 255) - l->id;
     l->whole = !l->other || l->skin >> 16 & 15;
@@ -87,7 +79,7 @@ __attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, c
     l->width = cells << 12;
 }
 
-__attribute__((section(".aside"), minsize)) void hot_look(const struct Hot *h, const struct Face *f, struct Look *l) {
+__attribute__((section(".aside"), minsize)) void hot_look(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
     const u32 id = f->id, shape = h->shape[id];
     l->id = id;
     l->strip = 0xFF;
@@ -108,17 +100,15 @@ __attribute__((section(".aside"), minsize)) void hot_look(const struct Hot *h, c
 }
 
 /* A building's roof over its front. Whether it hides what is behind up to its ridge, whose row goes to `ridge`. */
-__attribute__((section(".roof"), minsize)) s32 hot_roof(const struct Hot *h, struct Column *c, const struct Look *l, s32 top, s32 rsize, u32 u,
+__attribute__((section(".roof"), minsize)) s32 hot_roof(const struct Hot *h, struct Column *c, const struct FaceLook *l, s32 top, s32 rsize, u32 u,
                                                          u8 *at, const u8 *tex) {
     const u32 crest = ((l->front << 1) + l->roof) << 3;         /* half as steep as it is deep */
     const s32 high = (h->horizon << 8) + (((h->eye - (s32)(crest << 4)) * rsize) >> 8), tall = top - high;
-    if (tall <= 256) return 0x7FFFFFFF;
-    if (c->hit != c->end) {
-        const s32 edge = (top + 127) >> 8;
-        tex += l->far ? (u >> 1) * l->height << 3 : u * l->height << 4;
-        if (emit(c->hit, (l->roof << 4) * h->recip30(h->recip, (u32)tall) << 2, high, l->roof << 4,
-                 edge < c->clip ? edge : c->clip, tex, at, l->far, l->shade)) c->hit++;
-    }
+    if (tall <= 256 || c->hit == c->end) return 0x7FFFFFFF;     /* what is not drawn hides nothing */
+    const s32 edge = (top + 127) >> 8;
+    tex += l->far ? (u >> 1) * l->height << 3 : u * l->height << 4;
+    if (emit(c->hit, (l->roof << 4) * h->recip30(h->recip, (u32)tall) << 2, high, l->roof << 4,
+             edge < c->clip ? edge : c->clip, tex, at, l->far, l->shade)) c->hit++;
     return high;
 }
 
@@ -137,84 +127,6 @@ __attribute__((section(".aside"), minsize)) void hot_ridge(const struct Hot *h, 
     if (in > deep << 16) in = deep << 16;
     f->ridge = f->d + in;
     f->rsize = (h->scale * (s32)h->recip30(h->recip, (u32)f->ridge)) >> 6;
-}
-
-/* Add one face to a column. True when nothing behind it can show. */
-static inline __attribute__((always_inline)) u32 place(const struct Hot *h, struct Column *c, struct Look *l, s32 d, s32 size,
-        s32 uu, s32 ridge, s32 rsize, u8 *at) {
-    if (d >= c->limit) return 1;
-    if ((u32)uu >= l->width) return 0;                          /* beside a tree */
-    u32 u = (u32)uu >> 8 & l->wrap, w = u, strip = u >> 4;      /* across the whole of it, across its wall */
-    if (l->skin) {
-        w ^= l->skin >> 8 & 15;
-        if (w > l->last - w) w = l->last - w;
-        if (w > (l->skin >> 16 & 15)) w = l->skin >> 16 & 15;
-        w ^= l->skin >> 24;
-        strip = l->other;
-        if (l->whole) u = w;                                    /* else only the wall is another's: the roof goes on */
-    }
-    const u32 occ = l->occ[u];
-    const s32 base = (h->horizon << 8) + ((h->eye * size) >> 8);
-    const s32 ground = (base + 128) >> 8;
-    const s32 top = base - (s32)l->front * size;
-    s32 lid = c->gap;                                           /* nothing shows from here down: a gap is under what hides the rest */
-    if (!lid) lid = c->clip;
-    if (c->hit != c->end) {
-        const s32 end = ground < lid ? ground : lid;
-        s32 y = (top + 127) >> 8;
-        if (y < 0) y = 0;
-        s32 n = end - y;
-        if (n > 0) {
-            const u32 half = l->far, texels = l->wall;
-            if (strip != l->strip) { l->strip = strip; l->tex = h->texture(h, l, strip); }
-            const u32 dv = ((u32)(d >> 4) * (u32)h->dv_scale) >> 4;
-            const u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
-            while (n && v + (u32)(n - 1) * dv >= texels << 24) n--;     /* rounding past the last texel */
-            if (n) {
-                struct Hit *const hit = c->hit++;
-                hit->dst = at + y * STRIDE;
-                hit->tex = l->tex + (half ? ((w & 15) >> 1) * l->height << 3 : (w & 15) * l->height << 4) + l->eave;
-                hit->v = v >> half;
-                hit->dv = dv >> half;
-                hit->rows = (u32)n | l->shade;
-            }
-        }
-    }
-    if (occ) {
-        const u32 up = occ & 127, wall = l->wall;
-        u32 over = up, z = (u32)d >> 8;                         /* what hides the rest: how high, how far */
-        s32 opaque;
-        if (l->roof && up > wall) {
-            over = wall;
-            opaque = top;
-            const s32 high = h->roof(h, c, l, top, rsize, u, at, h->texture(h, l, 0));
-            if (high != 0x7FFFFFFF && up >= l->full) { over = wall + (l->roof << 3); z = (u32)ridge >> 8; opaque = high; }
-        } else opaque = base - (s32)((over * (u32)size) >> 4);
-        opaque = (opaque + 255) >> 8;
-        if (opaque < 0) opaque = 0;
-        if (c->zdist == 0xFFFF) {
-            c->zdist = (u32)d >> 8;
-            c->zclip = opaque > h->rows ? h->rows : opaque;
-        }
-        if (occ & OCC_GAP) {
-            if (c->clip > h->horizon) c->gap = lid;
-        } else if (opaque < lid) {
-            if (c->gap) c->gap = opaque;
-            /* the floor still shows over anything lower than the eye, and under a gap */
-            if (opaque <= h->horizon) {
-                c->gap = 0;
-                if (c->floor_top == h->horizon) c->floor_top = ground > h->rows ? h->rows : ground - 3 - (size >> 14);     /* under the wall's edge, which rounding may leave short */
-            }
-        }
-        if (opaque < c->clip) {
-            c->clip = opaque;
-            s32 reach = (s32)(z * h->reach[over]);
-            if (c->gap && reach < d * 2) reach = d * 2;         /* about where one sees the ground through it */
-            if (reach < c->limit) c->limit = reach;
-        }
-        if (!(c->clip | c->gap)) return 1;
-    }
-    return 0;
 }
 
 static inline void open_column(const struct Hot *h, struct Column *c, u32 col) {
@@ -388,18 +300,32 @@ __attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struc
             u32 left = count;
             for (u32 k = 0; k < count; k++) open_column(h, &cs[k], col + k);
             for (const struct Face *const *i = pairs; i != o && left; i += 2) {
-                struct Look *const l = h->shared;               /* one for all: this nests, and the stack is short */
+                struct Run *const r = h->shared;                /* one for all: this nests, and the stack is short */
                 const struct Face *const f = i[0], *const g = i[1];
-                s32 d = f->d, size = f->size, u = f->u, ridge = f->ridge, rsize = f->rsize;
-                const s32 dd = (g->d - d) >> bits, ds = (g->size - size) >> bits, dr = (g->ridge - ridge) >> bits, du = (g->u - u) >> bits, drs = (g->rsize - rsize) >> bits;
+                struct FaceLook *const l = &r->look;
                 h->look(h, f, l);
-                if (g->width > l->width) l->width = g->width;
-                u8 *at = h->page + col * 2;
-                struct Column *c = cs, *const end = c + count;
-                for (; c != end; c++, at += 2, d += dd, size += ds, u += du, ridge += dr, rsize += drs) {
-                    if (c->done) continue;
-                    if (place(h, c, l, d, size, u, ridge, rsize, at)) { c->done = 1; left--; }
+                r->width = g->width > l->width ? g->width : l->width;
+                r->wrap = l->wrap;
+                r->occ = l->occ;
+                r->front = l->front;
+                r->texels = l->wall << 24;
+                r->stride = l->height << (l->far ? 3 : 4);
+                r->d = f->d;
+                r->size = f->size;
+                r->u = f->u;
+                r->dd = (g->d - f->d) >> bits;
+                r->ds = (g->size - f->size) >> bits;
+                r->du = (g->u - f->u) >> bits;
+                if (l->roof) {
+                    r->ridge = f->ridge;
+                    r->rsize = f->rsize;
+                    r->dr = (g->ridge - f->ridge) >> bits;
+                    r->drs = (g->rsize - f->rsize) >> bits;
                 }
+                r->c = cs;
+                r->end = cs + count;
+                r->at = r->first = h->page + col * 2;
+                left -= place_run(r);
             }
             if (same || !left) {
                 for (u32 k = 0; k < count; k++) close_column(h, &cs[k], col + k);
