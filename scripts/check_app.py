@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check a frozen desktop app without keys or a connected board."""
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,40 @@ def pe_subsystem(exe: Path) -> int:
     data = exe.read_bytes()
     pe = int.from_bytes(data[0x3C:0x40], "little")
     return int.from_bytes(data[pe + 24 + 68:pe + 24 + 70], "little")
+
+
+MACOS_FLOOR = (12, 0)   # what .github/release-notes.md promises
+
+
+def macho_minos(data: bytes) -> tuple[int, int] | None:
+    """The oldest macOS a 64-bit Mach-O image targets, the newest of a universal file's; None for others."""
+    if data[:4] == b"\xca\xfe\xba\xbe":
+        count = int.from_bytes(data[4:8], "big")
+        if count > 8:   # a Java class shares the magic
+            return None
+        slices = [struct.unpack_from(">5I", data, 8 + 20 * i) for i in range(count)]
+        return max(filter(None, (macho_minos(data[at:at + size]) for _, _, at, size, _ in slices)), default=None)
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        return None
+    at = 32
+    for _ in range(int.from_bytes(data[16:20], "little")):
+        command, size = struct.unpack_from("<2I", data, at)
+        if command in (0x32, 0x24):   # LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
+            version, = struct.unpack_from("<I", data, at + (12 if command == 0x32 else 8))
+            return version >> 16, version >> 8 & 0xFF
+        at += size
+    return None
+
+
+def too_new(bundle: Path) -> list[str]:
+    """The bundle's binaries that need a newer macOS than MACOS_FLOOR."""
+    found = []
+    for path in sorted(bundle.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            minos = macho_minos(path.read_bytes())
+            if minos and minos > MACOS_FLOOR:
+                found.append(f"{path.relative_to(bundle)} needs macOS {minos[0]}.{minos[1]}")
+    return found
 
 
 def check() -> None:
@@ -153,6 +188,8 @@ if __name__ == "__main__":
             executable = Path(sys.argv[1]).resolve()
             bundle = next((p for p in executable.parents if p.suffix == ".app"),
                           executable.parent / "pokeldn.app")
+            newer = too_new(bundle)
+            assert not newer, "\n".join(newer)
             with (bundle / "Contents/Info.plist").open("rb") as source:
                 info = plistlib.load(source)
             assert info["CFBundleShortVersionString"] == __version__, info

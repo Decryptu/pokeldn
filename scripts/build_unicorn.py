@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "gui" / "unicorn"
 LIB = OUT / "lib"
 ARCHS = "arm;aarch64"
+MACOS_FLOOR = "12.0"   # else CMake targets the building Mac's own macOS
 MARKER = "pokeldn-unicorn"
 
 
@@ -39,6 +40,8 @@ def main() -> int:
     build = source / "build-pokeldn"
     shutil.rmtree(build, ignore_errors=True)
     env = dict(os.environ)
+    if sys.platform == "darwin":
+        env["MACOSX_DEPLOYMENT_TARGET"] = MACOS_FLOOR
     if sys.platform == "win32":   # MSVC C5287: QEMU's m_helper.c ORs masks from two unnamed enums, harmless
         env["CFLAGS"] = (env.get("CFLAGS", "") + " /wd5287").strip()
     subprocess.run(["cmake", "-S", str(source / "src"), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",

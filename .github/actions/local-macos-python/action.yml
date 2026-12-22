@@ -1,10 +1,13 @@
 name: Prepare local macOS Python
-description: Use Python 3.13 installed on the MacBook in an isolated job environment.
+description: A portable Python 3.13 in an isolated job environment. Homebrew's runs only on this Mac's macOS or newer.
 runs:
   using: composite
   steps:
     - shell: bash
       run: |
-        python3.13 -m venv "$RUNNER_TEMP/pokeldn-python"
+        command -v uv || { echo "::error::Install uv on this Mac: brew install uv"; exit 1; }
+        export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/pokeldn-uv-python"
+        uv python install --no-bin 3.13
+        "$(uv python find --managed-python --no-project 3.13)" -m venv --clear "$RUNNER_TEMP/pokeldn-python"
         echo "$RUNNER_TEMP/pokeldn-python/bin" >> "$GITHUB_PATH"
         xcodebuild -version
