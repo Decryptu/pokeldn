@@ -110,10 +110,10 @@ def test_a_hook_that_does_not_fit_or_does_not_exist_is_refused():
         bs.build_install_resident("no-such-hook")
     with pytest.raises(bs.BufferScriptError, match="takes"):
         bs.build_install_resident("turbo", speed=3)
-    with pytest.raises(bs.BufferScriptError, match="runs into its frames"):
-        bs.build_install_resident("turbo", frames=0x0203FE00)     # under the code
-    with pytest.raises(bs.BufferScriptError, match="runs into its ring"):
-        bs.build_install_resident("turbo", ring=0x0203FE00)
+    with pytest.raises(bs.BufferScriptError, match="its frames"):
+        bs.build_install_resident("turbo", frames=0x0203FB00)     # a claimed symbol
+    with pytest.raises(bs.BufferScriptError, match="its ring"):
+        bs.build_install_resident("turbo", ring=0x0203FF80)       # past the end of EWRAM
 
 
 def _printer(x, y, current_x, current_y, active=1):
@@ -135,31 +135,17 @@ def test_a_printer_the_game_has_not_started_holds_every_extra_call():
     assert printers == 5
 
 
-def test_a_reinstall_over_a_different_hook_still_chains_to_the_game():
-    """A reinstall chains to the handler kept at dest - 4, not to a stale offset of the old blob."""
+def test_a_hook_over_another_calls_the_game_not_the_other():
+    """Wherever the table points, the resident area or the EWRAM a 0.73.0 hook ran from."""
     code = bs.build_install_resident("turbo")
-    blob, entry, original = bs.resident_blob("turbo")
-    machine = bs._Machine(code, memory={
-        ns.GINTRTABLE_VBLANK: (ns.RESIDENT_BASE + 1).to_bytes(4, "little"),   # an older hook
-        ns.RESIDENT_BASE: b"\xAA" * 0x80,                                     # its bytes
-        ns.RESIDENT_BASE - 4: (VBLANK_INTR | 1).to_bytes(4, "little")})       # the kept handler
-    machine.call()
-    chained = int.from_bytes(machine.uc.mem_read(ns.RESIDENT_BASE + original, 4), "little")
-    assert chained == VBLANK_INTR | 1
-
-
-def test_a_resident_hook_with_no_kept_handler_is_left_alone():
-    """No kept handler at dest - 4 means chaining to address 0; nothing is written."""
-    code = bs.build_install_resident("turbo")
-    old = b"\xAA" * 0x80
-    machine = bs._Machine(code, memory={
-        ns.GINTRTABLE_VBLANK: (ns.RESIDENT_BASE + 1).to_bytes(4, "little"),
-        ns.RESIDENT_BASE: old, REG_IME: (1).to_bytes(2, "little")})
-    result = machine.call()
-    assert result.done and result.param == 0xBAD0BAD0
-    assert bytes(machine.uc.mem_read(ns.RESIDENT_BASE, 0x80)) == old
-    assert int.from_bytes(machine.uc.mem_read(ns.GINTRTABLE_VBLANK, 4), "little") == ns.RESIDENT_BASE + 1
-    assert int.from_bytes(machine.uc.mem_read(REG_IME, 2), "little") == 1
+    _, entry, original = bs.resident_blob("turbo")
+    for other in (ns.RESIDENT_BASE | 1, 0x0203FC01):
+        machine = bs._Machine(code, memory={ns.GINTRTABLE_VBLANK: other.to_bytes(4, "little"),
+                                            ns.RESIDENT_BASE: b"\xAA" * 0x400})
+        assert machine.call().param == other
+        chained = int.from_bytes(machine.uc.mem_read(ns.RESIDENT_BASE + original, 4), "little")
+        assert chained == VBLANK_INTR | 1
+        assert int.from_bytes(machine.uc.mem_read(ns.GINTRTABLE_VBLANK, 4), "little") == ns.RESIDENT_BASE + entry + 1
 
 
 def test_the_field_pass_runs_both_overworld_callbacks_with_the_new_presses_cleared():

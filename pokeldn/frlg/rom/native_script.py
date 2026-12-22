@@ -101,9 +101,9 @@ def build_shiny_hunt_script(species, level, *, item=0, cap=1 << 18, scratch=SCRA
     return _stage_and_battle(code, species, level, item=item, scratch=scratch)
 
 
-# Top of EWRAM: above every symbol the game links, clear until a reset [docs/frlg_rom.md, Where a
-# payload can live].
-RESIDENT_BASE = 0x0203FC00
+# IntrMain_Buffer past IntrMain, on all 12 cartridges: IWRAM, which ReloadSave does not clear after a
+# failed link as it does EWRAM [docs/frlg_rom.md, Where a payload can live].
+RESIDENT_BASE, RESIDENT_END = 0x03002B00, 0x03002F00
 RESIDENT_COUNTER = 0x0203FC40
 GINTRTABLE_VBLANK = 0x03002730      # gIntrTable[4], French [docs/frlg_rom.md, The per-frame hook]
 
@@ -273,10 +273,12 @@ def build_loader_script(*, base=RESIDENT_BASE, size=SAVE_PAYLOAD_SIZE,
     every time: the block moves on every battle and load."""
     if size % 4:
         raise NativeScriptError(f"{size} bytes is not a whole number of words")
+    build = builds.resolve(build)
     code = stub("save-loader",
-                sav2ptr=(builds.resolve(build).sb2ptr if sav2_pointer is None
+                sav2ptr=(build.sb2ptr if sav2_pointer is None
                          else int(sav2_pointer)),
-                offset=offset, dest=base, words=size // 4, magic=magic)
+                offset=offset, dest=base, words=size // 4, magic=magic,
+                table_entry=build.intr_vblank, game=build.vblank_intr | 1)
     tail = b""
     if sound is not None:
         tail += bytes([SCR_PLAYSE]) + int(sound).to_bytes(2, "little") + bytes([SCR_WAITSE])
@@ -292,15 +294,13 @@ def build_install_hook_script(*, base=RESIDENT_BASE, counter=RESIDENT_COUNTER,
                               table_entry=None, scratch=SCRATCH, sound=SE_SUCCESS, build=None):
     """The RAM script that installs the resident V-blank hook from the save, with no link, on any
     boot: `AgbMain` clears EWRAM [decomp:src/main.c:134], so a gift session can never find a live
-    hook. `install-vblank-hook` reads the table entry and chains whatever handler is there."""
-    # `original` is the measured handler: a second visit re-copies this one.
+    hook."""
     build = builds.resolve(build)
     table_entry = build.intr_vblank if table_entry is None else table_entry
     words = resident_words("vblank-hook", counter=counter, original=build.vblank_intr | 1)
-    original_at = base + RESIDENT_STUBS["vblank-hook"][2]["p_original"]
     code = stub("install-vblank-hook",
                 table_entry=table_entry, hook_ptr=base | 1, resident=base, counter=counter,
-                original_at=original_at, words=len(words))
+                game=build.vblank_intr | 1, words=len(words))
     tail_at = STUBS["install-vblank-hook"][2]["_words"]
     code = code[:tail_at] + b"".join(w.to_bytes(4, "little") for w in words)
     tail = b""

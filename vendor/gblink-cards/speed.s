@@ -5,7 +5,7 @@
 @ one press twice; without, only the text printers run extra, all the time.
 @
 @ `install` copies `resident`..`resident_end` to RESIDENT and points the
-@ V-blank interrupt at the copy, keeping the original handler on reinstall.
+@ V-blank interrupt at the copy, which calls VBLANK_INTR.
 @
 @ Parameters (--defsym): INTR_VBLANK (&gIntrTable[4]), VBLANK_INTR, INTR_CHECK,
 @ RUN_TEXT_PRINTERS, TEXT_PRINTERS, MAIN, CB1_OVERWORLD, CB2_OVERWORLD,
@@ -18,7 +18,7 @@
     .text
     .align 2
 
-    .equ RESIDENT, 0x0203FC00           @ unused RAM in both games
+    .equ RESIDENT, 0x03002B00           @ pokeldn: in IWRAM, which a failed link leaves alone
     .equ STATE, 0x0203FF60              @ frame counters and the swapped callbacks
     .equ SWITCH, STATE + 32             @ then TOGGLE's
     .equ ON, 0                          @ u8: switched on
@@ -46,21 +46,9 @@ install:
     str r1, [r5, r0]
     b 1b
 2:  ldr r0, p_intr_vblank
-    ldr r1, [r0]
-    subs r2, r5, #4                     @ where the replaced handler is kept
-    subs r3, r1, r5
-    lsrs r3, r3, #10
-    bne 5f
-    ldr r1, [r2]                        @ already installed: keep the original handler
-    b 6f
-5:  str r1, [r2]
-6:  cmp r1, #0
-    beq 7f
-    ldr r3, p_orig_vblank               @ in the copy
-    str r1, [r3]
-    adds r1, r5, #1
+    adds r1, r5, #1                     @ pokeldn: it calls VBLANK_INTR, whatever was there
     str r1, [r0]
-7:  bl ime_address
+    bl ime_address
     strh r6, [r3]
     pop {r4, r5, r6, pc}
 
@@ -76,7 +64,6 @@ ime_address:
 p_resident:      .word RESIDENT
 p_resident_size: .word resident_end - resident
 p_intr_vblank:   .word INTR_VBLANK
-p_orig_vblank:   .word RESIDENT + (orig_vblank - resident)
 
 resident:
     push {r4, r5, lr}

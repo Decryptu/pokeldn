@@ -4,7 +4,7 @@ pokeldn/frlg/data/team_cards.json [docs/frlg_gift.md, GB-Link Team cards].
 
 A port of GB-Link-Switch-LDN `cards/build.mjs` (GPL-3.0): the same script commands, cards and texts;
 the ARM sources are vendor/gblink-cards/*.s. Changes: all six language pairs (vendor/gblink-cards/symbols.json),
-the script copy and menu list moved below pokeldn's resident hooks, and the cards pokeldn already
+the script copy and menu list moved below the hooks' data, the hooks to IWRAM, and the cards pokeldn already
 makes its own way left out. Needs arm-none-eabi binutils.
 
     ./.venv/bin/python scripts/gen_team_cards.py
@@ -30,7 +30,7 @@ WONDER_CARD_BYTES = 332
 RAM_SCRIPT_BYTES = 995
 VIRTUAL_BASE = 0x08000000
 TEXT_BUFFER = 0x0201C000            # gDecompressionBuffer, unused while a field script runs
-# newlib's malloc state, which only the unused AGBPrintf reaches; pokeldn's resident hooks own
+# newlib's malloc state, which only the unused AGBPrintf reaches; the data of pokeldn's resident hooks owns
 # 0x0203FBB4..0x02040000 [docs/frlg_rom.md, Where a payload can live].
 RELOCATED = 0x0203F768
 MENU_LIST = 0x0203FB50              # 80 bytes after RELOCATED's 996 (menu.inc)
@@ -41,7 +41,7 @@ else:
 CONTEXT_DATA = 0x64                 # the script context's data registers, which hold the trampoline
 ROM_GAME, ROM_LANGUAGE, ROM_REVISION = 0x080000AE, 0x080000AF, 0x080000BC
 HOOK_STATE = 0x0203FF60             # first byte 1 while a V-blank hook card is on
-RESIDENT = 0x0203FC00
+RESIDENT, RESIDENT_END = 0x03002B00, 0x03002F00      # native_script.RESIDENT_BASE, RESIDENT_END
 LANGUAGE_IDS = {"J": 1, "E": 2, "F": 3, "I": 4, "D": 5, "S": 7}     # include/constants/global.h
 
 VAR_TEMP_1, VAR_TEMP_2, VAR_TEMP_3, VAR_TEMP_4 = 0x4001, 0x4002, 0x4003, 0x4004
@@ -1107,9 +1107,8 @@ def build_script(card_def, rom_id, work):
                                              "RELOCATED": RELOCATED, "MENU_LIST": MENU_LIST,
                                              "SCRIPT_IN_SB1": SB1_SCRIPT}, work, data)
         labels = code[1]
-        # A hook's copy must end below its STATE (0x0203FF60), which sits below pokeldn's at 0x0203FF80.
-        if "resident" in labels and RESIDENT + labels["resident_end"] - labels["resident"] > HOOK_STATE:
-            raise ValueError(f"{card_def['id']}: the resident copy runs past {HOOK_STATE:#x}")
+        if "resident" in labels and RESIDENT + labels["resident_end"] - labels["resident"] > RESIDENT_END:
+            raise ValueError(f"{card_def['id']}: the resident copy runs past {RESIDENT_END:#x}")
     trampoline = assemble("trampoline.s", {}, work)[0] if code else b""
     load_trampoline = [b for i in range(len(trampoline) // 4)
                        for b in loadword(i, int.from_bytes(trampoline[4 * i:4 * i + 4], "little"))]

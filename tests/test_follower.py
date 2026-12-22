@@ -19,7 +19,6 @@ pytestmark = pytest.mark.skipif(not bs.emulation_available(), reason="needs unic
 CARTRIDGES = {code: f"scratchpad/frlg_languages/{'FireRed' if b.version == 'firered' else 'LeafGreen'}_{code[3].lower()}.gba"
               for code, b in builds.BUILDS.items()}
 STOP = 0x02030000
-STUB = 0x02030100                       # the game's VBlankIntr, stood in for by `bx lr`
 PARTY, AVATAR, OBJECTS, SPRITES = 0x02024280, 0x02037074, 0x02036E34, 0x0202063C
 LOCKED, SCRIPT_STATUS = 0x0300109C, 0x03000FA8
 FOLLOW_ID = 0xF0
@@ -41,8 +40,8 @@ class World:
         self.sprites = b.ewram.get("sprites", SPRITES)
         kept = bytes(0xB20) + bs.build_resident_save_blob("follower", build=b)
         machine = bs._Machine(bs.build_install_kept(b), rom=self.rom, sav2=kept, build=b, memory={
-            b.intr_vblank: (STUB | 1).to_bytes(4, "little"), STUB: b"\x70\x47"})
-        assert machine.call().param == STUB | 1
+            b.intr_vblank: (b.vblank_intr | 1).to_bytes(4, "little")})
+        assert machine.call().param == b.vblank_intr | 1
         self.uc = uc = machine.uc
         self.hook = self.word(b.intr_vblank)
         self.put(b.gmain + 4, (b.cb2_overworld | 1).to_bytes(4, "little"))
@@ -53,7 +52,7 @@ class World:
         self.put(LOCKED, b"\x00")
         self.put(SCRIPT_STATUS, b"\x02")                       # CONTEXT_SHUTDOWN
         self.calls = []
-        stubs = {b.spawn_object: self._spawn, b.set_held_movement: self._held,
+        stubs = {b.vblank_intr: lambda: None, b.spawn_object: self._spawn, b.set_held_movement: self._held,
                  b.clear_held_movement: lambda: None, b.move_object_to: self._move,
                  b.remove_object: self._remove, b.setup_script: self._script}
         for address, fake in stubs.items():

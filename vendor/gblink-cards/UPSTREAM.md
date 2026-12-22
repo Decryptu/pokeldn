@@ -29,7 +29,10 @@ speed cards and the Pocket Casino), cut from those payloads.
 - `symbols.json` replaces `roms.mjs`: its English entries, plus the same symbols found on the French
   cartridges `BPRF` and `BPGF`.
 - `shiny.s`, `roamer.s`, `fly.s`, `tm.s`, `split.s`, `pc.s`, `fieldmoves.s`, `expshare.s`:
-  `install` points `gIntrTable[4]` at `VBlankIntr` before its copy, chains to `VBlankIntr` instead of
-  the handler it finds, and stores it at `RESIDENT - 4` (lines marked `pokeldn:`).
+  `install` points `gIntrTable[4]` at `VBlankIntr` before its copy, and the hook calls `VBlankIntr`
+  instead of a handler kept in `STATE`, which a failed link clears (lines marked `pokeldn:`).
+- `speed.s`: `install` leaves the copy calling `VBLANK_INTR` instead of the handler it finds.
+- Every hook: `RESIDENT` is `0x03002B00`, not `0x0203FC00`
+  ([docs/frlg_rom.md](../../docs/frlg_rom.md#where-a-payload-can-live)).
 
 Keep this file current whenever the vendored copy is rebased or modified.

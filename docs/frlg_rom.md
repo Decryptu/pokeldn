@@ -250,6 +250,25 @@ its rebuild). The boot rebuilds nothing above 0x0203B0E8. Nothing between two bo
 0x0203FC00..0x02040000: a marker there persists across the title screen, a reload, menus, a save, a
 map change, a battle and a PC box, and a soft reset (A+B+START+SELECT) clears it.
 
+`ReloadSave` (`0x0807D3CC` on the French FireRed) clears EWRAM without a boot: `RegisterRamReset(RESET_EWRAM)`, then
+the save is loaded and the game goes on. `RfuReloadSave` and `ReloadSave` run after a link that failed. `gIntrTable` is
+in IWRAM and stays, so a V-blank hook in EWRAM is then a jump into zeros and the game freezes. Hooks ran from
+0x0203FC00 up to 0.73.0; every one of them froze in mGBA, warping into the Union Room (0.4) with no link. They now live in
+
+    0x03002B00 .. 0x03002F00    1024 bytes, native_script.RESIDENT_BASE..RESIDENT_END
+
+the end of `IntrMain_Buffer`: 0x800 bytes at `gIntrTable + 0x40` (0x03002760 French, Spanish, Italian and German,
+0x03002770 Japanese, 0x03002810 English), of which `IntrMain` and its literals fill 0x15C. The boot copies ROM over all of
+it and nothing uses the rest: no code literal of the 12 cartridges points there, and a pattern written over it was intact
+after 500 random key presses on each, and after a failed link on French FireRed. It holds ROM bytes after a boot, not
+zeros, so only code goes there; a hook's data stays in EWRAM and starts again from zero after a failed link.
+
+Seen in mGBA after the change, same warp: each hook of `RESIDENT_HOOKS`, `turbo-lite+noclip+noencounter`, and the 14 hook
+cards of the GB-Link Team go on at the save's position on French FireRed, and `noencounter` on the 12 cartridges. Turbo
+still speeds the game up, the follower still walks, no encounters stay off. Kanto 3D still opens and the roaming Pokemon still come out.
+mGBA, which has no wireless adapter, runs the main loop at about a ninth of its speed after this warp, hook or not. A hook card with a menu is off until Mom
+turns it on again. Not run on a console. A boost saved by 0.73.0 or older keeps its old address until it is sent again.
+
 ## The per-frame hook
 
 `gIntrTable` is at 0x03002720 on the French cartridge; entry 4, the V-blank handler, holds `VBlankIntr`
@@ -294,7 +313,8 @@ after the session has closed. `asm/resident/vblank-hook.s`:
 `jump_intr`], so the replaced handler returns through its own `bx lr`. Both literals are patched
 before sending.
 
-A `call-chain` installs it: the five words first, entry 4 last, every write read back.
+A `call-chain` installed it when it was measured, at an EWRAM address a failed link clears ([where a payload can
+live](#where-a-payload-can-live)): the five words first, entry 4 last, every write read back.
 
     read32  [0x03002730]                gIntrTable[4], 0x0800071D
     write32 [0x0203FC00] = 0x68014802   the stub
@@ -319,18 +339,15 @@ script slot](frlg_gift.md#the-one-ram-script-slot)); talking to her after any bo
 with no link and no host.
 
 `asm/field/install-vblank-hook.s`, 68 bytes, staged with `setptr` at six script bytes each and run
-with `callnative`: 418 of the 995 bytes a RAM script body holds.
+with `callnative`: 754 of the 995 bytes a RAM script body holds.
 
-    read  gIntrTable[4]
-    if it already names the stub: return, writing nothing
-    write the five words of the V-blank stub to the staging area
-    write the handler just read into the stub's fifth word
+    write VBlankIntr into gIntrTable[4]: another hook may be running where this one goes
+    write the words of the V-blank stub at 0x03002B00
     zero the counter
-    write the staging area, Thumb bit set, into gIntrTable[4], last
+    write 0x03002B01 into gIntrTable[4], last
 
-The tail target comes from the table, so the hook chains whatever handler is there. The check at the
-top is required: installing twice makes the stub tail-branch to itself, which spins inside an
-interrupt handler and freezes the overworld.
+The stub's tail target is the cartridge's `VBlankIntr`, set by the builder, so a second install cannot make it
+tail-branch to itself, which spins inside an interrupt handler and freezes the overworld.
 
 The script block at `SaveBlock1 + 0x32E0` survives a soft reset at the re-rolled pointer (verified on
 an emulator).
@@ -340,7 +357,7 @@ staged, or about 755 appended after the last command and reached with a trampoli
 
 ### A payload larger than a script body
 
-`asm/field/save-loader.s`, 64 bytes, is all the RAM script stages whatever the payload weighs: it reads
+`asm/field/save-loader.s`, 80 bytes, is all the RAM script stages whatever the payload weighs: it reads
 `gSaveBlock2Ptr` fresh, adds 0xB20, copies N words to the staging area, checks the first word against a
 magic (a never-written save, or a region a later card reached) and branches in. It uses only r0-r3 and
 never pushes, so the payload returns straight to `ScrCmd_callnative`'s caller.
@@ -1897,7 +1914,7 @@ the rest, and `--svc-bkpt`, need `--write-unsafe`; `--svc-bkpt` refuses `#0x52`.
 
 ### `install-resident`
 
-Copies a resident THUMB hook to `0x0203FC00` and installs it in `gIntrTable[4]` in one session. It runs
+Copies a resident THUMB hook to `0x03002B00` and installs it in `gIntrTable[4]` in one session. It runs
 every frame, through CONTINUER and the overworld, until a soft reset.
 
     IP_HOST --buffer-script install-resident --resident turbo \
@@ -1906,17 +1923,16 @@ every frame, through CONTINUER and the overworld, until a soft reset.
         --resident-param budget=228 --write-unsafe --version firered
 
     0x000  b .Lcode
-    0x004  dest          0x0203FC00
+    0x004  dest          0x03002B00
     0x008  length        of the hook, whole words
     0x00C  table         &gIntrTable[4], 0x03002730
     0x010  entry_off     the hook's entry inside it
-    0x014  original_off  its p_original word
-    0x018  blob_off      where the hook starts in this image, after the installer's code
+    0x014  blob_off      where the hook starts in this image, after the installer's code
 
-The THUMB installer is 148 bytes, leaving 876 for a hook whose data (`p_frames`, `p_ring`, `p_state`)
-must not overlap its code or pass `0x02040000`. REG_IME is cleared around the copy and table write. The first install keeps the replaced handler at `0x0203FBFC`; later installs
-chain to that word and refuse with `0xBAD0BAD0` when it is empty. The answer is the handler found:
-`0x0800071D` on a clean install. One hook is resident at a time; all share the 1 KB at `0x0203FC00`.
+The THUMB installer is 112 bytes, leaving 912 for the hook. Its data (`p_frames`, `p_ring`, `p_state`) goes in
+`0x0203FBB4..0x02040000`. REG_IME is cleared around the copy and table write. The hook's `p_original` is the cartridge's
+`VBlankIntr`, set by the builder, so installing over any hook replaces it. The answer is the handler found:
+`0x0800071D` on a clean install. One hook is resident at a time; all share the 1 KB at `0x03002B00`.
 
 #### `turbo`
 
@@ -2126,7 +2142,7 @@ no cry):
 State, 17 bytes at `0x0203FFDC` (`state=`): `+0` its object event or `0xFF`, `+1` a step pending, `+2`
 showing an icon, `+3` the movement family, `+4` the player's coordinates last seen, `+8` its target,
 `+12` the lead's species, `+14` the species it was spawned for, `+16` a ledge pending. The icon's frame
-table is 72 bytes at `0x0203FBB4` (`images=`), below the handler the installer keeps at `0x0203FBFC`.
+table is 72 bytes at `0x0203FBB4` (`images=`).
 
 | cartridge | `SpawnSpecialObjectEventParameterized` | `ObjectEventSetHeldMovement` | `ObjectEventClearHeldMovement` | `MoveObjectEventToMapCoords` | `RemoveObjectEvent` | `ScriptContext_SetupScript` | `gSelectedObjectEvent` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -2174,7 +2190,7 @@ turbo and `shiny`, music intact.
 
 Every hook calls the handler it replaced as a function (`bl` to a `bx r3` on `p_original`) and
 returns through its own pushed `lr`, so a hook's `p_original` may name another hook. `--resident
-turbo-lite+noclip+noencounter` lays the hooks out back to back from `0x0203FC00`, writes each one's
+turbo-lite+noclip+noencounter` lays the hooks out back to back from `0x03002B00`, writes each one's
 `p_original` as the next one's entry (Thumb bit set), and hands the installers one blob whose entry
 is the first hook's and whose `p_original` is the last one's. `install-resident`, `install-kept` and
 MOM's loader are unchanged. A setting names its hook: `--resident-param turbo-lite.hold=2`.
@@ -2182,10 +2198,10 @@ MOM's loader are unchanged. A setting names its hook: `--resident-param turbo-li
 | rule | why |
 |---|---|
 | order turbo, noclip, shiny, ivs, noencounter | turbo's callback passes run after the other hooks have finished with the frame |
-| each hook's data is placed in `0x0203FBB4..0x0203FBFC`, then above the code | the defaults overlap: `shiny`, `ivs` and `noclip` all keep state at `0x0203FF80` |
+| each hook's data is placed from `0x0203FBB4` up | the defaults overlap: `shiny`, `ivs` and `noclip` all keep state at `0x0203FF80` |
 | at most one of `shiny`, `ivs` and turbo's `overlay` | each draws in `gMain.oamBuffer[120..127]` and OBJ palette 15 |
 | `follower` runs alone | 984 bytes: with any other hook it passes the 1004 the save holds |
-| the code fits `0x0203FC00..0x02040000` | 1024 bytes; past 876 the set goes through the save, past 1004 nowhere |
+| the code fits `0x03002B00..0x03002F00` | 1024 bytes; past 912 the set goes through the save, past 1004 nowhere |
 
 `turbo-lite` (`asm/resident/turbo-lite.s`) is `turbo.s` assembled with `TURBO_LITE` set: the same
 passes, gates, hold and budget with no overlay and no RNG history, 356 bytes against 696. Every turbo
@@ -2194,14 +2210,14 @@ frame test runs on it (`tests/test_turbo_lite.py`); a frame through a chain runs
 
 ### `install-kept`
 
-`asm/install-kept.s`, 192 bytes, installs the hook kept in `filler_B20` as `install-resident`
+`asm/install-kept.s`, 176 bytes, installs the hook kept in `filler_B20` as `install-resident`
 installs its own: it reads `gSaveBlock2Ptr` (the block moves on every load), checks the magic, a length
-that leaves the checksum inside `filler_B20`, and the sum, then clears REG_IME, keeps the game's
-handler at `0x0203FBFC`, copies the hook, writes its `p_original` and points `gIntrTable[4]` at it.
+that leaves the checksum inside `filler_B20`, and the sum, then clears REG_IME, copies the hook,
+writes `VBlankIntr` in its `p_original` and points `gIntrTable[4]` at it.
 The answer is the handler found in the table, or `0xBAD0BAD0` when nothing was installed. The ARM
 entry at +0 is the buffer script's; MOM's RAM script runs the THUMB entry at +8, which points the
-answer at a word in the image. The last two words are patched per cartridge: `&gSaveBlock2Ptr` and
-`&gIntrTable[4]`.
+answer at a word in the image. The last three words are patched per cartridge: `&gSaveBlock2Ptr`,
+`&gIntrTable[4]` and `VBlankIntr`.
 
     IP_HOST --buffer-script install-kept --version firered
 
@@ -2217,7 +2233,7 @@ The first writes this blob at `SaveBlock2 + 0xB20` and installs the hook from it
 
     +0x00  magic     0x32524B50, "PKR2"
     +0x04  length    the hook's bytes, whole words
-    +0x08  dest      0x0203FC00
+    +0x08  dest      0x03002B00
     +0x0C  entry     u16 offset of the hook's entry
     +0x0E  original  u16 offset of its p_original word
     +0x10  the hook

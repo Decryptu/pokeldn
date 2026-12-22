@@ -29,10 +29,9 @@
     .text
     .align 2
 
-    .equ RESIDENT, 0x0203FC00           @ unused RAM in both games
+    .equ RESIDENT, 0x03002B00           @ pokeldn: in IWRAM, which a failed link leaves alone
     .equ ENABLED, 0                     @ STATE: u8
     .equ EXP, 2                         @ u16
-    .equ KEPT, 4                        @ the V-blank handler the hook calls
     .equ MAIN_INTR_CHECK, 0x1C
     .equ GETEXP, 0x23
     .equ GETEXP_STATE, 0x1C             @ in gBattleScripting
@@ -71,10 +70,6 @@ install:
     movs r0, #1
     strb r0, [r4, #ENABLED]
     ldr r0, p_intr_vblank
-    ldr r1, p_vblank_intr               @ pokeldn: chain to the game's handler, never a hook,
-    str r1, [r4, #KEPT]
-    subs r3, r5, #4                     @ and keep it at RESIDENT - 4, where pokeldn's
-    str r1, [r3]                        @ resident installs look for it [docs/frlg_rom.md]
     adds r1, r5, #1
     str r1, [r0]
 3:  pop {r4, r5, pc}
@@ -188,7 +183,7 @@ give:
     movs r1, #1                         @ never less than 1, as the game has it
 4:  movs r2, #EXP_VALUE
     strh r1, [r5, r2]
-9:  ldr r3, [r4, #KEPT]
+9:  ldr r3, r_vblank_intr            @ pokeldn: STATE is cleared by a failed link
     pop {r4, r5, r6, r7}
     pop {r0}
     mov lr, r0
@@ -206,6 +201,7 @@ sent_in:
 
     .align 2
 r_state:         .word STATE
+r_vblank_intr:   .word VBLANK_INTR
 r_main:          .word MAIN
 r_battle_cb1:    .word BATTLE_CB1
 r_exec_flags:    .word EXEC_FLAGS

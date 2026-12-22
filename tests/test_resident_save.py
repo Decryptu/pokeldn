@@ -1,6 +1,8 @@
 """A resident hook kept in the save: one gift session writes it to filler_B20 and installs it from
 there; after a boot, MOM's RAM script runs the same install-kept out of its body."""
 
+import struct
+
 import pytest
 
 from pokeldn.frlg.config import BufferScriptPayload
@@ -128,7 +130,6 @@ def test_mom_installs_the_hook_from_the_save(name, params):
     assert _read(uc, ns.RESIDENT_BASE + original) == BUILD.vblank_intr | 1
     installed[original:original + 4] = hook[original:original + 4]
     assert bytes(installed) == hook
-    assert _read(uc, ns.RESIDENT_BASE - 4) == BUILD.vblank_intr | 1  # the game's handler, kept
     if name == "noencounter":
         _frame(uc)
         assert uc.mem_read(NOENCOUNTER_FLAG, 1)[0] == 1 and _read(uc, COUNTER) == 1
@@ -169,5 +170,5 @@ def test_every_hook_fits_filler_b20(name):
 def test_the_card_binds_this_body(code):
     build = builds.for_game_code(code)
     kept = bs.build_install_kept(build)
-    assert kept[-8:] == build.sb2ptr.to_bytes(4, "little") + build.intr_vblank.to_bytes(4, "little")
+    assert kept[-12:] == struct.pack("<3I", build.sb2ptr, build.intr_vblank, build.vblank_intr | 1)
     assert kept[bs.INSTALL_KEPT_THUMB_ENTRY:] in wce.build_resident_save_script(build=build)

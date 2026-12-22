@@ -49,7 +49,7 @@ def test_header_and_hook_are_the_cartridges(code):
     size, entry, original = struct.unpack_from("<3I", patched, rt.HOOK_OFFSET)
     blob = patched[rt.HOOK_OFFSET + 12:rt.HOOK_OFFSET + 12 + size]
     assert (blob, entry, original) == tuple(bs.resident_blob(rt.HOOK, build=build))
-    assert ns.RESIDENT_BASE + size <= STATE
+    assert ns.RESIDENT_BASE + size <= ns.RESIDENT_END
 
 
 def test_addresses_are_what_the_cartridges_hold():

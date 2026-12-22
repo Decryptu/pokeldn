@@ -229,7 +229,7 @@ SLOWER = (("1", "x2 slower"), ("3", "x4 slower"), ("7", "x8 slower"))
 LEGENDARIES = (("mewtwo", "Mewtwo"), ("birds", "Articuno, Zapdos or Moltres"))
 # A pass budget in scanlines: measured smooth at field=3 battle=3, stuttering without it [frlg_rom.md].
 BUDGET = 228
-RESIDENT_AREA = 0x400                       # 0x0203FC00..0x02040000
+RESIDENT_AREA = 0x400                       # native_script.RESIDENT_BASE..RESIDENT_END
 
 
 def _turbo(o):

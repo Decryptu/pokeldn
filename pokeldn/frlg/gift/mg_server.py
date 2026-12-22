@@ -1017,8 +1017,7 @@ class MysteryGiftServer:
         installer = buffer_script.describe(self.buffer_code).startswith(
             (buffer_script.INSTALL_KEPT, buffer_script.INSTALL_RESIDENT))
         if expected is None and installer and self.buffer_status == buffer_script.INSTALL_REFUSED:
-            # Nothing installed: a kept blob that did not sum, or no handler to chain to. The
-            # failure exit does not save [mystery_gift_menu.c:1379].
+            # Nothing installed: a kept blob that did not sum. The failure exit does not save [mystery_gift_menu.c:1379].
             self.buffer_matched = False
             self.info(f"Buffer script status: 0x{self.buffer_status:08X} - nothing was installed")
         elif expected is None:

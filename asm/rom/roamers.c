@@ -183,7 +183,7 @@ struct Header {
 };
 #define H               ((const struct Header *)0x08F80000)
 #define HOOK            ((const u32 *)0x08F80100)       /* a copy of asm/resident/roamers-hook.s: size, entry, */
-#define RESIDENT        ((u32 *)0x0203FC00)             /* where its original goes, then the code */
+#define RESIDENT        ((u32 *)0x03002B00)             /* where its original is, then the code; to IWRAM */
 
 #define SE_SHINY            95
 #define FLDEFF_SPARKLE      54
@@ -746,8 +746,9 @@ __attribute__((used, section(".text.entry"))) void roamers_mom(void) {
     u32 on = H->var_get(0x800D), entry = (u32)RESIDENT + HOOK[1] + 1;
     if (*H->vblank_vector != entry) {
         if (!on) return;
+        /* A hook of another gift may be running there; ours has the game's handler as its original already. */
+        *H->vblank_vector = *(const u32 *)((const u8 *)(HOOK + 3) + HOOK[2]);
         for (u32 i = 0; i < HOOK[0] / 4; i++) RESIDENT[i] = HOOK[3 + i];
-        *(u32 *)((u8 *)RESIDENT + HOOK[2]) = *H->vblank_vector;
         if (S->magic == STATE_MAGIC) set_hosting(0);
         S->magic = 0;
         *H->vblank_vector = entry;

@@ -23,8 +23,11 @@
     .thumb
     .align 2
     .global _start
-    .global p_sav2ptr, p_offset, p_dest, p_words, p_magic
+    .global p_sav2ptr, p_offset, p_dest, p_words, p_magic, p_table_entry, p_game
 _start:
+    ldr     r0, p_table_entry
+    ldr     r1, p_game
+    str     r1, [r0]                @ the game's own handler: a hook may be running at p_dest
     ldr     r0, p_sav2ptr
     ldr     r0, [r0]                @ gSaveBlock2Ptr, read fresh
     ldr     r1, p_offset
@@ -54,6 +57,8 @@ _start:
     .align 2
 p_sav2ptr: .word 0x0300422C         @ &gSaveBlock2Ptr [rom_map.GSAVEBLOCK2PTR]
 p_offset:  .word 0x00000B20         @ patched: filler_B20 inside SaveBlock2
-p_dest:    .word 0x0203FC00         @ patched: the staging area
+p_dest:    .word 0x03002B00         @ patched: the staging area
 p_words:   .word 0x000000F0         @ patched: how many words to copy
 p_magic:   .word 0x444C4B50         @ patched: the blob's first word
+p_table_entry: .word 0x03002730     @ patched: gIntrTable[4]
+p_game:    .word 0x0800071D         @ patched: VBlankIntr, Thumb bit set

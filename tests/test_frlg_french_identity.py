@@ -3,6 +3,7 @@
 Three differences are intended: the flash images' asm range guard, French LeafGreen's callable names
 past 0x0807CF68 (AddBagItem 0x0809DA44), and LeafGreen's own Enigma berry description pointers. The
 resident save blobs and MOM's resident-save card left the recording when their format became PKR2.
+The installers, the loader and what they carry were recorded again when hooks moved to IWRAM.
 """
 
 import dataclasses

@@ -240,9 +240,9 @@ Differences from their build:
   per ROM, `tests/test_team_cards.py` checks them, and each script checks the header's game,
   language and revision ([The cartridge maps](frlg_rom_map.md#the-international-revision-0x0a-cartridges)).
 - The relocated script (996 bytes) and menu list (80 bytes) live at `0x0203F768` and `0x0203FB50`,
-  below the resident hooks at `0x0203FC00` ([Where a payload can live](frlg_rom.md#where-a-payload-can-live)).
-- Hook installers chain to `VBlankIntr`, stored at `0x0203FBFC`, so a hook card and a game boost
-  replace each other. Their state is at `0x0203FF60`.
+  below the data of the resident hooks ([Where a payload can live](frlg_rom.md#where-a-payload-can-live)).
+- Hooks run at `0x03002B00` and call `VBlankIntr`, like pokeldn's own, so a hook card and a game boost replace each
+  other and a failed link does not freeze the game. Their state is at `0x0203FF60`.
 - Ids above 1019 have no `sReceivedGiftFlags` bit; the registry sends 1000 + id mod 20.
 - `hm-moves` and `physical-special-split` texts are shortened to fit 995 bytes.
 

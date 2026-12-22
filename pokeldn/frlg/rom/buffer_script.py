@@ -1667,7 +1667,7 @@ SCRIPT_REGISTRY = {
         None),
     INSTALL_RESIDENT: BufferScriptSpec(
         INSTALL_RESIDENT,
-        "copy a resident hook into the top of EWRAM and install it in gIntrTable[4], where it runs "
+        "copy a resident hook into IWRAM and install it in gIntrTable[4], where it runs "
         "every frame until a soft reset; answers with the V-blank handler it found "
         "(--resident turbo, --resident-param extra=N field=N battle=N hold=0x100 budget=228; needs --write-unsafe)",
         None),
@@ -2152,8 +2152,7 @@ INSTALL_DEST_OFFSET = 0x04
 INSTALL_LENGTH_OFFSET = 0x08
 INSTALL_TABLE_OFFSET = 0x0C
 INSTALL_ENTRY_OFFSET = 0x10
-INSTALL_ORIGINAL_OFFSET = 0x14
-INSTALL_BLOB_OFFSET = 0x18
+INSTALL_BLOB_OFFSET = 0x14
 # Entry symbol and tunable parameters per hook.
 # Calls from the press frame's seed to the one before the personality: Mewtwo's press answers its
 # button wait, the birds' is the talk press. Measured on retail English FireRed on a Switch 2; mGBA's
@@ -2185,7 +2184,7 @@ RESIDENT_HOOKS = {
 # A hook's IWRAM and ROM words are the build's [Build.hook_literals]. RESIDENT_DATA: the data a hook
 # keeps past its code, in bytes.
 RESIDENT_DATA = {"p_frames": 20, "p_ring": 140, "p_state": 36, "p_words": 12, "p_images": 72}
-# Above the highest EWRAM symbol's end, 0x0203FBAC, and below the kept handler at 0x0203FBFC.
+# Above the highest EWRAM symbol's end, 0x0203FBAC.
 RESIDENT_DATA_FLOOR = 0x0203FBB4
 # The follower's line when A is pressed facing it, by cartridge language: FD 02 is STR_VAR_1, the
 # lead's nickname; FE a line break [charmap.txt]. asm/resident/follower.s, p_text.
@@ -2204,8 +2203,6 @@ CHAIN = "+"
 CHAIN_ORDER = ("turbo", "turbo-lite", "noclip", "shiny", "shiny-press", "ivs", "noencounter")   # turbo's passes last
 # Data a hook keeps outside its code, by parameter, and its size.
 CHAIN_DATA = {"turbo": {"frames": 20}, "turbo-lite": {"frames": 20}, "shiny": {"state": 36}, "shiny-press": {"state": 36}, "ivs": {"words": 12}, "noclip": {"state": 24}}
-# The free word range under the kept handler: RESIDENT_DATA_FLOOR..0x0203FBFC.
-CHAIN_LOW = (RESIDENT_DATA_FLOOR, 0x0203FBFC)
 
 
 def chain_names(name):
@@ -2237,22 +2234,20 @@ def _chain_blob(names, build, params):
     if len(drawing) > 1:
         raise BufferScriptError(f"{' and '.join(drawing)} both draw in the screen's top-right corner")
     sizes = [len(STUBS[n][0]) for n in names]
-    end = native_script.RESIDENT_BASE + sum(sizes)
-    if end > 0x02040000:
-        raise BufferScriptError(f"{CHAIN.join(names)} is {sum(sizes)} bytes; the resident area holds "
-                                f"{0x02040000 - native_script.RESIDENT_BASE}")
-    free = [list(CHAIN_LOW), [end, 0x02040000]]
+    room = native_script.RESIDENT_END - native_script.RESIDENT_BASE
+    if sum(sizes) > room:
+        raise BufferScriptError(f"{CHAIN.join(names)} is {sum(sizes)} bytes; the resident area holds {room}")
+    free = [RESIDENT_DATA_FLOOR, 0x02040000]
     data = []
     for n in names:
         for field, size in CHAIN_DATA.get(n, {}).items():
             if field in own[n]:
                 continue
-            region = next((r for r in free if r[1] - r[0] >= size), None)
-            if region is None:
+            if free[1] - free[0] < size:
                 raise BufferScriptError(f"{CHAIN.join(names)} leaves no room for {n}'s {field}")
-            own[n][field] = region[0]
-            data.append((region[0], size))
-            region[0] += size
+            own[n][field] = free[0]
+            data.append((free[0], size))
+            free[0] += size
     blob, at, links = bytearray(), 0, []
     for n, size in zip(names, sizes):
         part, entry, original = resident_blob(n, build=build, **own[n])
@@ -2314,17 +2309,17 @@ def resident_blob(name, *, build=None, **params):
 
 
 def _check_resident_layout(name, blob, dest):
-    """Refuse a hook outside 0x0203FC00..0x02040000, or whose data overlaps its code, the kept
-    handler below it, a claimed symbol, or another hook's data in a chain."""
+    """Refuse a hook outside RESIDENT_BASE..RESIDENT_END, or whose data overlaps a claimed symbol or
+    another hook's data in a chain."""
     from pokeldn.frlg.rom import native_script
     from pokeldn.frlg.rom.resident_stubs import STUBS
-    if dest % 4 or not (0x0203FC00 <= dest and dest + len(blob) <= 0x02040000):
+    base, end = native_script.RESIDENT_BASE, native_script.RESIDENT_END
+    if dest % 4 or not (base <= dest and dest + len(blob) <= end):
         raise BufferScriptError(
-            f"0x{dest:08X} is not word-aligned space inside 0x0203FC00..0x02040000, the only EWRAM "
-            "no symbol claims")
+            f"{len(blob)} bytes at 0x{dest:08X} are not word-aligned space inside 0x{base:08X}..0x{end:08X}")
     names = chain_names(name)
-    if len(names) > 1 and dest != native_script.RESIDENT_BASE:
-        raise BufferScriptError(f"a chain links its hooks at 0x{native_script.RESIDENT_BASE:08X}")
+    if len(names) > 1 and dest != base:
+        raise BufferScriptError(f"a chain links its hooks at 0x{base:08X}")
     taken, at = [], 0
     for n in names:
         part = blob[at:at + len(STUBS[n][0])]
@@ -2334,12 +2329,11 @@ def _check_resident_layout(name, blob, dest):
             if not address:
                 continue
             size = CHAIN_DATA.get(n, {}).get(data[2:], size) if len(names) > 1 else size
-            if (dest - 4 < address + size and address < dest + len(blob)
-                    or address + size > 0x02040000 or address < RESIDENT_DATA_FLOOR
+            if (address + size > 0x02040000 or address < RESIDENT_DATA_FLOOR
                     or any(a < address + size and address < a + s for a, s in taken)):
                 raise BufferScriptError(
-                    f"{name} is {len(blob)} bytes from 0x{dest:08X} and runs into its {data[2:]} "
-                    f"at 0x{address:08X}, or that leaves the unclaimed EWRAM")
+                    f"{name}: its {data[2:]} at 0x{address:08X} overlaps other data or leaves the "
+                    "unclaimed EWRAM")
             taken.append((address, size))
         at += len(part)
 
@@ -2350,7 +2344,7 @@ def build_install_resident(name, *, dest=None, table=None, build=None, **params)
     build = builds.resolve(build)
     dest = native_script.RESIDENT_BASE if dest is None else dest
     table = build.intr_vblank if table is None else table
-    blob, entry, original = resident_blob(name, build=build, **params)
+    blob, entry, _ = resident_blob(name, build=build, **params)
     code = bytearray(payload(INSTALL_RESIDENT))
     if len(code) + len(blob) > MAX_BUFFER_SCRIPT_SIZE:
         raise BufferScriptError(
@@ -2365,7 +2359,6 @@ def build_install_resident(name, *, dest=None, table=None, build=None, **params)
     put(INSTALL_LENGTH_OFFSET, len(blob))
     put(INSTALL_TABLE_OFFSET, table)
     put(INSTALL_ENTRY_OFFSET, entry)
-    put(INSTALL_ORIGINAL_OFFSET, original)
     put(INSTALL_BLOB_OFFSET, len(code))
     return bytes(code) + blob
 
@@ -2377,7 +2370,7 @@ RESIDENT_SAVE_MAGIC = 0x32524B50  # "PKR2"; the older loaders want "PKLD" or "PK
 RESIDENT_SAVE_SIZE = 0x400              # filler_B20
 RESIDENT_SAVE_HEADER = 16
 INSTALL_KEPT_THUMB_ENTRY = 8            # MOM's entry: everything before it is the ARM one
-INSTALL_REFUSED = 0xBAD0BAD0            # install-resident's and install-kept's "nothing installed"
+INSTALL_REFUSED = 0xBAD0BAD0            # install-kept's "nothing installed"
 
 
 def build_resident_save_blob(name, *, build=None, **params):
@@ -2398,11 +2391,12 @@ def build_resident_save_blob(name, *, build=None, **params):
 
 
 def build_install_kept(build=None):
-    """The install-kept payload for `build`: its last two words are &gSaveBlock2Ptr and
-    &gIntrTable[4]."""
+    """The install-kept payload for `build`: its last three words are &gSaveBlock2Ptr,
+    &gIntrTable[4] and VBlankIntr."""
     build = builds.resolve(build)
     code = bytearray(payload(INSTALL_KEPT))
-    code[-8:] = build.sb2ptr.to_bytes(4, "little") + build.intr_vblank.to_bytes(4, "little")
+    code[-12:] = b"".join(word.to_bytes(4, "little")
+                          for word in (build.sb2ptr, build.intr_vblank, build.vblank_intr | 1))
     return bytes(code)
 
 
@@ -2631,7 +2625,7 @@ PATCHED_SPANS = {
                    FLASH_WRITE_THUNK_OFFSET + 4 - FLASH_WRITE_SECTOR_OFFSET),),
     SLOOP_SVC: ((SLOOP_FLAGS_OFFSET, SLOOP_DATA_OFFSET + SLOOP_DATA_MAX - SLOOP_FLAGS_OFFSET),),
     INSTALL_RESIDENT: ((INSTALL_DEST_OFFSET, INSTALL_BLOB_OFFSET + 4 - INSTALL_DEST_OFFSET),),
-    INSTALL_KEPT: ((len(PAYLOADS[INSTALL_KEPT][0]) - 8, 8),),
+    INSTALL_KEPT: ((len(PAYLOADS[INSTALL_KEPT][0]) - 12, 12),),
 }
 
 

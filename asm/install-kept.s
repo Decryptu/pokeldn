@@ -6,7 +6,8 @@
 @ The blob: +0 magic "PKR2", +4 length (hook bytes, whole words), +8 dest, +12 entry offset,
 @ +14 p_original offset, +16 the hook, then the sum of every word before it. The sum is checked in
 @ place, before anything is written: gSaveBlock2Ptr moves on every load, so it is read each call.
-@ Patched by buffer_script.build_install_kept: the image's last two words.
+@ p_original is written from this image, so a blob kept by an older pokeldn installs too.
+@ Patched by buffer_script.build_install_kept: the image's last three words.
 
     .arm
     .text
@@ -59,17 +60,6 @@ _start:
     ldr     r1, [r0]                @ what handles V-blank now
     str     r1, [r7]                @ the answer: the handler found
     ldr     r5, [r4, #8]            @ dest
-    sub     r2, r5, #4              @ the word the game's handler is kept in
-    sub     r3, r1, r5
-    lsr     r3, r3, #10
-    bne     .Lgame
-    ldr     r1, [r2]                @ a resident hook already: the game's handler it kept
-    b       .Lkept
-.Lgame:
-    str     r1, [r2]                @ the game's own handler: keep it for the next install
-.Lkept:
-    cmp     r1, #0
-    beq     .Lrefuse                @ a hook with no kept handler: chaining it would jump to 0
     ldrh    r2, [r4, #12]
     add     r2, r5
     add     r2, #1                  @ the entry, THUMB bit set
@@ -86,11 +76,11 @@ _start:
     b       .Lcopy
 .Lcopied:
     pop     {r0}
+    ldr     r1, .Loriginal
     str     r1, [r5, r0]            @ p_original
     pop     {r2}
     ldr     r0, .Ltable
     str     r2, [r0]                @ gIntrTable[4], last
-.Lime:
     bl      .Lime_address
     strh    r6, [r3]                @ REG_IME back
 .Lout:
@@ -98,11 +88,6 @@ _start:
     pop     {r4, r5, r6, r7}
     pop     {r3}
     bx      r3
-
-.Lrefuse:
-    ldr     r0, .Lrefused
-    str     r0, [r7]
-    b       .Lime
 
 .Lime_address:                      @ r3 = REG_IME, 0x04000208
     mov     r3, #0x82
@@ -116,5 +101,6 @@ _start:
 .Lscratch:  .word 0
 .Lmagic:    .word 0x32524B50        @ "PKR2"
 .Lrefused:  .word 0xBAD0BAD0
-.Lsav2ptr:  .word 0                 @ end - 8: &gSaveBlock2Ptr
-.Ltable:    .word 0                 @ end - 4: &gIntrTable[4]
+.Lsav2ptr:  .word 0                 @ end - 12: &gSaveBlock2Ptr
+.Ltable:    .word 0                 @ end - 8: &gIntrTable[4]
+.Loriginal: .word 0                 @ end - 4: VBlankIntr, THUMB bit set

@@ -12,7 +12,7 @@
     .text
     .align 2
 
-    .equ RESIDENT, 0x0203FC00
+    .equ RESIDENT, 0x03002B00           @ native_script.RESIDENT_BASE
     .equ OBJECT, 0                      @ state: u8, the follower's object event or NONE
     .equ PENDING, 1                     @ u8, 1 while a step waits to be taken
     .equ ICON, 2                        @ u8, 1 when it shows the lead's icon
@@ -524,8 +524,7 @@ p_clear_held_movement:  .word 0x08067635    @ ObjectEventClearHeldMovement (Fren
 p_move_object_to:       .word 0x08063025    @ MoveObjectEventToMapCoords (French FireRed)
 p_remove_object:        .word 0x08061DB5    @ RemoveObjectEvent (French FireRed)
 p_state:                .word 0x0203FFDC    @ 16 bytes of state, near the top of EWRAM
-p_images:               .word 0x0203FBB4    @ nine SpriteFrameImage the icon's sprite reads, below the
-                                            @ handler the installer keeps at 0x0203FBFC
+p_images:               .word 0x0203FBB4    @ nine SpriteFrameImage the icon's sprite reads
 p_party:                .word 0x02024280    @ gPlayerParty; EWRAM is the same on all four cartridges
 p_avatar:               .word 0x02037074    @ gPlayerAvatar
 p_objects:              .word 0x02036E34    @ gObjectEvents

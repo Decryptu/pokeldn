@@ -11,6 +11,7 @@ import pytest
 from pokeldn.frlg.gift import team_cards
 from pokeldn.frlg.gift.gift_registry import GIFT_REGISTRY
 from pokeldn.frlg.rom import buffer_script as bs, builds
+from pokeldn.frlg.rom import native_script as ns
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("gen_team_cards", ROOT / "scripts/gen_team_cards.py")
@@ -97,8 +98,8 @@ def test_spanish_speed_four_installs_and_toggles_its_own_callbacks():
     uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
     uc.emu_start(target, STOP, count=100_000)
     assert uc.reg_read(a.UC_ARM_REG_PC) == STOP
-    assert _word(machine, build.intr_vblank) == 0x0203FC01
-    assert _word(machine, 0x0203FBFC) == build.vblank_intr | 1
+    assert _word(machine, build.intr_vblank) == ns.RESIDENT_BASE | 1
+    uc.mem_write(0x02000000, bytes(0x40000))                    # a failed link clears EWRAM and the game goes on
 
     entered = []
     callbacks = (build.cb1_overworld, build.cb2_overworld, build.run_text_printers)
