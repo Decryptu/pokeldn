@@ -343,7 +343,7 @@ __attribute__((minsize)) static void fly_people(const struct Voxel *v, u8 *order
 
 __attribute__((minsize)) static void fly(void) {
     struct Visit visit, *const v = &visit;
-    if (!visit_open(v)) return;
+    if (!visit_open(v, 0)) return;
     build_cells(0);
     const struct ObjectEvent *me = player();
     struct Fly f;

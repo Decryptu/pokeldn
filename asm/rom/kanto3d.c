@@ -1468,7 +1468,7 @@ static struct ObjectEvent *player(void) {
     return &((struct ObjectEvent *)HDR->objects)[((const u8 *)HDR->avatar)[5] & 15];
 }
 
-__attribute__((minsize)) static int visit_open(struct Visit *v) {
+__attribute__((minsize)) static int visit_open(struct Visit *v, int walk) {
     u32 bytes = 0;
     v->mem = take_over(&bytes, &v->vblank);
     if (!v->mem) {
@@ -1483,12 +1483,11 @@ __attribute__((minsize)) static int visit_open(struct Visit *v) {
     const struct ObjectEvent *me = player();
     v->iwram = TAKE(u32, 1024);
     v->iwram2 = TAKE(u32, IWRAM2_BYTES / 4);
-    v->iwram3 = TAKE(u32, IWRAM3_BYTES / 4);
+    v->iwram3 = 0;
     copy32(v->iwram, (void *)HDR->iwram, 4096);
-    DMA3_LOCKED = 1;
-    copy32(v->iwram3, (void *)IWRAM3, IWRAM3_BYTES);
     copy32(v->iwram2, (void *)HDR->iwram2, IWRAM2_BYTES);
     fill32(v->mem, 0, (u32)(v->end - v->mem) & ~3u);
+    if (!walk) v->mem -= BAKE_STACK;                            /* the flyover bakes nothing: its World starts past the stack */
     W = TAKE(struct World, 1);
     W->vm = (const struct VMap *)HDR->vmap;
     W->map = (const struct MapHeader *)HDR->map_header;
@@ -1512,7 +1511,8 @@ __attribute__((minsize)) static int visit_open(struct Visit *v) {
     W->cells = TAKE(u8, (u32)(W->h + 2) << W->shift);
     W->mini = TAKE(u8, W->w * W->h);
     v->pal = TAKE(u16, 256);
-    u16 *const was = TAKE(u16, 256);
+    /* in first person gMain.oamBuffer holds the floor's window */
+    u16 *const was = walk ? TAKE(u16, 256) : (u16 *)(HDR->gmain + 0x38);
     for (u32 i = 0; i < 256; i++) was[i] = BG_PAL[i];
     W->was = was;
     BG_PAL[0] = 0;
@@ -1569,8 +1569,10 @@ static void visit_dark(void) {
 static void visit_close(struct Visit *v) {
     volatile u32 *gmain = (volatile u32 *)HDR->gmain;
     copy32((void *)HDR->iwram, v->iwram, 4096);
-    copy32((void *)IWRAM3, v->iwram3, IWRAM3_BYTES);
-    DMA3_LOCKED = 0;
+    if (v->iwram3) {
+        copy32((void *)IWRAM3, v->iwram3, IWRAM3_BYTES);
+        DMA3_LOCKED = 0;
+    }
     copy32((void *)HDR->iwram2, v->iwram2, IWRAM2_BYTES);
     gmain[3] = v->vblank;
     ((volatile u16 *)gmain)[0x28 / 2] = ((volatile u16 *)gmain)[0x2C / 2] = (u16)(~(u32)REG_KEYINPUT & 0x3FF);   /* not news to the field */
@@ -1604,7 +1606,10 @@ static void cast_all(struct Hot *h) {
 
 __attribute__((minsize)) static void explore(int resume) {
     struct Visit visit, *const v = &visit;
-    if (!visit_open(v)) return;
+    if (!visit_open(v, 1)) return;
+    v->iwram3 = TAKE(u32, IWRAM3_BYTES / 4);                    /* the flyover needs the room more */
+    DMA3_LOCKED = 1;
+    copy32(v->iwram3, (void *)IWRAM3, IWRAM3_BYTES);
     struct ObjectEvent *me = player();
     W->part = TAKE(struct Part, MAX_IDS + 1);
     build_cells(1);
