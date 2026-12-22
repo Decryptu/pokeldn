@@ -38,14 +38,14 @@ static inline __attribute__((always_inline)) int emit(struct Hit *hit, u32 dv, s
 }
 
 /* A column of the picture while faces are added to it, nearest first. */
-struct Column {
-    s32 clip;                       /* rows from here down are hidden */
-    s32 floor_top;
-    s32 limit;                      /* farther than this everything is hidden */
-    u32 zdist, zclip;
+struct Column {                     /* one while its faces come in, nearest first */
     struct Hit *hit, *end;
-    u8 done, gap;
+    s32 limit;                      /* nothing farther can show */
+    s16 floor_top;
+    u16 zdist;
+    u8 clip, zclip, done, gap;
 };
+_Static_assert(sizeof(struct Column) == 20, "eight are in the third block");
 
 _Static_assert(ROOF_BYTES + 8 * sizeof(struct Column) + 2 * MAX_FACES * 4 + 5 * sizeof(struct Faces) <= IWRAM3_BYTES, "the third block");
 
@@ -60,12 +60,12 @@ struct Look {
     u32 wrap;                       /* and starts over past this many texels */
 };
 
-__attribute__((section(".roof"), minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
+__attribute__((noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
     const u8 *tex = h->tex[(l->id + strip) * 2 + l->far];
     return tex ? tex : h->bake(l->id + strip, l->far);
 }
 
-static inline __attribute__((always_inline)) void look(const struct Hot *h, const struct Face *f, struct Look *l) {
+__attribute__((section(".roof"), minsize)) void hot_look(const struct Hot *h, const struct Face *f, struct Look *l) {
     const u32 id = f->id, shape = h->shape[id];
     l->id = id;
     l->strip = 0xFF;
@@ -309,51 +309,56 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
  * the last: within one face everything runs straight. Where the two saw different things, one between them
  * is cast. A tree is wider than the rays are ever apart, so one that both pass beside is not in between either;
  * what is hidden from both has no width. */
+#define FAR_EDGE    (4 << 16)
 __attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b,
                                            struct Faces *spare) {
-    const u32 count = 1u << bits;
-    const struct Faces *const e = bits ? b : a;
-    struct Column *const cs = h->work;
-    const struct Face *p = a->face, *q = e->face, *const pe = p + a->n, *const qe = q + e->n;
-    const struct Face **const pairs = (const struct Face **)(void *)(cs + 8), **o = pairs;     /* done with before this nests */
     for (;;) {
-        const int more = p != pe, also = q != qe;
-        if (more && also && p->key == q->key && (u32)(p->u - q->u + 6144) < 12288) {
-            if ((u32)p->u < p->width || (u32)q->u < q->width) { *o++ = p; *o++ = q; }
-            p++;
-            q++;
-        } else if (more && (u32)p->u >= p->width) p++;
-        else if (also && (u32)q->u >= q->width) q++;
-        else break;
-    }
-    const int same = p == pe && q == qe;
-    if (same || p == pe || q == qe) {
-        u32 left = count;
-        for (u32 k = 0; k < count; k++) open_column(h, &cs[k], col + k);
-        for (const struct Face *const *i = pairs; i != o && left; i += 2) {
-            struct Look l;
-            p = i[0];
-            q = i[1];
-            s32 d = p->d, size = p->size, u = p->u, ridge = p->ridge, rsize = p->rsize;
-            const s32 dd = (q->d - d) >> bits, ds = (q->size - size) >> bits, dr = (q->ridge - ridge) >> bits, du = (q->u - u) >> bits, drs = (q->rsize - rsize) >> bits;
-            look(h, p, &l);
-            if (q->width > l.width) l.width = q->width;
-            u8 *at = h->page + col * 2;
-            struct Column *c = cs, *const end = c + count;
-            for (; c != end; c++, at += 2, d += dd, size += ds, u += du, ridge += dr, rsize += drs) {
-                if (c->done) continue;
-                if (place(h, c, &l, d, size, u, ridge, rsize, at)) { c->done = 1; left--; }
+        const u32 count = 1u << bits;
+        const struct Faces *const e = bits ? b : a;
+        struct Column *const cs = h->work;
+        const struct Face *p = a->face, *q = e->face, *const pe = p + a->n, *const qe = q + e->n;
+        const struct Face **const pairs = (const struct Face **)(void *)(cs + 8), **o = pairs;     /* done with before this nests */
+        for (;;) {
+            const int more = p != pe, also = q != qe;
+            if (more && also && p->key == q->key && (u32)(p->u - q->u + 6144) < 12288) {
+                if ((u32)p->u < p->width || (u32)q->u < q->width) { *o++ = p; *o++ = q; }
+                p++;
+                q++;
+            } else if (more && (u32)p->u >= p->width) p++;
+            else if (also && (u32)q->u >= q->width) q++;
+            else break;
+        }
+        const int same = p == pe && q == qe;
+        if (same || p == pe || q == qe) {
+            u32 left = count;
+            for (u32 k = 0; k < count; k++) open_column(h, &cs[k], col + k);
+            for (const struct Face *const *i = pairs; i != o && left; i += 2) {
+                struct Look l;
+                const struct Face *const f = i[0], *const g = i[1];
+                s32 d = f->d, size = f->size, u = f->u, ridge = f->ridge, rsize = f->rsize;
+                const s32 dd = (g->d - d) >> bits, ds = (g->size - size) >> bits, dr = (g->ridge - ridge) >> bits, du = (g->u - u) >> bits, drs = (g->rsize - rsize) >> bits;
+                h->look(h, f, &l);
+                if (g->width > l.width) l.width = g->width;
+                u8 *at = h->page + col * 2;
+                struct Column *c = cs, *const end = c + count;
+                for (; c != end; c++, at += 2, d += dd, size += ds, u += du, ridge += dr, rsize += drs) {
+                    if (c->done) continue;
+                    if (place(h, c, &l, d, size, u, ridge, rsize, at)) { c->done = 1; left--; }
+                }
+            }
+            if (same || !left) {
+                for (u32 k = 0; k < count; k++) close_column(h, &cs[k], col + k);
+                return;
             }
         }
-        if (same || !left) {
-            for (u32 k = 0; k < count; k++) close_column(h, &cs[k], col + k);
-            return;
-        }
+        /* the last one, between two that differ only far off, is like the next: past a list's end `d` is an older
+         * ray's, which at worst has one cast for nothing */
+        const struct Faces *mid = b;
+        if (--bits || p->d < FAR_EDGE || q->d < FAR_EDGE) { cast(h, col + (1u << bits), spare); mid = spare; }
+        span(h, col, bits, a, mid, ++spare);
+        col += 1u << bits;
+        a = mid;
     }
-    bits--;
-    cast(h, col + (1u << bits), spare);
-    span(h, col, bits, a, spare, spare + 1);
-    span(h, col + (1u << bits), bits, spare, b, spare + 1);
 }
 
 /* ---- what stands on the floor: tall grass, flowers, people ---- */
