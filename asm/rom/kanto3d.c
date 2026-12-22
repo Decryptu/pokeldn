@@ -1587,6 +1587,8 @@ __attribute__((minsize)) static void explore(int resume) {
     h->part = W->part;
     h->recip30 = (u32 (*)(const u16 *, u32))HOT(recip30);
     h->roof = (void *)(IWRAM3 + ((u32)hot_roof - (u32)__roof_start));
+    h->march = (void *)(IWRAM3 + ((u32)march - (u32)__roof_start));
+    h->run = (void *)(IWRAM3 + ((u32)hot_run - (u32)__roof_start));
     h->ridge = (void *)(IWRAM3 + ((u32)hot_ridge - (u32)__roof_start));
     h->texture = (void *)(IWRAM3 + ((u32)hot_texture - (u32)__roof_start));
     h->work = (struct Column *)(IWRAM3 + ROOF_BYTES);

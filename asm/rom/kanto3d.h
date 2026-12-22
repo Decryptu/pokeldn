@@ -70,12 +70,12 @@ struct Ray {
  * from column to column, so columns between two rays that met the same faces are interpolated. */
 struct Face {
     u32 key;                        /* its cell, bit 31 for the north-south side; a tree's first cell */
-    u32 id;
     s32 d;                          /* 16.16 */
     s32 size;                       /* rows a tile there, 24.8 */
-    s32 u;                          /* 0..4095 across a cell, */
-    u32 width;                      /* or 0 to this across a tree, and beyond beside it; 0: hidden */
+    s32 u;                          /* 4096 a cell */
     s32 ridge, rsize;               /* under a roof: how far its ridge is, and its size there */
+    u16 id;
+    u16 width;                      /* u goes from 0 to this across a run of the same, or a tree, and beyond beside it; 0: hidden */
 };
 #define MAX_FACES   7
 struct Faces { u32 n; struct Face face[MAX_FACES]; };
@@ -110,7 +110,7 @@ struct Decor {
 
 /* The third IWRAM block: hot_roof() and its kin, struct Hot's work, span()'s pairs, its faces. */
 #define IWRAM3_BYTES 0x800
-#define ROOF_BYTES   512
+#define ROOF_BYTES   736
 
 /* What the rays leave for the other passes, by column. */
 struct Columns {
@@ -123,6 +123,7 @@ struct Hot;
 struct Column;
 struct Look;
 s32 hot_roof(const struct Hot *h, struct Column *c, const struct Look *l, s32 top, s32 rsize, u32 u, u8 *at, const u8 *tex);
+void hot_run(struct Face *f, const u8 *cell, s32 back);
 void hot_ridge(const struct Hot *h, struct Face *f, s32 step);
 const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip);
 
@@ -169,6 +170,8 @@ struct Hot {
     u32 (*recip30)(const u16 *, u32);
     void (*ridge)(const struct Hot *, struct Face *, s32);
     const u8 *(*texture)(const struct Hot *, const struct Look *, u32);
+    u32 (*march)(struct Ray *);
+    void (*run)(struct Face *, const u8 *, s32);
     s32 (*roof)(const struct Hot *, struct Column *, const struct Look *, s32, s32, u32, u8 *, const u8 *);
 };
 

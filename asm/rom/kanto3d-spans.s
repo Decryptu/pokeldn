@@ -3,7 +3,7 @@
 
     .syntax unified
     .arm
-    .section .hot.spans, "ax", %progbits
+    .section .roof.spans, "ax", %progbits
     .align 2
 
 @ u32 march(struct Ray *ray)

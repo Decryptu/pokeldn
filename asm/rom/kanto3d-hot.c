@@ -6,11 +6,8 @@
 /* 2^30 / x for 1 <= x < 2^27, to ten bits. */
 static inline __attribute__((always_inline)) u32 reciprocal(const u16 *table, u32 x) {
     s32 s = 0;
-    if (x >= 1 << 19) { x >>= 8; s = 8; }
-    if (x >= 1 << 15) { x >>= 4; s += 4; }
-    if (x >= 1 << 13) { x >>= 2; s += 2; }
-    if (x >= 1 << 12) { x >>= 1; s += 1; }
-    if (x >= 1 << 11) { x >>= 1; s += 1; }
+    if (x >= 1 << 15) { x >>= 5; s = 5; }
+    while (x >= 1 << 11) { x >>= 1; s++; }
     while (x < 1024) { x <<= 1; s--; }
     const u32 r = (u32)table[x - 1024] << 4;
     return s >= 0 ? r >> s : r << -s;
@@ -47,11 +44,12 @@ struct Column {
     s32 limit;                      /* farther than this everything is hidden */
     u32 zdist, zclip;
     struct Hit *hit, *end;
-    u32 done, gap;
+    u8 done, gap;
 };
 
 _Static_assert(ROOF_BYTES + 8 * sizeof(struct Column) + 2 * MAX_FACES * 4 + 5 * sizeof(struct Faces) <= IWRAM3_BYTES, "the third block");
 
+typedef char face_size[sizeof(struct Face) == 28 ? 1 : -1];
 /* What all columns of one face share. */
 struct Look {
     const u8 *occ, *tex;
@@ -59,6 +57,7 @@ struct Look {
     u32 front, roof, height;        /* rows of metatiles */
     u32 far, shade;
     u32 width;                      /* u ends here */
+    u32 wrap;                       /* and starts over past this many texels */
 };
 
 __attribute__((section(".roof"), minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
@@ -76,6 +75,7 @@ static inline __attribute__((always_inline)) void look(const struct Hot *h, cons
     l->front = h->front[id];
     l->roof = l->height - l->front;                             /* a building's upper rows lean back */
     l->far = f->d > FAR_WALL;
+    l->wrap = shape >> 4 == KIND_TREE ? 255 : 15;
     l->shade = !l->far && !(f->key >> 31) && !(shape >> 4 & 3) && shape >> 4 != KIND_TREE ? PAL_MAX << 16 : 0;
 }
 
@@ -94,6 +94,14 @@ __attribute__((section(".roof"), minsize)) s32 hot_roof(const struct Hot *h, str
     return high;
 }
 
+/* A run of the same cells is one face, known by the one at its end. */
+__attribute__((section(".roof"), minsize)) void hot_run(struct Face *f, const u8 *cell, s32 back) {
+    const u32 id = *cell;
+    u32 width = f->width;
+    for (; cell[back] == id && width < 15 << 12; width += 4096) { cell += back; f->key += (u32)back; f->u += 4096; }
+    f->width = (u16)width;
+}
+
 /* Where the ridge over face `f` is: half its depth farther in, `step` a cell; the other way for want of a width. */
 __attribute__((section(".roof"), minsize)) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
     const s32 deep = h->deep[f->id];
@@ -108,7 +116,7 @@ static inline __attribute__((always_inline)) u32 place(const struct Hot *h, stru
         s32 uu, s32 ridge, s32 rsize, u8 *at) {
     if (d >= c->limit) return 1;
     if ((u32)uu >= l->width) return 0;                          /* beside a tree */
-    const u32 u = (u32)uu >> 8;
+    const u32 u = (u32)uu >> 8 & l->wrap;
     const u32 occ = l->occ[u];
     const s32 base = (h->horizon << 8) + ((h->eye * size) >> 8);
     const s32 ground = (base + 128) >> 8;
@@ -209,19 +217,20 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
     s32 clip = h->rows << 8;                                    /* nothing shows from this row down */
     while (f != end) {
         ray.limit = limit;
-        u32 id = march(&ray);
+        u32 id = h->march(&ray);
         s32 d = ray.dist;
         if (d >= limit || id == END_CELL) break;
         const s32 side = d == ray.sy - ddy;                     /* crossed a north-south step */
         const u32 shape = h->shape[id], kind = shape >> 4;
         u32 key = (u32)ray.cell;
-        s32 u;
+        s32 u, back = 0;
         u32 width = 4096;
         if (kind == KIND_BOX) {
             if (shape <= ray.last) continue;
             ray.last = shape;
             u = (s32)along(d, side ? px : py, side ? rx : ry);
-            if (side ? ry > 0 : rx < 0) u = 4095 - u;
+            back = side ? -1 : -h->cell_stride;
+            if (side ? ry > 0 : rx < 0) { u = 4095 - u; back = -back; }
             key |= (u32)side << 31;
         } else if (kind >= KIND_BILLBOARD) {                    /* faces the viewer, its middle at (ox, oy) from here */
             ray.last = 0;
@@ -261,15 +270,15 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
             if (mid < d || mid > leave) continue;
             d = mid;
             u = (s32)along(d, kind == KIND_THIN_H ? px : py, kind == KIND_THIN_H ? rx : ry);
+            back = kind == KIND_THIN_H ? -1 : -h->cell_stride;
         }
         if (d < 6000) d = 6000;     /* never nearer than the walking margin */
         f->key = key;
-        f->id = id;
+        f->id = (u16)id;
         f->d = d;
         f->size = (h->scale * (s32)recip30(recip, (u32)d)) >> 6;
         f->u = u;
-        f->width = width;
-        f->ridge = f->rsize = 0;
+        f->width = (u16)width;
         const s32 base = (h->horizon << 8) + ((h->eye * f->size) >> 8);
         const u32 occ = (u32)u < width ? h->occ[(id << 4) + ((u32)u >> 8)] & 127 : 0;
         u32 most = h->high[id];
@@ -277,6 +286,7 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
         if (base - (s32)((most * (u32)f->size) >> 4) >= clip) { f->width = 0; f++; continue; }
         const u32 deep = h->deep[id];
         if (deep) h->ridge(h, f, side ? ddy : ddx);
+        if (back) h->run(f, ray.cell, back);
         f++;
         if (!occ) continue;
         u32 over = occ;
@@ -292,7 +302,7 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
         const s32 reach = (s32)(((u32)d >> 8) * h->reach[over]);
         if (reach < limit) limit = reach;
     }
-    list->n = (u32)(f - list->face);
+    list->n = ((u32)f - (u32)list->face) * 37 >> 10;            /* / sizeof(struct Face) */
 }
 
 /* Draw columns `col` to `col + (1 << bits) - 1` from the rays at `a`, the first of them, and `b`, the one past
@@ -308,7 +318,7 @@ __attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struc
     const struct Face **const pairs = (const struct Face **)(void *)(cs + 8), **o = pairs;     /* done with before this nests */
     for (;;) {
         const int more = p != pe, also = q != qe;
-        if (more && also && p->key == q->key) {
+        if (more && also && p->key == q->key && (u32)(p->u - q->u + 6144) < 12288) {
             if ((u32)p->u < p->width || (u32)q->u < q->width) { *o++ = p; *o++ = q; }
             p++;
             q++;
