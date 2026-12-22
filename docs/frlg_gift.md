@@ -388,7 +388,12 @@ Checked 2026-12-22, all on a computer:
   launcher, its `swi 0x48` copy done by the harness as mGBA has none; then DOOM played, saved and its
   options changed. All 128 KiB of the save chip read back equal to the `.sav`. As a cartridge with SRAM,
   one DOOM save changes 93 bytes in the bundled ROM and none in the copy sent.
-- Not run in the Switch application, over LDN or on a console.
+
+On a retail Switch the same day, French FireRed over LDN with a classic ESP32 on channel 11: 550 blocks in
+one session of 98 minutes (683 messages), the link closed as after a card. The operator launched DOOM from
+Mom and reports it ran very well, then closed and reopened the game. Save backups before the transfer and
+after it all: the save counter went up by one, the transfer's own save; the 14 blocks hold the same bytes
+except Mom's RAM script (`0x361C` in SaveBlock1), and the older slot and the rest of the chip are identical.
 
 ## Wonder News
 
