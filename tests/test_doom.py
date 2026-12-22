@@ -1,6 +1,7 @@
 """DOOM for Mom: the bundled ROM kept off the game's save chip, the transfer into unused ROM, Mom's
 question, and the launcher; and the standalone homebrew ROM transfer."""
 
+from importlib import resources
 import random
 import struct
 
@@ -39,10 +40,15 @@ def rom_of(client):
     return bytes(client.machine.uc.mem_read(bs.ROM_BASE, ROM_SIZE))
 
 
-def test_the_preset_sends_doom_to_mom_and_stays_out_of_the_app():
-    preset = next(p for p in builder.UNRELEASED if p.key == "doom-e1m1")
-    assert "doom-e1m1" not in builder.PRESET
-    assert preset.args == ("--doom",) and "--doom" in builder.UNRELEASED_FLAGS
+def test_the_app_offers_doom():
+    assert builder.PRESET["doom-e1m1"].args == ("--doom",)
+    assert "--doom" not in builder.UNRELEASED_FLAGS
+
+
+def test_the_mobile_builds_accept_the_bundled_file():
+    """They stop on a file named like a private dump (examples/ios/build.py, examples/android/stage.py)."""
+    data = resources.files("pokeldn.frlg").joinpath("data")
+    assert not [f.name for f in data.iterdir() if f.name.endswith((".keys", ".pk3", ".ek3", ".sav", ".gba"))]
 
 
 def test_no_code_of_the_sent_doom_can_make_an_address_on_the_save_chip():

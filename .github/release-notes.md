@@ -1,18 +1,18 @@
-# pokeldn 0.72.0
+# pokeldn 0.73.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Bad Apple!! in FireRed and LeafGreen**: a new Mystery Gift preset streams the full 3m39s Bad Apple!!
-  video and 4-channel GBA hardware PSG chiptune audio into the unused ROM tail (`0x08F40000`) and binds
-  Mom in Pallet Town in a single resumable session (~8 minutes for the bundled 56 KiB payload).
-- Talking to Mom opens a **Pallet Town Cutout** overlay where Mom's house stays live underneath the moving
-  silhouettes; press **SELECT** during playback to cycle between Pallet Town Cutout, Classic B&W, FireRed
-  Crimson and Game Boy Green, and **B** or **START** to return cleanly to Pallet Town.
-- `tools/frlg/bad_apple.py` and `--bad-apple [PAYLOAD]` also support building and streaming custom higher-res
-  (`56×40` @ 15 fps) payloads.
+- **DOOM in FireRed and LeafGreen**: a new Mystery Gift preset sends playable DOOM (GBADoom with the
+  Squashware E1M1) to the console. The transfer takes well over an hour (98 minutes on a retail Switch);
+  starting again resumes an interrupted one.
+- Once it is sent, save, talk to **Mom** in Pallet Town and answer YES to restart into DOOM. Close the game
+  and open it again to return to Pokemon; DOOM is then gone until you send it again.
+- DOOM never writes to your Pokemon save, so it cannot keep its own saves. The gift itself saves once, as
+  a Wonder Card does.
+- Stop now works when the app was started in the background of a shell.
 
 The radio firmware stays at 1.14.0; the controller firmware stays at 1.3.0.
 

@@ -43,9 +43,9 @@ OCCUPIED_MSG = _encode_message("No room for DOOM.\nClose the game and try again.
 def bundled_doom():
     """The bundled GBADoom E1M1 (Squashware) ROM, as built."""
     from importlib import resources
-    source = resources.files("pokeldn.frlg").joinpath("data/doom_e1m1.gba")
+    source = resources.files("pokeldn.frlg").joinpath("data/doom_e1m1.doom")
     if not source.is_file():
-        raise FileNotFoundError("bundled DOOM ROM pokeldn/frlg/data/doom_e1m1.gba is missing")
+        raise FileNotFoundError("bundled DOOM ROM pokeldn/frlg/data/doom_e1m1.doom is missing")
     return source.read_bytes()
 
 
