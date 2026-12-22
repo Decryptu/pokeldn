@@ -198,6 +198,10 @@ struct World {
     u8 *slot_of;                    /* floor slot by metatile id */
     u8 *floor_far;
     s32 slots;
+    u16 slot_id[FLOOR_SLOTS], want[FLOOR_SLOTS];     /* whose each is; who should have one, for a moment */
+    u16 *mean;                      /* average colours by slot id, 0 until worked out */
+    u8 sea_slot, crowded;           /* crowded: more metatiles around than slots, some share */
+    s16 filled_x, filled_y;         /* where the player was when they were last handed out */
     u32 plain;                      /* the metatile walked on most */
     u32 lawn;                       /* the one around most trees */
     struct Facade *facades;
@@ -815,15 +819,10 @@ static void pour(u32 slot, const u8 *from) {
 }
 
 static u32 plant_of(u32 m);
-static u32 floor_slot(u32 meta) {
-    u32 s = W->slot_of[meta];
-    if (s != NO_SLOT) return s;
-    if (W->slots == FLOOR_SLOTS) return NO_SLOT;
-    s = (u32)W->slots++;
-    W->slot_of[meta] = (u8)s;
-    u8 *const near = W->px, *far = W->floor_far + (s << 6);
-    const u32 shade = meta - SHADE;
-    if (shade < 10) meta = W->lawn;
+/* Floor `id` (a metatile, or SHADE and up) in our colours, to W->px. */
+static void floor_picture(u32 id) {
+    u8 *const near = W->px;
+    const u32 shade = id - SHADE, meta = shade < 10 ? W->lawn : id;
     compose(meta, W->meta_info[meta] & M_OVERHEAD ? COMPOSE_BOTTOM : COMPOSE_FLOOR, near);
     u32 bare = 0;
     for (u32 i = 0; i < 256; i++) bare += !near[i];
@@ -838,11 +837,47 @@ static u32 floor_slot(u32 meta) {
     if (W->grass && W->meta_info[meta] & M_GRASS)               /* down between the blades */
         for (u32 i = 0; i < 256; i++) { const u32 n = noise((i >> 5) * 16 + (i & 15) + 7) & 7; near[i] = W->blade[n < 6 ? 0 : 1]; }
     if (shade < 10) shade_picture(shade, near);
-    if (meta == W->sea) copy32(W->sea_px, near, 256);
+    if (W->mean[id]) return;
+    u32 red = 0, green = 0, blue = 0;                           /* a texel in four is plenty */
+    for (u32 i = 0; i < 256; i += 3) { const u32 c = W->pal[near[i]]; red += c & 31; green += c >> 5 & 31; blue += c >> 10 & 31; }
+    W->mean[id] = (u16)(0x8000 | red * 3 >> 8 | (green * 3 >> 8) << 5 | (blue * 3 >> 8) << 10);
+}
+
+static void bake_slot(u32 s, u32 id) {
+    u8 *const near = W->px, *far = W->floor_far + (s << 6);
+    W->slot_of[id] = (u8)s;
+    W->slot_id[s] = (u16)id;
+    floor_picture(id);
+    if (id == W->sea) { copy32(W->sea_px, near, 256); W->sea_slot = (u8)s; }
     copy16((void *)(FLOOR_NEAR + (s << 8)), near, 256);
     for (u32 y = 0; y < 8; y++)
         for (u32 x = 0; x < 8; x++)
             *far++ = hazed(near[(y << 5) + (x << 1) + ((x ^ y) & 1)]);
+}
+
+static s32 apart(u32 a, u32 b) { const s32 d = (s32)(a & 31) - (s32)(b & 31); return d < 0 ? -d : d; }
+
+/* The first slot from `s` on that is nobody's. */
+static u32 free_slot(u32 s) {
+    while (s < (u32)W->slots && W->slot_of[W->slot_id[s]] == s) s++;
+    if (s == (u32)W->slots && s < FLOOR_SLOTS) W->slots++;
+    return s;
+}
+
+static u32 floor_slot(u32 id) {
+    u32 s = W->slot_of[id];
+    if (s != NO_SLOT) return s;
+    if (!W->crowded && (s = free_slot(0)) < FLOOR_SLOTS) { bake_slot(s, id); return s; }
+    W->crowded = 1;                                             /* far off, one of the same colour will do */
+    if (!W->mean[id]) floor_picture(id);
+    const u32 c = W->mean[id];
+    s32 best = 0x7FFFFFFF;
+    for (u32 i = 0; i < FLOOR_SLOTS; i++) {
+        const u32 o = W->mean[W->slot_id[i]];
+        const s32 off = apart(c, o) + apart(c >> 5, o >> 5) + apart(c >> 10, o >> 10);
+        if (off < best) { best = off; s = i; }
+    }
+    W->slot_of[id] = (u8)s;
     return s;
 }
 
@@ -855,7 +890,7 @@ static u32 ground_meta(s32 x, s32 y) {
         if ((u32)nx < (u32)W->w && (u32)ny < (u32)W->h && !*cell(nx, ny)
             && !(info_at(nx, ny) & M_WATER)) return meta_at(nx, ny);
     }
-    return meta_at(x, y);
+    return W->plain != NO_META && !W->indoor && !W->cave ? W->plain : meta_at(x, y);     /* inside a building: never seen */
 }
 
 __attribute__((minsize)) static void find_lawn(void) {
@@ -875,35 +910,70 @@ __attribute__((minsize)) static void find_lawn(void) {
     }
 }
 
-static u32 window_cell(s32 x, s32 y) {
+/* What floor (x,y) shows. */
+static u32 floor_id(s32 x, s32 y) {
     if ((u32)x >= (u32)W->w || (u32)y >= (u32)W->h) {
         x = x < 0 ? 0 : x >= W->w ? W->w - 1 : x;
         y = y < 0 ? 0 : y >= W->h ? W->h - 1 : y;
     }
     const struct Part *p = W->part && *cell(x, y) < END_CELL ? &W->part[*cell(x, y)] : 0;
     if (p && p->wide && p->oy && W->lawn != NO_META)
-        return floor_slot(SHADE + (p->wide == 3 ? 4u : 0) + (u32)((1 - p->oy) / 2 * p->wide + (p->wide - 1 - p->ox) / 2));
-    const u32 m = ground_meta(x, y);
-    return m == NO_META ? NO_SLOT : floor_slot(m);
+        return SHADE + (p->wide == 3 ? 4u : 0) + (u32)((1 - p->oy) / 2 * p->wide + (p->wide - 1 - p->ox) / 2);
+    return ground_meta(x, y);
 }
 
-/* Fill the 32x32 window around (cx, cy); `from` is the previous centre, or -1000 for all of it. */
+/* The slots go to those nearest to (cx, cy); what has one already keeps it. */
+static void deal_slots(s32 cx, s32 cy) {
+    u32 *const seen = (u32 *)W->px;
+    u32 n = 0;
+    fill32(seen, 0, SLOT_IDS / 8 + 4);
+    for (s32 r = 2; r < 16 && n < FLOOR_SLOTS; r += 2)          /* rings two wide */
+        for (s32 y = cy - r; y <= cy + r; y++)
+            for (s32 x = cx - r; x <= cx + r; x++) {
+                if (y > cy - r + 1 && y < cy + r - 1 && x == cx - r + 2 && r > 2) x = cx + r - 1;
+                const u32 id = floor_id(x, y);
+                if (id == NO_META || seen[id >> 5] >> (id & 31) & 1 || n == FLOOR_SLOTS) continue;
+                seen[id >> 5] |= 1u << (id & 31);
+                W->want[n++] = (u16)id;
+            }
+    for (u32 i = 0; i < SLOT_IDS; i++) {
+        const u32 s = W->slot_of[i];
+        if (s == NO_SLOT) continue;
+        if (W->slot_id[s] == i && seen[i >> 5] >> (i & 31) & 1) continue;
+        W->slot_of[i] = NO_SLOT;                                /* shared one, or is not near */
+    }
+    if (W->sea != NO_META && W->slot_of[W->sea] == NO_SLOT) W->sea_slot = NO_SLOT;
+    W->crowded = 0;
+    u32 s = 0;
+    for (u32 i = 0; i < n; i++) {
+        if (W->slot_of[W->want[i]] != NO_SLOT) continue;
+        s = free_slot(s);
+        bake_slot(s, W->want[i]);
+    }
+}
+
+/* Fill the 32x32 window around (cx, cy); (ox, oy) is the previous centre, or -1000 for all of it. */
 static void slide_window(struct Hot *h, s32 cx, s32 cy, s32 ox, s32 oy) {
-    for (int again = 0; again < 2; again++) {
-        int full = 0;
+    const s32 mx = cx - W->filled_x, my = cy - W->filled_y;
+    if (W->crowded && mx * mx + my * my >= 9) ox = -1000;       /* those that shared may be near now */
+    for (;;) {
+        const int all = ox == -1000;
+        if (all) {
+            deal_slots(cx, cy);
+            W->filled_x = (s16)cx;
+            W->filled_y = (s16)cy;
+        }
+        const u32 was = W->crowded;
         for (s32 y = cy - 16; y < cy + 16; y++) {
-            const int row_known = y >= oy - 16 && y < oy + 16;
+            const int row_known = !all && y >= oy - 16 && y < oy + 16;
             for (s32 x = cx - 16; x < cx + 16; x++) {
                 if (row_known && x >= ox - 16 && x < ox + 16) { x = ox + 15; continue; }
-                u32 s = window_cell(x, y);
-                if (s == NO_SLOT) { full = 1; s = 0; }
-                h->window[((y & 31) << 5) | (x & 31)] = (u8)s;
+                const u32 id = floor_id(x, y);
+                h->window[((y & 31) << 5) | (x & 31)] = (u8)(id == NO_META ? 0 : floor_slot(id));
             }
         }
-        if (!full || W->slots < FLOOR_SLOTS) return;
-        for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;  /* out of slots: keep this window's */
-        W->slots = 0;
-        ox = oy = -1000;
+        if (all || was == W->crowded) return;
+        ox = -1000;                                             /* full just now, of what was left behind too */
     }
 }
 
@@ -1607,6 +1677,7 @@ static void cast_all(struct Hot *h) {
 __attribute__((minsize)) static void explore(int resume) {
     struct Visit visit, *const v = &visit;
     if (!visit_open(v, 1)) return;
+    W->mean = TAKE(u16, SLOT_IDS);
     v->iwram3 = TAKE(u32, IWRAM3_BYTES / 4);                    /* the flyover needs the room more */
     DMA3_LOCKED = 1;
     copy32(v->iwram3, (void *)IWRAM3, IWRAM3_BYTES);
@@ -1629,6 +1700,7 @@ __attribute__((minsize)) static void explore(int resume) {
     for (s32 i = 1; i <= W->ids; i++) if (!W->part[i].wide) measure((u32)i);
     if (W->indoor || W->cave) close_rooms();
     for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;
+    W->sea_slot = NO_SLOT;
     gather_people(((const u8 *)HDR->avatar)[5] & 15);
     hud_colours();
     decor->map = W->mini;
@@ -1821,10 +1893,10 @@ __attribute__((minsize)) static void explore(int resume) {
             if (++calm > WILD_CALM && !hop && ambush(cx, cy, rng)) { way = facing; phase = AUTO_FIGHT; break; }
         }
 
-        if (now - poured > 9 && W->sea != NO_META && W->slot_of[W->sea] != NO_SLOT) {
+        if (now - poured > 9 && W->sea_slot != NO_SLOT) {
             poured = now;
             W->drift++;
-            pour(W->slot_of[W->sea], W->sea_px);
+            pour(W->sea_slot, W->sea_px);
         }
 
         h->px = x;
