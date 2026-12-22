@@ -28,6 +28,14 @@ READY_MSG = _encode_message("Kanto 3D is ready!\nHold R: B, SELECT or START.", N
 FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.", None)
 
 
+# sFontNormalLatinGlyphs [text.c], followed by its widths: what the engine writes its own text boxes with. The
+# Japanese cartridges have another font, and talk in 2D.
+FONT_OFFSET = 0x50
+FONTS = {"BPRE": 0x081F2D04, "BPGE": 0x081F2CE0, "BPRF": 0x081ED76C, "BPGF": 0x081ED748,
+         "BPRD": 0x081F3230, "BPGD": 0x081F320C, "BPRI": 0x081EC404, "BPGI": 0x081EC3E0,
+         "BPRS": 0x081EEACC, "BPGS": 0x081EEAA8}
+
+
 def bundled_payload(name="default"):
     """Load the bundled Kanto 3D payload from pokeldn/frlg/data."""
     from importlib import resources
@@ -68,7 +76,8 @@ def patch_header_for_build(payload, build):
     raw = bytes(payload)
     if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
         raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
-    return header(build) + raw[HEADER_SIZE:]
+    font = struct.pack("<I", FONTS.get(build.game_code, 0))
+    return header(build) + raw[HEADER_SIZE:FONT_OFFSET] + font + raw[FONT_OFFSET + 4:]
 
 
 def payload_blocks(payload):

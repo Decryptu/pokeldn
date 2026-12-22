@@ -433,7 +433,7 @@ __attribute__((minsize)) static void fly(void) {
     build_sky(SKY_H);
 
     gather_people(((const u8 *)HDR->avatar)[5] & 15);
-    add_person(me->x, me->y, me->graphicsId, me->facing & 15, 0);
+    add_person(me->x, me->y, me->graphicsId, me->facing & 15, 0, 0);
     hud_colours();
     hud_init();
     fill32((void *)OBJ_HUD, 0, 2048);

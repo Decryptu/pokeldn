@@ -106,7 +106,8 @@ def compile_engine(source_dir=SRC):
 
 def build_payload(build=None, source_dir=SRC):
     """Compile and pack a complete Kanto 3D ROM-tail image."""
-    return kanto3d_transfer.header(builds.resolve(build)) + compile_engine(source_dir)
+    build = builds.resolve(build)
+    return kanto3d_transfer.patch_header_for_build(kanto3d_transfer.header(build) + compile_engine(source_dir), build)
 
 
 def main():

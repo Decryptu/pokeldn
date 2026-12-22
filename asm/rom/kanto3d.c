@@ -179,7 +179,8 @@ struct Facade { u8 height, kind; u8 capped, repeats; u16 meta[STACK_MAX]; };    
 struct Person {
     s32 x, y;                       /* 16.16 */
     u8 gfx, facing, moves, seen;    /* facing: 1 south, 2 north, 3 west, 4 east */
-    u32 lift;                       /* 1/16 tiles off the ground: a step behind a counter */
+    u16 lift;                       /* 1/16 tiles off the ground: a step behind a counter */
+    u16 id;                         /* its number on this map, 0 for a neighbour's */
 };
 #define MAX_PEOPLE  32
 #define BAKE_STACK  1024
@@ -962,13 +963,17 @@ static const struct GraphicsInfo *graphics(u32 id) {
     return (p >> 24) == 8 ? (const struct GraphicsInfo *)p : 0;
 }
 
-__attribute__((minsize)) static void add_person(s32 x, s32 y, u32 gfx, u32 facing, u32 movement) {
+__attribute__((minsize)) static void add_person(s32 x, s32 y, u32 gfx, u32 facing, u32 movement, u32 id) {
+    /* the last sixteen are whatever a script put in VAR_OBJ_GFX_ID_0 and up */
+    if (gfx >= 240) gfx = *(const u16 *)(*(const u8 **)HDR->sb1ptr + 0x1020 + (gfx - 240) * 2) & 255;
+    if (gfx >= 240) return;
     const struct GraphicsInfo *g = graphics(gfx);
     if (!g || W->npeople == MAX_PEOPLE || g->width > 32 || g->height > 32 || !g->images) return;
     struct Person *p = &W->people[W->npeople++];
     p->x = (x << 16) + 32768;
     p->y = (y << 16) + 32768;
     p->gfx = (u8)gfx;
+    p->id = (u16)id;
     p->facing = (u8)facing;
     p->moves = movement >= 1 && movement <= 6 && !(g->slot & 0x40);
     p->seen = 0;
@@ -981,23 +986,25 @@ __attribute__((minsize)) static void gather_people(u32 player) {
     const struct ObjectEvent *o = (const struct ObjectEvent *)HDR->objects;
     int (*flag_get)(u16) = (int (*)(u16))HDR->flag_get;
     u32 live[8] = {0};
+    const u8 *const save1_ = *(const u8 **)HDR->sb1ptr;         /* where we are */
     W->npeople = 0;
     for (u32 i = 0; i < 16; i++) {
         if (!(o[i].flags[0] & 1) || i == player) continue;
         live[o[i].localId >> 5] |= 1u << (o[i].localId & 31);
         if (o[i].flags[1] & 0x20) continue;                     /* invisible */
-        add_person(o[i].x, o[i].y, o[i].graphicsId, o[i].facing & 15, o[i].movementType);
+        add_person(o[i].x, o[i].y, o[i].graphicsId, o[i].facing & 15, o[i].movementType,
+                   o[i].mapNum == save1_[5] && o[i].mapGroup == save1_[4] ? o[i].localId : 0);
     }
     const struct Events *ev = W->map->events;
     if (!ev) return;
-    const u8 *t = ev->objectEvents;
+    const u8 *t = save1_ + 0x8E0;                               /* the game's own copy: scripts move people in it */
     for (u32 i = 0; i < ev->objects; i++, t += 0x18) {
         if (t[2] || (live[t[0] >> 5] >> (t[0] & 31)) & 1) continue;     /* a clone, or already there */
         const u16 flag = *(const u16 *)(t + 0x14);
         if (flag && flag_get(flag)) continue;
         const u32 move = t[9];
         const u32 facing = move == 7 ? 2 : move == 9 ? 3 : move == 10 ? 4 : 1;
-        add_person(*(const s16 *)(t + 4) + 7, *(const s16 *)(t + 6) + 7, t[1], facing, move);
+        add_person(*(const s16 *)(t + 4) + 7, *(const s16 *)(t + 6) + 7, t[1], facing, move, t[0]);
     }
 }
 
@@ -1318,6 +1325,8 @@ __attribute__((minsize)) static int answers(s32 x, s32 y, u32 way) {
     }
     return behaviour(meta_at(tx, ty)) >= MB_COUNTER;
 }
+
+#include "kanto3d-talk.h"
 
 /* ---- the whole thing ----------------------------------------------------------------------- */
 
@@ -1675,7 +1684,18 @@ __attribute__((minsize)) static void explore(int resume) {
         if ((fresh & KEY_SELECT) && !(keys & KEY_R)) hud_show(hud = !hud);
         static const u8 TO_WAY[4] = {4, 1, 3, 2};               /* from the angle: east, south, west, north */
         const u32 facing = TO_WAY[((angle + 0x2000) >> 14) & 3];
-        if ((fresh & KEY_A) && !hop && answers(cx, cy, facing)) { way = facing; phase = AUTO_TALK; break; }
+        struct Talk said;
+        said.n = 0;
+        struct Person *who = 0;
+        u32 looked = 0;
+        if ((fresh & KEY_A) && !hop && answers(cx, cy, facing)) {
+            const u8 *const script = script_at(cx + DX[facing], cy + DY[facing], facing, &who);
+            if (!FONT || !script || !read_script(script, &said)) { way = facing; phase = AUTO_TALK; break; }
+            static const u8 BACK[5] = {0, 2, 1, 4, 3};
+            if (who) looked = who->facing;
+            if (who && !(graphics(who->gfx)->slot & 0x40)) who->facing = BACK[facing];
+            vf = vs = va = 0;
+        }
 
         const u32 now = SHARED->ticks;
         u32 steps = now - last;
@@ -1767,6 +1787,13 @@ __attribute__((minsize)) static void explore(int resume) {
 
         visit_show(page, (u32)rows, angle);
         page ^= 1;
+        if (said.n) {                                           /* the picture stays while they talk */
+            visit_wait();
+            talk(&said, (void *)(page ? PAGE1 : PAGE0));
+            if (who && !who->moves) who->facing = (u8)looked;   /* back to what they were at */
+            last = SHARED->ticks;
+            SHARED->fresh = 0;
+        }
         if (!shown) { shown = 1; visit_wait(); fade(0); last = SHARED->ticks; SHARED->fresh = 0; }
     }
 
@@ -1841,7 +1868,8 @@ __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *ava
 __attribute__((section(".text.entry"), naked, used))
 void entries_(void) {
     __asm__(".align 2\n ldr r3, 1f\n bx r3\n .align 2\n 1: .word kanto3d_main\n"
-            " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n");
+            " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n"
+            " .word 0\n");                                       /* FONT of kanto3d-talk.h */
 }
 
 __attribute__((used))
