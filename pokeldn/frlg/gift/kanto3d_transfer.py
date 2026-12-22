@@ -4,10 +4,10 @@ Gift, install its resident V-blank hook, and bind Mom's RAM script in a single s
 import itertools
 import struct
 
-from pokeldn.frlg.gift import rom_transfer, save_transfer, wonder_card_events
+from pokeldn.frlg.gift import places, rom_transfer, save_transfer, wonder_card_events
 from pokeldn.frlg.gift.mg_server import SVR_MSG_GIFT_SENT_1, SVR_MSG_NOTHING_SENT, _encode_message
 from pokeldn.frlg.gift.mystery_gift import (
-    MG_LINK_BUFFER_SIZE, MG_LINKID_CLIENT_SCRIPT, MG_LINKID_NEWS, MG_LINKID_RAM_SCRIPT,
+    MG_LINKID_CLIENT_SCRIPT, MG_LINKID_NEWS, MG_LINKID_RAM_SCRIPT,
     MG_LINKID_RESPONSE,
 )
 from pokeldn.frlg.rom import buffer_script as bs
@@ -215,13 +215,10 @@ class Kanto3DTransferServer(save_transfer._Server):
         self.hook_status = int.from_bytes(hook_resp[:4], "little")
 
         # 6. Bind Mom's RAM script as a backup trigger and save cleanly.
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.CLIENT_SCRIPT_RUN_MEVENT)
-        yield self.send(MG_LINKID_RAM_SCRIPT, self.mom_script(),
-                        MG_LINK_BUFFER_SIZE)
-        resp = yield ("recv", MG_LINKID_RESPONSE)
-        self.mevent_status = int.from_bytes(resp[:4], "little")
-        self.info(f"{self.NAME}: {len(self.blocks)} blocks verified; resident hook installed "
-                  f"(status 0x{self.hook_status:08X}); Mom trigger bound (mevent {self.mevent_status}).")
+        if not (yield from places.bind(self, build, self.mom_script())):
+            yield from self._finished()
+        self.info(f"{self.NAME}: all {len(self.blocks)} blocks verified; resident hook installed "
+                  f"(status 0x{self.hook_status:08X}); {places.bound(self)}.")
         self.outcome = "ready"
-        yield from self._end(self.READY_MSG, True, SVR_MSG_GIFT_SENT_1)
+        yield from self._end(places.ready(self), True, SVR_MSG_GIFT_SENT_1)
         yield from self._finished()

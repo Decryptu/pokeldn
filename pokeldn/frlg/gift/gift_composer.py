@@ -30,7 +30,8 @@ from pokeldn.frlg.rom.scrcmd import (
     OP_CREATEVOBJECT as _OP_CREATEVOBJECT, OP_DELAY as _OP_DELAY,
     OP_DOWILDBATTLE as _OP_DOWILDBATTLE, OP_END as _OP_END, OP_FACEPLAYER as _OP_FACEPLAYER,
     OP_GETPARTYSIZE as _OP_GETPARTYSIZE, OP_GETPLAYERXY as _OP_GETPLAYERXY,
-    OP_GIVEEGG as _OP_GIVEEGG, OP_GIVEMON as _OP_GIVEMON, OP_LOCK as _OP_LOCK,
+    OP_GIVEEGG as _OP_GIVEEGG, OP_GIVEMON as _OP_GIVEMON, OP_GOTO as _OP_GOTO, OP_LOCK as _OP_LOCK, OP_LOCKALL as _OP_LOCKALL,
+    OP_RELEASEALL as _OP_RELEASEALL,
     OP_PLAYFANFARE as _OP_PLAYFANFARE, OP_RANDOM as _OP_RANDOM, OP_RELEASE as _OP_RELEASE, OP_SETFLAG as _OP_SETFLAG,
     OP_SETMONMETLOCATION as _OP_SETMONMETLOCATION,
     OP_SETMONMODERNFATEFULENCOUNTER as _OP_SETMONMODERNFATEFULENCOUNTER,
@@ -1372,22 +1373,27 @@ def build_bound_script(actions, *, slug="bound"):
     return script
 
 
-def build_ask_script(question, confirmed, after, *, slug="ask"):
+def build_ask_script(question, confirmed, after, *, otherwise=None, slug="ask"):
     """A field script that asks `question`; YES runs the script bytes `confirmed`, then says `after` if
-    they come back. The box sits where the game's own MSGBOX_YESNO puts it [data/scripts/std_msgbox.inc]."""
+    they come back. The box sits where the game's own MSGBOX_YESNO puts it [data/scripts/std_msgbox.inc].
+    `otherwise` is for a thing instead of a person: the address of its own script, which NO runs."""
+    opening, closing = ([_OP_LOCK, _OP_FACEPLAYER], [_OP_RELEASE]) if otherwise is None else ([_OP_LOCKALL], [_OP_RELEASEALL])
     builder = _FieldScriptBuilder()
     builder.emit(bytes([_OP_SETVADDRESS]) + _RAM_SCRIPT_VIRTUAL_BASE.to_bytes(4, "little"))
-    builder.emit(bytes([_OP_LOCK, _OP_FACEPLAYER]))
+    builder.emit(bytes(opening))
     for index, message in enumerate((question, after)):
         _validate_message(message, f"{slug}.messages[{index}]")
     builder.message(question, hold=True)
     builder.emit(bytes([_OP_YESNOBOX, 20, 8, _OP_CLOSEMESSAGE]))
     builder.emit(_compare(_VAR_RESULT, 0))                  # NO, or B
-    builder.vgoto_if(_COMPARE_EQ, "exit")
+    builder.vgoto_if(_COMPARE_EQ, "exit" if otherwise is None else "otherwise")
     builder.emit(confirmed)
     builder.message(after)
     builder.label("exit")
-    builder.emit(bytes([_OP_RELEASE, _OP_END]))
+    builder.emit(bytes(closing + [_OP_END]))
+    if otherwise is not None:
+        builder.label("otherwise")
+        builder.emit(bytes([_OP_GOTO]) + otherwise.to_bytes(4, "little"))
     script = builder.finish(slug)
     _check_script_size(script, builder, slug)
     return script

@@ -533,6 +533,26 @@ instructions incrementing a counter.
 Bound a handler by its own control flow: several carry an out-of-line continuation after the last
 table entry, which bounding by the next handler's start misattributes.
 
+### What code costs
+
+Cycles for each instruction, in runs of 16 timed by timers 2 and 3 with `WAITCNT = 0x4317` and interrupts off, on the
+wrapper (on an emulated Switch, French FireRed, 2026-12-22). mGBA gives the same to a few percent but for the last two rows
+(5.8 and 6.8, 124 to 136).
+
+| ARM instruction | from ROM | from IWRAM | from EWRAM |
+|---|---|---|---|
+| `add` | 5.1 | 1.3 | 7.5 |
+| `ldr` from IWRAM | 5.1 | 3.3 | 9.5 |
+| `ldr` from ROM | 14.1 | 8.3 | 14.5 |
+| `ldmia` of 4 words from ROM | 29.5 | 21.1 | 31.0 |
+| a jump to IWRAM and back | 23.3 | 7.5 | 30.1 |
+| Thumb `add` | 2.6 | 1.3 | 3.8 |
+| `ldr`, `str` in EWRAM | 9.8, 8.3 | 8.3, 7.3 | 14.5, 13.5 |
+| `swi 0x48`, a whole block | 72 | 34 | 79 |
+
+A 4 KiB DMA from ROM to EWRAM takes 10,300 cycles, so a block is written to the ROM copy about 150 times faster than it is
+read back. The wrapper ignores `0x04000800`, the register that speeds up EWRAM on a Game Boy Advance; mGBA obeys it.
+
 ### The flash sector path
 
 `swi 0x48` and `swi 0x56` share a handler at `main + 0x057084`, continuation at `main + 0x057364`.

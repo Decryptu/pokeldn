@@ -480,12 +480,12 @@ PRESETS = (
                 "transfers (~8 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
                 "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
     Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
-           "Real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) when you talk to Mom in Pallet "
-           "Town. DOOM never touches your Pokemon save; closing the game brings FireRed/LeafGreen back.",
+           "Real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) when you use the game console "
+           "in your room in Pallet Town. DOOM never touches your Pokemon save; closing the game brings FireRed/LeafGreen back.",
            ("--doom",),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (well over an hour; "
-                "starting again resumes an interrupted transfer). Then keep playing: save, talk to Mom at home in Pallet Town "
-                "and answer YES to restart into DOOM. It stays loaded until you close the game or start DOOM; "
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (about 40 minutes; "
+                "starting again resumes an interrupted transfer). Then keep playing: save, use the game console in your room in "
+                "Pallet Town and answer YES to restart into DOOM. It stays loaded until you close the game or start DOOM; "
                 "to return to Pokemon, close the game and open it again. DOOM cannot keep its own saves. "
                 "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
@@ -526,8 +526,17 @@ UNRELEASED = (
                 "block, hold A to mine, B places it or lights TNT, START crafts it, SELECT puts the hotbar away. A talk "
                 "with Mom puts everything back or brings it out again. Your save never holds a block, and they are "
                 "gone when the game is closed."),
+    Preset("linux", "Linux", BOOSTS,
+           "Linux 7.4 with a BusyBox shell on the Game Boy Advance inside FireRed/LeafGreen, with an on-screen "
+           "keyboard: ls, vi, ps, dmesg and more. It never touches your Pokemon save.",
+           ("--linux",),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while Linux streams (about 45 minutes; "
+                "starting again resumes an interrupted transfer). Then save, use the PC in your room in Pallet Town and answer "
+                "YES; the shell is there after about 20 seconds. D-Pad and A type, B erases, START is Enter, SELECT hides "
+                "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
+                "then gone."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--minecraft", "--rom-homebrew"})  # not in the app's All options
+UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--minecraft", "--linux", "--rom-homebrew", "--trigger"})  # not in the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

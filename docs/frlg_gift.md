@@ -576,28 +576,62 @@ verified, hook status 0, Mom bound, 160 s from hosting to that point and 171 s t
 player reports that it works very well, but for path edges left under felled trees and fences that gave leaves. Both
 were corrected after that run, and the correction checked in mGBA only.
 
+### The PC, the game console and the TV
+
+`--trigger pc`, `console` or `tv` makes a thing in the player's house start a gift: the PC or the game console in the
+bedroom, or the TV downstairs (`pokeldn/frlg/gift/places.py`). `--trigger person` is Mom or the delivery man. Without the
+option Linux is on the PC, DOOM on the game console, and every other gift with its person.
+
+The game looks for a RAM script on people only [field_control_avatar.c `GetInteractedObjectEventScript`]. A thing's script
+is an address in its map's events, in ROM, so `asm/rom-point.s` changes those four bytes in the running ROM copy, if they are
+the game's, to a script written to a block that is `0xFF` on the 12 cartridges:
+
+| | block | its event (French FireRed) |
+|---|---|---|
+| PC | `0x08F10000` | `0x083B1D1C` |
+| game console | `0x08F11000` | `0x083B1D10` |
+| TV | `0x08F12000` | `0x083B1CE8` |
+
+It asks first; NO runs the thing's own script, so the PC still opens its storage. YES depends on the gift:
+
+- What is streamed to ROM (`--doom`, `--linux`, `--kanto3d`, `--roamers`, `--minecraft`, `--bad-apple`) starts from there. The
+  save's one RAM script is not used: Mom or the delivery man keep the gift they had.
+- An ordinary gift is saved as always, and the thing goes on with the script the save holds, where it is
+  (`asm/field/saved-script.s`). The delivery man has it too, and it is handed over once in all.
+
+Closing the game makes the thing the game's own again. A gift with its person outlives that; one streamed to ROM never does.
+
+Checked 2026-12-22 on a computer: the sessions against the scripted console (`tests/test_places.py`); then mGBA, French
+FireRed, a save in front of the house, the ROM changed as a session leaves it, walking to each: the PC with NO (its storage
+opens) and YES (Linux's prompt), the console with NO (its own message) and YES (DOOM), the TV with the Master Ball gift
+(given, then "already collected") and with no gift in the save. After a NO or a gift the player walks on, and the save file
+reads back equal. Not on a console yet.
+
 ### DOOM
 
-`--doom` writes GBADoom with the Squashware E1M1 to `0x08800000`, ROM the game leaves unused, as LZMA
-([The LZMA stream](rse_switch_build.md#the-lzma-stream)), and binds Mom's RAM script
-(`pokeldn/frlg/gift/doom_transfer.py`). The game runs on. A session refuses a console that holds
+`--doom` writes GBADoom with the Squashware E1M1 to `0x089DA000`, ROM the game leaves unused, as LZMA
+([The LZMA stream](rse_switch_build.md#the-lzma-stream)), and makes the bedroom's game console start it
+([The PC, the game console and the TV](#the-pc-the-game-console-and-the-tv)) (`pokeldn/frlg/gift/doom_transfer.py`). The game runs on. A session refuses a console that holds
 anything but `0x00`, `0xFF` or DOOM there, and an interrupted one goes on from the blocks written.
 
 | ROM copy | |
 |---|---|
-| `0x08800000` | 1 KiB of `0xFF`, where DOOM's save accesses go |
-| `0x08800400` | `asm/doom-launch.s` |
-| `0x08801000` | DOOM, 549 blocks |
+| `0x089DA400` | `asm/doom-launch.s` |
+| `0x089DB000` | DOOM, 549 blocks |
+| `0x08F00000` | not written: `0xFF` on every cartridge, where DOOM's save accesses go |
 
-Mom asks "Play DOOM?". On YES the launcher copies the 549 blocks over the start of the ROM copy with
+It is clear of Linux's blocks, so either can be sent while the other is loaded. Until 2026-12-22 it was at `0x08800000`.
+
+The console asks "Play DOOM?". On YES the launcher copies the 549 blocks over the start of the ROM copy with
 `swi 0x48`, clears the RAM and registers `DoSoftReset` clears, and soft-resets into them. Unsaved progress
-is lost. FireRed or LeafGreen is back once the game is closed and opened again; DOOM is then gone, and Mom
-says so. Her script stays in the save until another card or RAM script replaces it.
+is lost. FireRed or LeafGreen is back once the game is closed and opened again; DOOM is then gone, and
+the game console the game's own. With `--trigger person` Mom starts it; her script stays in the save, and says that
+DOOM is gone.
 
 **The save.** GBADoom stores eight slots at `0x0E000000` (0x300 bytes) and its settings at `0x0E000300`
 (0x18), as on a cartridge with SRAM. There, it is the window onto the game's flash chip. The application
 drops such stores ([Reading flash](frlg_rom.md#reading-flash-a-64-kib-window-over-a-128-kib-chip)), and
-the copy sent makes none: every constant that forms one of those addresses points at the blank KiB
+the copy sent makes none: every constant that forms one of those addresses points at the blank ROM
 instead. DOOM says "game saved", but its slots stay empty.
 
 Checked 2026-12-22, all on a computer:
@@ -605,7 +639,9 @@ Checked 2026-12-22, all on a computer:
 - The blocks used, the decoder's and its order table's are empty on the twelve cartridges (read from the
   Switch packages).
 - The whole transfer against the scripted console holding French FireRed: 676,159 bytes of LZMA, 550
-  blocks verified, 287,005 frames, which is 80 minutes at the console's rate.
+  blocks verified, 287,005 frames, which is 80 minutes at the console's rate. Since then liblzma finds the
+  matches ([The LZMA stream](rse_switch_build.md#the-lzma-stream)): 569,726 bytes, 243,006 frames, 68 minutes, the same
+  550 blocks; not yet on hardware.
 - mGBA, French FireRed: Mom's script (run through the script engine), YES, NO and "DOOM is gone"; the
   launcher, its `swi 0x48` copy done by the harness as mGBA has none; then DOOM played, saved and its
   options changed. All 128 KiB of the save chip read back equal to the `.sav`. As a cartridge with SRAM,
@@ -616,6 +652,60 @@ one session of 98 minutes (683 messages), the link closed as after a card. The o
 Mom and reports it ran very well, then closed and reopened the game. Save backups before the transfer and
 after it all: the save counter went up by one, the transfer's own save; the 14 blocks hold the same bytes
 except Mom's RAM script (`0x361C` in SaveBlock1), and the older slot and the rest of the chip are identical.
+
+### Linux
+
+`--linux` writes Linux 7.4 and a BusyBox 1.38.0 shell to `0x08800000` as `--doom` does, and makes the
+bedroom's PC start it (`pokeldn/frlg/gift/linux_transfer.py`). It asks "Start Linux?"; on YES the script jumps to the program
+there, which never returns. It copies nothing over the game first and needs no soft reset. FireRed or LeafGreen is
+back once the game is closed and opened again; Linux and its files are then gone. In the app it is not offered yet
+(`UNRELEASED`).
+
+The kernel is built for RISC-V without an MMU (RV32IMA). A program for the Game Boy Advance (`asm/rom/linux`)
+is that processor and its machine:
+
+| ROM copy | |
+|---|---|
+| `0x08000000` | the ARM code the RISC-V code is translated to, over the game |
+| `0x08800000` | the program (32 KiB), then the kernel with its files inside; 470 blocks |
+| `0x08A00000` | Linux's 6 MiB of memory |
+
+- **Memory.** The ROM copy is read as it is. A page Linux writes is first copied to one of 50 places in EWRAM; the
+  oldest goes back with `swi 0x48`. Two words for each page, in IWRAM, tell where it is and where its translation is.
+- **Processor.** A page of RISC-V code is translated to ARM the first time it runs (`translate.c`) and kept in the ROM
+  copy. Ten guest registers stay in ARM ones. Loads and stores that follow each other from the same register look
+  the page up once. What is rare (CSRs, atomics, division) goes through an interpreter (`rv.c`), which also runs on
+  a computer (`tools/frlg/linux/reference.c`).
+- **Devices** are CSRs: the timer (`timer-gba.c`), the console (`hvc_gba.c`), power, and block copies and fills, which
+  the kernel's `memcpy` and `memset` use from 12 bytes on.
+- **Screen.** 48 columns by 20 lines, 16 colours, 12 lines above to read back. The D-pad moves on the keyboard, A types,
+  B erases, START is Enter, SELECT hides the keyboard, L is shift, R a space. With it hidden the D-pad is the arrow keys,
+  A is Enter, B is Ctrl+C, and L with up or down reads back. After `poweroff`, START boots again.
+- **The save.** Nothing in the program makes an address of the save chip, and the guest cannot: every address is
+  checked against Linux's memory. `swi 0x48` is only given blocks of the ROM copy.
+
+**Building it.** `tools/frlg/linux/build.sh` makes the kernel image in a Debian container from the published sources
+(checksums inside), the configurations beside it and `patch_kernel.py`; `tools/frlg/linux.py --image Image` compiles
+the program and writes `pokeldn/frlg/data/linux.pklx`. Linux and BusyBox are GPL-2.0, uClibc-ng LGPL-2.1; the
+font is Spleen 5x8 (BSD-2-Clause, `asm/rom/linux/FONT_LICENSE`).
+
+Checked 2026-12-22, all on a computer:
+
+- The whole transfer against the scripted console holding French FireRed, through its own decoder: 689,534 bytes of LZMA in
+  695 messages, 470 blocks verified, 124,791 frames, which is 35 minutes at the console's rate. By default the host leaves
+  8 frames between blocks and sends each once, as for [Emerald](rse_switch_build.md#the-lzma-stream); with a card's pacing
+  it is 82 minutes.
+- mGBA with `swi 0x48` (`tools/frlg/mgba_run.py`), French FireRed: Mom's script (run through the script engine), YES and
+  "Linux is gone"; the save file read back equal. A prompt 18 seconds after the start; `ls` takes about 2 seconds. The
+  keyboard by its buttons; pipes, loops, `vi`, `less`, Ctrl+C, `poweroff`, START and `reboot`; 48 commands in a row, which
+  filled the ROM copy's 8 MiB of translated code twice.
+- The Switch application on an emulated Switch, French FireRed, the program put in the ROM copy by the debugger: a prompt after
+  21 seconds, `ls -l /`, the same picture, and the save file unchanged.
+- The same kernel on a computer (`tests/test_linux.py`).
+
+Transferred to a retail Switch 2026-12-22, French FireRed, classic ESP32 board, 8 frames between blocks and each sent once:
+695 messages in one session, 470 blocks verified and Mom's script bound 42 minutes after the host started, the link closed as
+after a card. The operator started it from Mom: Linux boots on the console.
 
 ## Wonder News
 

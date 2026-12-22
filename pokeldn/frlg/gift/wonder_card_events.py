@@ -1222,18 +1222,39 @@ def build_minecraft_script(**kwargs):
     return build_mevent_npc_script(field_script=field_script, **_at_mom(kwargs))
 
 
-# 24-byte THUMB guard stub: branches to asm/doom-launch.s (ARM, 0x08800400) if the word after its first
+# 24-byte THUMB guard stub: branches to asm/doom-launch.s (ARM, 0x089DA400) if the word after its first
 # is "DOOM", or returns: the ROM copy is the cartridge's again once the game has been closed.
-DOOM_GUARD_STUB = bytes.fromhex("03480168034a914201d104380047704704048008444f4f4d")
+DOOM_GUARD_STUB = bytes.fromhex("03480168034a914201d104380047704704a49d08444f4f4d")
 DOOM_QUESTION = "Play DOOM? The game restarts, and\nunsaved progress is lost."
 DOOM_GONE = "DOOM is gone: the game was closed.\nSend it again to play."
 
 
+def doom_field_script(otherwise=None):
+    """The question and what YES runs; `otherwise` as in build_ask_script."""
+    launch = native_script.stage(DOOM_GUARD_STUB) + native_script.callnative_at(native_script.SCRATCH)
+    return build_ask_script(DOOM_QUESTION, launch, DOOM_GONE, otherwise=otherwise, slug="doom")
+
+
 def build_doom_script(**kwargs):
     """MOM asks, then restarts the console into DOOM [doom_transfer.py]."""
-    launch = native_script.stage(DOOM_GUARD_STUB) + native_script.callnative_at(native_script.SCRATCH)
-    return build_mevent_npc_script(
-        field_script=build_ask_script(DOOM_QUESTION, launch, DOOM_GONE, slug="doom"), **_at_mom(kwargs))
+    return build_mevent_npc_script(field_script=doom_field_script(), **_at_mom(kwargs))
+
+
+# The same stub for the program at 0x08800000 itself [asm/rom/linux/core.s], whose tag is "LINX"; the address is the tag's.
+LINUX_GUARD_STUB = DOOM_GUARD_STUB[:16] + (0x08800004).to_bytes(4, "little") + b"LINX"
+LINUX_QUESTION = "Start Linux? The game stops, and\nunsaved progress is lost."
+LINUX_GONE = "Linux is gone: the game was closed.\nSend it again to use it."
+
+
+def linux_field_script(otherwise=None):
+    """The question and what YES runs; `otherwise` as in build_ask_script."""
+    launch = native_script.stage(LINUX_GUARD_STUB) + native_script.callnative_at(native_script.SCRATCH)
+    return build_ask_script(LINUX_QUESTION, launch, LINUX_GONE, otherwise=otherwise, slug="linux")
+
+
+def build_linux_script(**kwargs):
+    """MOM asks, then the console runs Linux in place of the game [linux_transfer.py]."""
+    return build_mevent_npc_script(field_script=linux_field_script(), **_at_mom(kwargs))
 
 
 GIFT_RNG_SHINY_HUNT = "rng-shiny-hunt"

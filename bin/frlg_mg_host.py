@@ -20,12 +20,13 @@ if os.path.isdir(os.path.join(BUNDLED_LDN, "ldn")):
     sys.path.insert(0, BUNDLED_LDN)
 
 from pokeldn.frlg import config as configmod, host_cli  # noqa: E402
-from pokeldn.frlg.gift import gift_artifact, gift_registry, wonder_news  # noqa: E402
+from pokeldn.frlg.gift import gift_artifact, gift_registry, places, wonder_news  # noqa: E402
 from pokeldn.frlg.link import trade_runtime  # noqa: E402
 from pokeldn.frlg.rom import buffer_script, builds, native_script  # noqa: E402
 from pokeldn.frlg.text import easychat  # noqa: E402
 from pokeldn.frlg.gift.host_mg_app import (  # noqa: E402
     BadAppleHostApplication, BufferScriptHostApplication, DoomHostApplication, Kanto3DHostApplication,
+    LinuxHostApplication,
     MinecraftHostApplication, MysteryGiftHostApplication, RoamersHostApplication, RomTransferHostApplication,
     SaveTransferHostApplication, WonderNewsHostApplication)
 from pokeldn.frlg.gift import wonder_card_events  # noqa: E402
@@ -101,12 +102,22 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "hotbar, and what is in front of the player is mined and built [docs/frlg_gift.md, Minecraft]"))
     payload_group.add_argument(
         "--doom", action="store_true",
-        help=("write the bundled DOOM (GBADoom E1M1) into ROM the game leaves unused and bind Mom's RAM "
-              "script: talking to her restarts the console into it [docs/frlg_gift.md, DOOM]"))
+        help=("write the bundled DOOM (GBADoom E1M1) into ROM the game leaves unused and make the bedroom's "
+              "game console start it (--trigger): the console restarts into it [docs/frlg_gift.md, DOOM]"))
+    payload_group.add_argument(
+        "--linux", action="store_true",
+        help=("write Linux 7.4 with BusyBox into ROM the game leaves unused and make the bedroom's PC "
+              "start it (--trigger), in place of the game [docs/frlg_gift.md, Linux]"))
     payload_group.add_argument(
         "--rom-transfer", metavar="ROM",
         help=("write the .gba ROM into the console's ROM copy, then soft-reset into it; it lasts "
               "until the game is relaunched [docs/rse_switch_build.md, Delivery without Atmosphere]"))
+    parser.add_argument(
+        "--trigger", choices=places.CHOICES, default=None,
+        help=("what starts the gift: person (Mom or the delivery man, as the gift is written), or a thing in the player's "
+              "house: pc (bedroom), console (the game console in the bedroom) or tv (downstairs), until the game is "
+              "closed. The default is pc for --linux, console for --doom, person for the rest "
+              "[docs/frlg_gift.md, The PC, the game console and the TV]"))
     parser.add_argument(
         "--rom-live", metavar="FILE",
         help=("with --rom-transfer: a JSON {game code: [block, ...]} of the ROM blocks the console's "
@@ -989,6 +1000,8 @@ def _bad_apple_session(parser, args, config):
         config, payload=payload,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130
@@ -1014,6 +1027,8 @@ def _kanto3d_session(parser, args, config):
         config, payload=payload,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130
@@ -1034,6 +1049,8 @@ def _roamers_session(parser, args, config):
         config, payload=payload,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130
@@ -1054,6 +1071,8 @@ def _minecraft_session(parser, args, config):
         config, payload=payload,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130
@@ -1074,6 +1093,30 @@ def _doom_session(parser, args, config):
         config, image=image,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
+    app.run()
+    if app.interrupted:
+        return 130
+    if app.idle_timed_out:
+        return 124
+    return 0 if app.delivery_succeeded else 1
+
+
+def _linux_session(parser, args, config):
+    from pokeldn.frlg.gift import linux_transfer
+    if args.export_gift or args.save_to_board:
+        parser.error("--linux streams to a live console; it sends no static gift")
+    try:
+        image = linux_transfer.bundled_linux()
+    except (OSError, ValueError) as exc:
+        parser.error(f"--linux: {exc}")
+    app = LinuxHostApplication(
+        config, image=image,
+        transport_factory=host_cli.transport_factory(parser, args),
+        log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130
@@ -1124,7 +1167,7 @@ def main(argv=None):
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
     runs_session = (
-        args.bad_apple or args.kanto3d or args.roamers or args.minecraft or args.doom or args.rom_transfer
+        args.bad_apple or args.kanto3d or args.roamers or args.minecraft or args.doom or args.linux or args.rom_transfer
         or args.save_backup or args.save_restore or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
     )
     if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
@@ -1139,6 +1182,12 @@ def main(argv=None):
         parser.error("--save-resume-dir goes with --save-backup")
     if (args.rom_live or args.rom_no_boot or args.rom_base or args.rom_homebrew) and not args.rom_transfer:
         parser.error("--rom-live, --rom-base, --rom-no-boot and --rom-homebrew go with --rom-transfer")
+    placed = args.trigger not in (None, places.PERSON)
+    if placed and (args.news is not None or args.buffer_script is not None or args.rom_transfer or args.save_backup
+                   or args.save_restore or args.save_restore_emerald or args.export_gift or args.save_to_board):
+        parser.error("--trigger goes with a gift someone hands over, sent from here")
+    if placed and (args.version == "emerald" or args.expect_console == "emerald"):
+        parser.error("--trigger knows the house of FireRed and LeafGreen only")
     config = build_run_config(parser, args)
     if args.bad_apple:
         return _bad_apple_session(parser, args, config)
@@ -1150,6 +1199,8 @@ def main(argv=None):
         return _minecraft_session(parser, args, config)
     if args.doom:
         return _doom_session(parser, args, config)
+    if args.linux:
+        return _linux_session(parser, args, config)
     if args.rom_transfer:
         return _rom_session(parser, args, config)
     if args.save_backup or args.save_restore or args.save_restore_emerald:
@@ -1204,6 +1255,8 @@ def main(argv=None):
     app = application(
         config, plan=plan, transport_factory=factory,
         log=trade_runtime.ConsoleLog(args.verbose))
+    if args.trigger:
+        app.place = args.trigger
     app.run()
     if app.interrupted:
         return 130

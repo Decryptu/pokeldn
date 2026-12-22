@@ -37,6 +37,11 @@ STUBS = {
         '627e76d4f3b83632ca095b30575b49850c9f0a077766c4bdda4603c72d21ebdc',
         {'_start': 0, 'p_dest': 60, 'p_game': 76, 'p_magic': 68, 'p_offset': 56, 'p_sav2ptr': 52, 'p_table_entry': 72, 'p_words': 64},
     ),
+    'saved-script': (
+        bytes.fromhex('06480f21017006480068064940180178332902d10430044908477047944200032842000320360000d5d30608'),
+        'ce5fd45fe20a263eae199fb824e9077fd88bc69b75cf16f033f549a1b1a0cb78',
+        {'_start': 0, 'p_magic': 36, 'p_sb1ptr': 32, 'p_selected': 28, 'p_setup': 40},
+    ),
     'shiny-seek': (
         bytes.fromhex('f0b50e4c0e4d0f4e104b0f480068418987894f4020680100694389190a0c69438919090c4a407a40082a04d368438019013bf0d1f0bd2060f0bdc046204200036d4ec641736000002c42000300000400'),
         '150c786fb2147ded437c245da1a4f5750305459dc572ec96b464d76ff2d448d0',

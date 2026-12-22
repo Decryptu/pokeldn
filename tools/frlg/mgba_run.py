@@ -24,6 +24,7 @@ WIDTH, HEIGHT = 240, 160
 SHIM = r"""
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
+#include <mgba/core/timing.h>
 #include <mgba-util/vfs.h>
 #include <mgba/internal/arm/arm.h>
 #include <mgba/internal/gba/gba.h>
@@ -46,6 +47,11 @@ struct mCore *gba_open(const char *rom, const char *save, color_t *video) {
 }
 void gba_run(struct mCore *c, int frames, unsigned keys) { c->setKeys(c, keys); while (frames--) c->runFrame(c); }
 void gba_steps(struct mCore *c, int n) { while (n--) c->step(c); }
+void gba_cycles(struct mCore *c, unsigned n) {
+    struct mTiming *t = &((struct GBA *)c->board)->timing;
+    uint32_t from = mTimingCurrentTime(t);
+    while (mTimingCurrentTime(t) - from < n) c->step(c);
+}
 /* Until the next instruction is one of `n` addresses: which, or -1 after `max` steps. */
 int gba_until(struct mCore *c, const unsigned *at, int n, int max) {
     while (max--) {
@@ -106,10 +112,10 @@ def _library():
     lib = ctypes.CDLL(str(folder / "shim.dylib"))
     lib.gba_open.restype = lib.gba_block.restype = ctypes.c_void_p
     lib.gba_state_size.restype = ctypes.c_size_t
-    for name in ("run", "steps", "until", "read", "write8", "write16", "block", "reg", "state_size", "save", "load", "close",
+    for name in ("run", "steps", "cycles", "until", "read", "write8", "write16", "block", "reg", "state_size", "save", "load", "close",
                  "rom_writes"):
         getattr(lib, "gba_" + name).argtypes = [ctypes.c_void_p] + {
-            "run": [ctypes.c_int, ctypes.c_uint], "steps": [ctypes.c_int],
+            "run": [ctypes.c_int, ctypes.c_uint], "steps": [ctypes.c_int], "cycles": [ctypes.c_uint],
             "until": [ctypes.c_void_p, ctypes.c_int, ctypes.c_int], "read": [ctypes.c_uint],
             "write8": [ctypes.c_uint] * 2, "write16": [ctypes.c_uint] * 2,
             "block": [ctypes.c_uint, ctypes.c_void_p], "reg": [ctypes.c_char_p],
@@ -134,6 +140,10 @@ class Gba:
 
     def run(self, frames=1, keys=0):
         self._lib.gba_run(self.core, frames, keys)
+
+    def cycles(self, count):
+        """Run for `count` cycles, to the end of an instruction: to sample where the time goes."""
+        self._lib.gba_cycles(self.core, count)
 
     def until(self, *addresses, steps=4_000_000):
         """Run until the next instruction is one of `addresses`; its index, or -1."""

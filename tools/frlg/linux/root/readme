@@ -1,0 +1,16 @@
+This is Linux 7.4, inside Pokemon.
+
+It runs on a RISC-V processor that a program
+for the Game Boy Advance imitates. Its memory
+is the cartridge that FireRed runs from.
+
+Try: fetch, ps, free, dmesg | less, cal,
+     vi hello, factor 151, poweroff
+
+Keyboard: the D-pad moves, A types, B erases,
+START is Enter, SELECT hides the keys, R is a
+space, L is shift. With the keys hidden, the
+D-pad is the arrows; L + up reads back.
+
+Files are gone when Linux stops. Your save is
+never touched: close the game to go back.

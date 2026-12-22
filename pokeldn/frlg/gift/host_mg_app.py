@@ -1,6 +1,7 @@
 """Application runtime for hosting one FRLG Mystery Gift distribution."""
 
 import os
+from dataclasses import replace
 
 from pokeldn import progress
 from pokeldn.frlg import config as configmod
@@ -77,6 +78,26 @@ class MysteryGiftHostApplication(HostApplication):
     SUCCESS_RESULTS = (SVR_MSG_CARD_SENT, SVR_MSG_STAMP_SENT, SVR_MSG_GIFT_SENT_1)
     ACTIVITY_NOUN = "Wonder Card"
 
+    # What starts the gift [places.py]; the command line's --trigger replaces it.
+    place = "person"
+
+    def _placed(self, engine):
+        """`engine` for `self.place`: an ordinary gift's server gets a session before its own."""
+        from pokeldn.frlg.gift import places
+        if self.place == places.PERSON:
+            return engine
+        if hasattr(engine.server, "place"):
+            engine.server.place = self.place
+        else:
+            engine.server = places.PlacedGiftServer(
+                self.place, engine.server, expect_console=getattr(self.config, "expect_console", None), log=self.log)
+        return engine
+
+    def _at(self, sentence):
+        """`sentence` about Mom, about what stands in for her."""
+        from pokeldn.frlg.gift import places
+        return sentence if self.place == places.PERSON else f"{self.NAME} is loaded! Use {places.PLACES[self.place].where}."
+
     def __init__(self, config, *, distribution=None, plan=None, **kwargs):
         super().__init__(config, **kwargs)
         self.card = None
@@ -123,7 +144,7 @@ class MysteryGiftHostApplication(HostApplication):
             overrides["ram_script_block_repeat"] = self.config.ram_script_block_repeat
         if overrides:
             timing = MysteryGiftTiming(**overrides)
-        engine = self._build_engine(link_player, timing)
+        engine = self._placed(self._build_engine(link_player, timing))
         self.session = host_session.HostSession(engine=engine, log=self.log)
         inactive, active = self._build_app_data()
         self.tracer = (ldntrace.Tracer(self.ldn.capture_path, log=self.log)
@@ -295,6 +316,9 @@ class MysteryGiftHostApplication(HostApplication):
             screen.delivered(self._screen_card()[1])
             screen.drain()
             print(self._success_message(engine.result))
+            if self.place != "person":
+                from pokeldn.frlg.gift import places
+                print(f"Until the game is closed, {places.PLACES[self.place].where} starts it too.")
         elif (engine is not None and self.distribution is not None
               and self.distribution.has_mevent and engine.server.mevent_status is not None):
             print(self._success_message(engine.result))
@@ -577,6 +601,7 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
     """Stream a Bad Apple!! ROM-tail payload to 0x08F40000 and bind Mom's RAM script in one session."""
 
     ACTIVITY_NOUN = "Bad Apple transfer"
+    NAME = "Bad Apple!!"
 
     def __init__(self, config, *, payload, **kwargs):
         super().__init__(config, **kwargs)
@@ -599,7 +624,7 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
 
     def _log_identity(self, link_player):
         blocks = len(self.payload) // 0x1000
-        self.info(f"Bad Apple!!: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000 + Mom trigger.")
+        self.info(f"Bad Apple!!: {len(self.payload)} bytes ({blocks} blocks) into 0x08F40000; trigger: {self.place}.")
         _log_advertised_activity(self)
 
     def _hosting_instructions(self):
@@ -613,7 +638,7 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
         engine = self.session.activity if self.session is not None else None
         outcome = getattr(getattr(engine, "server", None), "outcome", None)
         self.delivery_succeeded = outcome == "ready"
-        print({"ready": "Bad Apple!! is loaded and Mom is bound. Talk to MOM in Pallet Town!",
+        print({"ready": self._at("Bad Apple!! is loaded and Mom is bound. Talk to MOM in Pallet Town!"),
                "not-written": "Bad Apple!! could not be written. Starting again resumes from "
                               "blocks already on the console.",
                "refused": "Nothing was written: see the log for why."}.get(
@@ -622,9 +647,15 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
 
 
 class DoomHostApplication(MysteryGiftHostApplication):
-    """Stream DOOM into ROM the game does not use and bind Mom's RAM script to it [doom_transfer.py]."""
+    """Stream DOOM into ROM the game does not use and make a place start it [doom_transfer.py]."""
 
     ACTIVITY_NOUN = "DOOM transfer"
+    NAME = "DOOM"
+    READY = "DOOM is loaded and Mom is bound. Talk to MOM in Pallet Town to play!"
+    place = "console"
+    # Linux and Emerald went to a retail Switch with these [docs/frlg_gift.md, docs/rse_switch_build.md]; a card's pacing
+    # takes 2.3 times as long. The stream waits for the console's decoding by itself [rom_transfer.lz_messages].
+    GAP_FRAMES, BLOCK_REPEAT = 8, 1
 
     def __init__(self, config, *, image, **kwargs):
         super().__init__(config, **kwargs)
@@ -635,41 +666,63 @@ class DoomHostApplication(MysteryGiftHostApplication):
         return None
 
     def _progress(self, done, total):
-        progress.show(done, total, "Writing DOOM", "items")
+        progress.show(done, total, f"Writing {self.NAME}", "items")
         if done // 16 == self._shown and done < total:
             return
         self._shown = done // 16
-        print(f"[doom] {done} of {total} blocks", flush=True)
+        print(f"[{self.NAME.lower()}] {done} of {total} blocks", flush=True)
+
+    @staticmethod
+    def _server_class():
+        from pokeldn.frlg.gift import doom_transfer
+        return doom_transfer.DoomTransferServer
 
     def _build_engine(self, link_player, timing):
-        from pokeldn.frlg.gift import doom_transfer
-        server = doom_transfer.DoomTransferServer(
+        gap, repeat = self.config.inter_block_gap_frames, self.config.block_repeat
+        timing = replace(
+            timing or MysteryGiftTiming(), inter_block_gap_frames=self.GAP_FRAMES if gap is None else gap,
+            block_repeat=self.BLOCK_REPEAT if repeat is None else repeat)
+        server = self._server_class()(
             self.image, progress=self._progress, log=self.log,
             expect_console=getattr(self.config, "expect_console", None))
         return HostMysteryGiftEngine(server=server, link_player=link_player,
                                      trust_pia=self.config.trust_pia, timing=timing, log=self.log)
 
     def _log_identity(self, link_player):
-        self.info(f"DOOM: {len(self.image)} bytes into 0x08800000 + Mom trigger.")
+        self.info(f"{self.NAME}: {len(self.image)} bytes into 0x{0x08000000 + self._server_class().FIRST_BLOCK * 0x1000:08X}; trigger: {self.place}.")
         _log_advertised_activity(self)
 
     def _hosting_instructions(self):
-        return "Hosting DOOM. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
+        return f"Hosting {self.NAME}. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
 
     def _screen_card(self):
-        return "Mystery Gift", "DOOM", None
+        return "Mystery Gift", self.NAME, None
 
     def run(self):
         HostApplication.run(self)
         engine = self.session.activity if self.session is not None else None
         outcome = getattr(getattr(engine, "server", None), "outcome", None)
         self.delivery_succeeded = outcome == "ready"
-        print({"ready": "DOOM is loaded and Mom is bound. Talk to MOM in Pallet Town to play!",
-               "not-written": "DOOM could not be written. Starting again resumes from "
+        print({"ready": self._at(self.READY),
+               "not-written": f"{self.NAME} could not be written. Starting again resumes from "
                               "blocks already on the console.",
                "refused": "Nothing was written: see the log for why."}.get(
             outcome, "The link dropped. Starting again resumes from blocks already written."))
         return self.delivery_succeeded
+
+
+class LinuxHostApplication(DoomHostApplication):
+    """The same for Linux [linux_transfer.py]."""
+
+    ACTIVITY_NOUN = "Linux transfer"
+    NAME = "Linux"
+    READY = "Linux is loaded and Mom is bound. Talk to MOM in Pallet Town to start it!"
+    place = "pc"
+
+    @staticmethod
+    def _server_class():
+        from pokeldn.frlg.gift import linux_transfer
+        return linux_transfer.LinuxTransferServer
 
 
 class Kanto3DHostApplication(MysteryGiftHostApplication):
@@ -721,7 +774,7 @@ class Kanto3DHostApplication(MysteryGiftHostApplication):
         engine = self.session.activity if self.session is not None else None
         outcome = getattr(getattr(engine, "server", None), "outcome", None)
         self.delivery_succeeded = outcome == "ready"
-        print({"ready": self.READY,
+        print({"ready": self._at(self.READY),
                "not-written": f"{self.NAME} could not be written. Starting again resumes from "
                               "blocks already on the console.",
                "refused": "Nothing was written: see the log for why."}.get(

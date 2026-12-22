@@ -132,6 +132,8 @@ def console_key(game_data):
 class _Server:
     """Runs a subclass's _script(), a generator of actions, under the server contract."""
 
+    place = None                       # what starts the gift: a thing of places.PLACES, or the gift's person
+
     def __init__(self, *, expect_console=None, progress=None, log=lambda *a: None):
         self.expect_console = None if expect_console is None else str(expect_console).lower()
         self.progress = progress or (lambda done, total: None)

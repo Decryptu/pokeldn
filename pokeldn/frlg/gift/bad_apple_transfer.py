@@ -4,10 +4,10 @@ or rebooting the console."""
 
 import itertools
 
-from pokeldn.frlg.gift import rom_transfer, save_transfer, wonder_card_events
+from pokeldn.frlg.gift import places, rom_transfer, save_transfer, wonder_card_events
 from pokeldn.frlg.gift.mg_server import SVR_MSG_GIFT_SENT_1, SVR_MSG_NOTHING_SENT, _encode_message
 from pokeldn.frlg.gift.mystery_gift import (
-    MG_LINK_BUFFER_SIZE, MG_LINKID_CLIENT_SCRIPT, MG_LINKID_NEWS, MG_LINKID_RAM_SCRIPT,
+    MG_LINKID_CLIENT_SCRIPT, MG_LINKID_NEWS, MG_LINKID_RAM_SCRIPT,
     MG_LINKID_RESPONSE,
 )
 
@@ -47,6 +47,9 @@ def payload_blocks(payload):
 
 class BadAppleTransferServer(save_transfer._Server):
     """Write `payload` to ROM blocks 0xF40..0xF40+N-1, verify by hash, then bind Mom's RAM script."""
+
+    NAME = "Bad Apple!!"
+    READY_MSG = READY_MSG
 
     def __init__(self, payload, **kwargs):
         self.blocks = payload_blocks(payload)
@@ -133,13 +136,9 @@ class BadAppleTransferServer(save_transfer._Server):
             return
 
         # 5. Bind Mom's RAM script in the same session and save cleanly.
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.CLIENT_SCRIPT_RUN_MEVENT)
-        yield self.send(MG_LINKID_RAM_SCRIPT, wonder_card_events.build_bad_apple_script(),
-                        MG_LINK_BUFFER_SIZE)
-        resp = yield ("recv", MG_LINKID_RESPONSE)
-        self.mevent_status = int.from_bytes(resp[:4], "little")
-        self.info(f"Bad Apple: all {len(self.blocks)} blocks verified; Mom RAM script bound "
-                  f"(mevent status {self.mevent_status}).")
+        if not (yield from places.bind(self, build, wonder_card_events.build_bad_apple_script())):
+            yield from self._finished()
+        self.info(f"Bad Apple: all {len(self.blocks)} blocks verified; {places.bound(self)}.")
         self.outcome = "ready"
-        yield from self._end(READY_MSG, True, SVR_MSG_GIFT_SENT_1)
+        yield from self._end(places.ready(self), True, SVR_MSG_GIFT_SENT_1)
         yield from self._finished()
