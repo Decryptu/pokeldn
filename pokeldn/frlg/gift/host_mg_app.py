@@ -743,6 +743,20 @@ class RoamersHostApplication(Kanto3DHostApplication):
         return roamers_transfer.RoamersTransferServer
 
 
+class MinecraftHostApplication(Kanto3DHostApplication):
+    """Stream Minecraft to 0x08F90000, install its resident V-blank hook, and bind Mom."""
+
+    ACTIVITY_NOUN = "Minecraft transfer"
+    NAME, TAG = "Minecraft", "minecraft"
+    READY = ("Minecraft is loaded! On the map R brings out the hotbar: L/R choose a block, hold A to mine, B to place. "
+             "MOM puts everything back or brings it out again.")
+
+    @staticmethod
+    def _server_class():
+        from pokeldn.frlg.gift import minecraft_transfer
+        return minecraft_transfer.MinecraftTransferServer
+
+
 class SaveTransferHostApplication(MysteryGiftHostApplication):
     """Save backup or restore over Wonder Cards -> Friend [save_transfer.py]: no card is sent and
     none is replaced. `backup` is where the backed-up .sav goes, `restore` the .sav to write."""

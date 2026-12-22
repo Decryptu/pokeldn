@@ -518,8 +518,16 @@ UNRELEASED = (
                 "one, or press A in front of it, to battle it. Some chase you, some run away, and a shiny one "
                 "sparkles. A talk with Mom calls them back or lets them out again. They are gone when the game is "
                 "closed; send them again to have them back."),
+    Preset("minecraft", "Minecraft", BOOSTS,
+           "Mine and build on the map of FireRed/LeafGreen: trees, cliffs, fences and the ground come apart in blocks, "
+           "and blocks go anywhere, bridges over water too. Crafting, TNT, and it all stays from map to map.",
+           ("--minecraft",),
+           when="Connect via Mystery Gift -> Wonder Cards -> Friend. Once it saves, press R on the map: L/R choose a "
+                "block, hold A to mine, B places it or lights TNT, START crafts it, SELECT puts the hotbar away. A talk "
+                "with Mom puts everything back or brings it out again. Your save never holds a block, and they are "
+                "gone when the game is closed."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--rom-homebrew"})     # kept out of the app's All options
+UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--minecraft", "--rom-homebrew"})  # not in the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

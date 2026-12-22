@@ -516,6 +516,56 @@ On a console, 2026-12-22: retail Switch, French FireRed, classic ESP32 (radio 1.
 blocks verified, hook status 0, Mom bound, 100 s from hosting to that point and 110 s to the close. Played
 afterwards on the console, the player reports that it all works.
 
+### Minecraft
+
+`--minecraft` writes `asm/rom/minecraft.c` (15.1 KiB, 4 blocks) to `0x08F90000`, past the roaming Pokemon, installs
+`asm/resident/minecraft-hook.s` and binds Mom's RAM script. What stands in front of the player is mined and built in
+blocks, on the map itself. It is gone when the game is closed; a soft reset keeps it, and Mom brings it back. One
+resident hook is installed at a time.
+
+| Button | What it does |
+|---|---|
+| R | brings out the hotbar; then R and L choose a block. The game's help does not open meanwhile |
+| A, held | mines what the frame is on. In front of a person, a sign, a machine or water, A is the game's |
+| B | places the block, or lights TNT; over water or a hole the block is a floor to walk on |
+| START | crafts the chosen block |
+| SELECT | puts the hotbar away: B, START and SELECT are the game's again |
+| Mom | NO puts every map back as it was, YES brings the blocks out |
+
+| Block | From | Crafted from |
+|---|---|---|
+| dirt, sand, stone | ground, paths, cliffs, by the colours of the tile | dirt: 2 leaves |
+| log, leaves | a whole tree: 2 and 2 | |
+| planks, glass, bricks | fences, windows, red walls | 1 log for 4; 1 sand; 2 dirt |
+| TNT | | 4 sand. It clears 2 cells around and lights other TNT |
+
+- An edit is one cell: what is under (the map's own, cleared, a hole, a floor) and the block on it. 336 a map, 99 of
+  each block carried. Warps, signs, hidden items and script triggers cannot be mined or built on, nor the cell under a
+  door.
+- The grid (`VMap.map`) takes the collision and a metatile of the map. The block is drawn over it, in the tilemaps,
+  with 64 tiles and a palette that no metatile of the map uses. It stands half a cell high.
+- The grid holds the map's own cells whenever the controls are locked, so a SAVE stores no edit. A SAVE made where only
+  an edit lets the player stand (a bridge, a felled tree) continues at the last place the party was healed: it sets
+  `continueGameWarp` and bit 0 of `specialSaveWarpFlags`.
+- Each map edited has a 4 KiB page of the ROM copy, `0x08FA0000` to the end: 96 maps, the oldest given up first. It is
+  written with `swi 0x48` when the map is left, the hotbar put away or Mom asked.
+- After its first frame the V-blank's vector points to the hook's copy at `0x08F90100`; Mom sets it there too. It does nothing in the link rooms (map group 0).
+- State is at `0x0203F780` (`struct World`) and `0x0203FC80` (`struct Live`). `tools/frlg/minecraft.py` builds the
+  payload, with the pictures of `tools/frlg/minecraft_art.py`; `--addresses` finds each cartridge's functions.
+
+Measured 2026-12-22, in mGBA only:
+
+- The 12 cartridges, Viridian City: the nine blocks placed, a hole dug, one crafted, the start menu over it with the
+  map's own cells in the grid, a visit to Route 1 and back.
+- French FireRed, every map of groups 1 to 42 with a cell to stand on, 900 frames of random keys each: no reset, and
+  none of the 64 tiles nor the palette in use by the map.
+- A tree felled whole, a bridge over the pond, six TNT set off by one, the 336 edits full and the next refused, blocks
+  seen across the border of Viridian City and Route 1, a wild battle and the blocks after it.
+- SAVE, soft reset, CONTINUE without the payload: at the same place with the map's own cells; from a bridge, at the
+  Pokemon Center.
+- Walking in the middle of 336 blocks: 565 of 600 frames kept. With none: 600.
+- Not run on a console. Surfing, cycling and Safari Zone were not tried on purpose.
+
 ### DOOM
 
 `--doom` writes GBADoom with the Squashware E1M1 to `0x08800000`, ROM the game leaves unused, as LZMA

@@ -4,8 +4,9 @@ of code sent to the game. Needs clang and Homebrew's libmgba (`brew install mgba
     gba = Gba("FireRed_e.gba", "copy_of.sav")
     gba.run(600); gba.run(8, A); gba.png("out.png")
 
-mGBA is not the Switch's wrapper: no `swi 0x48` and up, no wrapper timing. The save file is loaded as a
-temporary copy and never written.
+mGBA is not the Switch's wrapper: no `swi 0x48` and up, no wrapper timing; Gba.rom_writes() adds `swi 0x48` and
+`0x56`, which write 4 KiB of the ROM copy or a sector of the save [docs/frlg_rom.md]. Without it a SAVE in the game
+goes nowhere. The save file is loaded as a temporary copy and never written.
 """
 
 import atexit
@@ -24,6 +25,8 @@ SHIM = r"""
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
 #include <mgba-util/vfs.h>
+#include <mgba/internal/arm/arm.h>
+#include <mgba/internal/gba/gba.h>
 #include <fcntl.h>
 static void quiet(struct mLogger *l, int c, enum mLogLevel v, const char *f, va_list a) {}
 static struct mLogger logger = {.log = quiet};
@@ -63,6 +66,32 @@ int gba_reg(struct mCore *c, const char *name) { int v = 0; c->readRegister(c, n
 size_t gba_state_size(struct mCore *c) { return c->stateSize(c); }
 int gba_save(struct mCore *c, void *s) { return c->saveState(c, s); }
 int gba_load(struct mCore *c, const void *s) { return c->loadState(c, s); }
+static void (*bios_swi16)(struct ARMCore *, int);
+static struct mCore *writable;
+static int rom_writes;
+static void swi16(struct ARMCore *cpu, int number) {
+    unsigned block = (unsigned)cpu->gprs[0] - 0xFA000, from = cpu->gprs[1];
+    if (number != 0x48 && number != 0x56) { bios_swi16(cpu, number); return; }
+    unsigned sector = cpu->gprs[0];
+    if (sector >= 32 && block >= 0x1000) return;
+    size_t size;
+    unsigned char *to = mCoreGetMemoryBlock(writable, 0x08000000, &size);
+    if (sector < 32) {                  /* the save, from its start: a memory block is the bank in use */
+        struct GBASavedata *save = &((struct GBA *)writable->board)->memory.savedata;
+        if (save->type != SAVEDATA_FLASH1M) return;
+        to = save->data, block = sector;
+    }
+    for (int i = 0; i < 0x1000; i++) to[block * 0x1000 + i] = writable->rawRead8(writable, from + i, -1);
+    if (number == 0x56) to[block * 0x1000 + 0xFF8] = 0xFF;
+    rom_writes += sector >= 32;
+}
+void gba_rom_writes(struct mCore *c) {
+    struct ARMCore *cpu = c->cpu;
+    if (cpu->irqh.swi16 != swi16) bios_swi16 = cpu->irqh.swi16;
+    cpu->irqh.swi16 = swi16;
+    writable = c;
+}
+int gba_rom_written(void) { return rom_writes; }
 void gba_close(struct mCore *c) { c->deinit(c); }
 """
 
@@ -77,7 +106,8 @@ def _library():
     lib = ctypes.CDLL(str(folder / "shim.dylib"))
     lib.gba_open.restype = lib.gba_block.restype = ctypes.c_void_p
     lib.gba_state_size.restype = ctypes.c_size_t
-    for name in ("run", "steps", "until", "read", "write8", "write16", "block", "reg", "state_size", "save", "load", "close"):
+    for name in ("run", "steps", "until", "read", "write8", "write16", "block", "reg", "state_size", "save", "load", "close",
+                 "rom_writes"):
         getattr(lib, "gba_" + name).argtypes = [ctypes.c_void_p] + {
             "run": [ctypes.c_int, ctypes.c_uint], "steps": [ctypes.c_int],
             "until": [ctypes.c_void_p, ctypes.c_int, ctypes.c_int], "read": [ctypes.c_uint],
@@ -96,6 +126,11 @@ class Gba:
         self.core = self._lib.gba_open(str(rom).encode(), str(save).encode() if save else None, self.video)
         if not self.core:
             raise RuntimeError(f"mGBA could not open {rom}")
+
+    def rom_writes(self):
+        """From now on `swi 0x48` writes the ROM copy and the save (in memory), as the Switch's wrapper has it. One Gba at
+        a time."""
+        self._lib.gba_rom_writes(self.core)
 
     def run(self, frames=1, keys=0):
         self._lib.gba_run(self.core, frames, keys)
