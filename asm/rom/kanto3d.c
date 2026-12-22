@@ -179,6 +179,10 @@ struct GraphicsInfo {
 #define M_TIP       0x80            /* its overhead layer is the top of the tree south of it */
 
 #define STACK_MAX   6
+#define FIXED       1               /* a facade's `repeats`: never a building, */
+#define PIPE        2               /* its picture on its side, */
+#define DESK        3               /* without what is over it, */
+#define ROCK        4               /* or whole, whatever counts as ground here */
 struct Facade { u8 height, kind; u8 capped, repeats; u16 meta[STACK_MAX]; u8 left, right; };  /* a tree's `repeats`: its width << 4 | which column;
                                        left, right: columns at its edges that nothing is drawn in, see mend() */
 
@@ -201,6 +205,7 @@ struct World {
     s32 shift;                      /* log2 of the cell grid's stride */
     u8 *meta_info;                  /* M_* by metatile id */
     u8 *slot_of;                    /* floor slot by metatile id */
+    u8 *odd;                        /* ODD_* by metatile id, in first person */
     u8 *floor_far;
     s32 slots;
     u16 slot_id[FLOOR_SLOTS], want[FLOOR_SLOTS];     /* whose each is; who should have one, for a moment */
@@ -237,6 +242,7 @@ struct World {
     u16 plant[PLANTS];              /* metatiles that are drawn standing */
 };
 
+#include "kanto3d-odd.h"
 static const s16 SIN[320];
 static const u16 RECIP[1024];
 extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __aside_start[], __aside_end[], __live_start[], __live_end[];
@@ -327,10 +333,42 @@ __attribute__((minsize)) static void tree_picture(const struct Facade *f, u32 r,
     }
 }
 
+/* A round basin of water, three metatiles by four seen from above: here as low as it looks from beside it, its jet upright. */
+__attribute__((minsize)) static void fountain_picture(const struct Facade *f, u32 r, u8 *px) {
+    u8 *const raw = W->px + 256;
+    const s32 across = (s32)(f->repeats & 15);
+    u32 have = 99;
+    fill32(px, 0, 256);
+    for (u32 jet = 0; jet < 2; jet++)
+        for (s32 y = 0; y < 16; y++) {
+            const s32 t = (s32)(1 - r) * 16 + y - 12;           /* rows of the basin, */
+            const s32 v = jet ? t + 27 : t * 16 / 5 + 3;        /* its picture's; the jet's end in its middle */
+            if (v < (jet ? 16 : 0) || v > (jet ? 38 : 63)) continue;
+            const u32 m = f->meta[0] + (u32)(v >> 4) * 3 + (u32)across;
+            if (m != have) { have = m; compose(m, COMPOSE_SOLID, raw); }
+            for (u32 x = 0; x < 16; x++) {
+                const u32 c = raw[(v & 15) * 16 + x], rgb = W->was[c];
+                if (c && (!jet || (across == 1 && (rgb >> 10 & 31) > 27 && (rgb & 31) > 15))) px[y * 16 + x] = (u8)c;
+            }
+        }
+}
+
+/* A rail that runs north, seen from above: from its side, half as tall again as it is wide. */
+__attribute__((minsize)) static void pipe_picture(u32 m, u8 *px) {
+    u8 *const raw = W->px + 256;
+    u32 from = 16, to = 0;
+    compose(m, COMPOSE_SOLID, raw);
+    fill32(px, 0, 256);
+    for (u32 i = 0; i < 256; i++) if (raw[i]) { if ((i & 15) < from) from = i & 15; if ((i & 15) >= to) to = (i & 15) + 1; }
+    const u32 tall = (to - from) * 3 >> 1;
+    for (u32 y = 0; y < tall && y < 16; y++) for (u32 x = 0; x < 16; x++) px[(16 - tall + y) * 16 + x] = raw[x * 16 + from + y * 2 / 3];
+}
+
 /* A cell that stands up from the ground. */
+#define BRICKS      0x5D            /* of the gates' walls; Viridian Forest's has some that one could walk on */
 static inline int solid(s32 x, s32 y) {
     const u32 b = block_at(x, y);
-    if ((b & 0x3FF) == NO_META || !((b >> 10) & 3)) return 0;
+    if ((b & 0x3FF) == NO_META || !((b >> 10) & 3 || ((b & 0x3FF) == BRICKS && !W->indoor))) return 0;
     return (W->meta_info[b & 0x3FF] & (M_CONTENT | M_WATER)) == M_CONTENT;
 }
 
@@ -343,6 +381,7 @@ __attribute__((minsize)) static void survey(u8 *used) {
         const u32 b = map[i], m = b & 0x3FF;
         if (m == NO_META || (b & 0xC00) || W->meta_info[m]) continue;
         W->meta_info[m] = M_KNOWN;
+        if (!W->indoor && (behaviour(m) - 0x60u < 16 || m == BRICKS)) continue;     /* a doorway is made of its wall */
         const u16 *e = entries(m);
         for (u32 q = 0; q < 4; q++) W->ground[(e[q] & 0x3FF) >> 5] |= 1u << (e[q] & 31);
     }
@@ -498,7 +537,9 @@ static inline u8 *cell(s32 x, s32 y) { return W->cells + ((y + 1) << W->shift) +
 
 static int nothing(s32 x, s32 y) { return meta_at(x, y) == NO_META || (info_at(x, y) & M_BLACK); }
 
-/* Solid, and no tree of plant_trees(). */
+static inline u32 odd_at(s32 x, s32 y) { const u32 m = meta_at(x, y); return m == NO_META ? 0 : W->odd[m]; }
+
+/* Solid, and no tree of plant_trees() nor anything of odd_cells(). */
 static int stands(s32 x, s32 y) { return solid(x, y) && !*cell(x, y); }
 
 /* Whether metatile `m` is mostly leaves. */
@@ -576,10 +617,92 @@ __attribute__((minsize)) static void plant_trees(void) {
         }
 }
 
+/* Which of the metatiles here are in ODD. */
+__attribute__((minsize)) static void find_odd(void) {
+    for (u32 m = 0; m < NO_META; m++) {
+        if (!(W->meta_info[m] & M_KNOWN)) continue;
+        const u16 *e = entries(m);
+        u32 n = 0, low = 0, high = sizeof ODD / 4;
+        for (u32 i = 0; i < 8; i++) n = (n ^ e[i]) * ODD_MUL;
+        n &= ~0xFFu;
+        while (low < high) { const u32 mid = (low + high) >> 1; if (ODD[mid] < n) low = mid + 1; else high = mid; }
+        if (low < sizeof ODD / 4 && !((ODD[low] ^ n) >> 8)) W->odd[m] = (u8)ODD[low];
+    }
+}
+
+static u8 odd_facade(u32 height, u32 kind, u32 how, u32 a, u32 b, u32 c) {
+    struct Facade f = {0};
+    f.height = (u8)height;
+    f.kind = (u8)kind;
+    f.repeats = (u8)how;
+    f.capped = kind == KIND_BILLBOARD || kind == KIND_THIN_H;
+    f.meta[0] = (u16)a;
+    f.meta[1] = (u16)b;
+    f.meta[2] = (u16)c;
+    return (u8)facade_id(&f);
+}
+static int is_rock(s32 x, s32 y) { return odd_at(x, y) - ODD_ROCK_W <= ODD_ROCK - ODD_ROCK_W; }
+
+/* What stands otherwise than a wall seen from the south. Rock is a wall all around, by the outdoor tileset's numbers: 79 is
+ * its foot, 7C a step higher up and A9 a way in; higher where it stands on more rock.
+ * Every map with such cells has the colours of these pictures, even where it has not got the metatiles. */
+__attribute__((minsize)) static void odd_cells(void) {
+    static const u16 BESIDE[] = {0xE7, 0xE6, 0x30D, 0x87, 0x8F, 0x97};      /* what such a fence or ledge looks like from the south */
+    for (s32 y = 0; y < W->h; y++)
+        for (s32 x = 0; x < W->w; x++) {
+            const u32 m = meta_at(x, y), odd = odd_at(x, y);
+            u8 *const c = cell(x, y);
+            if (*c) continue;
+            if (behaviour(m) == 0x60 && y && is_rock(x, y - 1)) *c = odd_facade(2, KIND_BOX, ROCK, m, 0x7C, 0);
+            const int awning = odd == ODD_AWNING || (odd_at(x - 1, y) == ODD_AWNING && odd_at(x + 1, y) == ODD_AWNING);
+            if (!odd && !awning) continue;
+            if (odd <= ODD_DESK_SEAT || awning) {
+                if (collides(x, y)) continue;
+                *c = awning ? odd_facade(3, KIND_THIN_H, FIXED, m, meta_at(x, y - 1), meta_at(x, y - 2))
+                    : odd_facade(1, KIND_BILLBOARD, odd == ODD_SEAT ? FIXED : DESK, m, 0, 0);
+                if (odd) W->meta_info[m] |= M_OVERHEAD;                  /* the floor is what is under it */
+            }
+            if (!collides(x, y)) continue;
+            if (odd == ODD_CROWN) {                             /* behind the tree south of it */
+                const u32 id = *cell(x, y + 1);
+                if (id && id < BARE_CELL && W->part[id].wide) { *c = BARE_CELL; W->meta_info[m] |= M_OVERHEAD; }
+            } else if (is_rock(x, y)) {
+                static const s8 OUT[] = {-1, 0, 1, 0, 0, 1, 0, -1};
+                const u32 k = (odd - ODD_ROCK_W) * 2;
+                const int upper = odd != ODD_ROCK && is_rock(x + OUT[k], y + OUT[k + 1]) && (k < 4 || (is_rock(x - 1, y) && is_rock(x + 1, y)));
+                *c = odd_facade(upper ? 3 : 2, KIND_BOX, ROCK, 0x79, 0x7C, upper ? 0x7C : 0);
+            } else if (odd >= ODD_RAIL_METAL && odd <= ODD_LEDGE_SAND) *c = odd_facade(1, KIND_THIN_V, FIXED, BESIDE[odd - ODD_RAIL_METAL], 0, 0);
+            else if (odd == ODD_PIPE) *c = odd_facade(1, KIND_THIN_V, PIPE, m, 0, 0);
+            else if (odd == ODD_FOUNTAIN && W->ids + 9 <= MAX_IDS) {
+                const u32 first = (u32)W->ids + 1;
+                for (u32 i = 0; i < 9; i++) {                   /* its picture, then its cells: see plant_trees() */
+                    struct Facade *const f = &W->facades[++W->ids];
+                    f->height = 2;
+                    f->kind = KIND_TREE;
+                    f->capped = 2;
+                    f->repeats = (u8)(3 << 4 | i % 3);
+                    f->meta[0] = (u16)(m - 3);
+                    if (i < 3) continue;
+                    struct Part *const p = &W->part[W->ids];
+                    p->id = (u8)first;
+                    p->wide = 3;
+                    p->ox = (s8)(2 - 2 * (i % 3));
+                    p->oy = (s8)(3 - 2 * (i / 3));
+                    p->back = (s32)(((i / 3 - 1) << W->shift) + i % 3);
+                    *cell(x + (s32)(i % 3), y + (s32)(i / 3) - 1) = (u8)W->ids;
+                }
+            }
+        }
+}
+
 __attribute__((minsize)) static void build_cells(int trees) {
     fill32(W->cells, 0xFFFFFFFF, (u32)(W->h + 2) << W->shift);
     for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) *cell(x, y) = 0;
-    if (trees) plant_trees();
+    if (trees) {
+        find_odd();
+        plant_trees();
+        odd_cells();
+    }
     for (s32 x = 0; x < W->w; x++) {
         for (s32 y = W->h - 1; y >= 0; ) {
             if (!stands(x, y)) { y--; continue; }
@@ -587,16 +710,22 @@ __attribute__((minsize)) static void build_cells(int trees) {
             s32 run = 1;                                        /* cells this facade covers */
             s32 repeat = 0;
             f.meta[0] = (u16)meta_at(x, y);
-            while (run < STACK_MAX - 1 && stands(x, y - run)) {
+            const int alone = trees && odd_at(x, y) == ODD_LOW;  /* a fence before a wall is no part of it */
+            while (!alone && run < STACK_MAX - 1 && stands(x, y - run) && !(trees && odd_at(x, y - run) == ODD_LOW)) {
                 const u16 m = (u16)meta_at(x, y - run);
                 for (s32 k = 0; k < run; k++) if (f.meta[k] == m) { repeat = run - k; break; }
+                if (repeat == 1 && run > 1 && trees && !W->indoor && !W->cave) {     /* a row of a roof or a storey twice, not a wall without end */
+                    s32 n = run;
+                    while (n < STACK_MAX && stands(x, y - n)) n++;
+                    if (n < STACK_MAX) repeat = 0;
+                }
                 if (repeat) break;
                 f.meta[run++] = m;
             }
             s32 height = run;
             if (repeat)                                         /* the same thing over and over: rows of trees, cliffs */
                 while (stands(x, y - run) && meta_at(x, y - run) == meta_at(x, y - run + repeat)) run++;
-            if ((info_at(x, y - run) & M_OVERHEAD) && !collides(x, y - run)) {
+            if (!alone && (info_at(x, y - run) & M_OVERHEAD) && !collides(x, y - run)) {
                 f.meta[height++] = (u16)meta_at(x, y - run);
                 f.capped = 1;
             }
@@ -626,14 +755,16 @@ __attribute__((minsize)) static void build_cells(int trees) {
 static void picture(const struct Facade *f, u32 r, u8 *px) {
     if (f->kind != KIND_TREE) {
         const u32 m = f->meta[r];
-        compose(m, f->capped && r == f->height - 1u ? COMPOSE_CAP : W->meta_info[m] & M_TIP ? COMPOSE_BARE : COMPOSE_SOLID, px);
+        if (f->repeats == PIPE) { pipe_picture(m, px); return; }
+        compose(m, f->repeats == ROCK ? (m == 0x79 ? COMPOSE_CAP : COMPOSE_FLOOR) : f->capped && r == f->height - 1u ? COMPOSE_CAP : W->meta_info[m] & M_TIP ? COMPOSE_BARE : COMPOSE_SOLID, px);
         if (f->left | f->right) for (u8 *row = px; row < px + 256; row += 16) {
             for (u32 x = 0; x < f->left; x++) row[x] = row[f->left];
             for (u32 x = 0; x < f->right; x++) row[15 - x] = row[15 - f->right];
         }
+        if (f->repeats == DESK) fill32(px, 0, 5 * 16);
         return;
     }
-    tree_picture(f, r, px);
+    (f->capped == 2 ? fountain_picture : tree_picture)(f, r, px);
 }
 
 /* A ring of textures: the oldest make room. Each starts with where its pointer is kept. */
@@ -796,11 +927,13 @@ __attribute__((minsize, noinline)) static void skin_walls(u32 *skin) {
     for (u32 i = 1; i <= (u32)W->ids; i++) {
         const struct Facade *const f = &W->facades[i];
         s32 common[16];
-        if (!skin[i]) continue;
+        const u32 side = skin[i];
         skin[i] = 0;
         if (!deep[i]) continue;
         for (u32 r = 0; r < W->front[i]; r++) picture(f, r, W->arena + (r << 8));
         if (((u32 (*)(u8 *, u32, const u16 *, s32 *))PREPARE(prep_common))(W->arena, W->front[i], W->was, common) > 24) continue;    /* a bush */
+        skin[SKIN_SOUTH << 8 | i] = SKIN(i, 0, 0, plain_column(common, 0));     /* for its back, for now */
+        if (!side) continue;
         skin[SKIN_WEST << 8 | i] = SKIN(i, 0, plain_column(common, 0), 0);
         skin[SKIN_EAST << 8 | i] = SKIN(i, 0, plain_column(common, 15), 15);
     }
@@ -824,11 +957,14 @@ __attribute__((minsize, noinline)) static void skin_walls(u32 *skin) {
                         north[b] = east ? east | 15 << 8 : 0;
                     } else for (s32 k = 1; k < n - 1; k++) {
                         const u32 id = *cell(x + k, y);
-                        if (!north[id] && W->front[id] == W->front[from] && W->facades[id].height == W->facades[from].height) north[id] = wall;
+                        if (north[id]) continue;
+                        if (wall && W->front[id] == W->front[from] && W->facades[id].height == W->facades[from].height) north[id] = wall;
+                        else if (wall) north[id] = skin[SKIN_SOUTH << 8 | id];
                     }
                 }
                 x += n + 1;
             }
+    fill32(skin + (SKIN_SOUTH << 8), 0, 1024);
 }
 
 /* A room's map is only drawn from the south, so its other three sides are nothing at all. Give the
@@ -905,7 +1041,7 @@ static void floor_picture(u32 id) {
         compose(W->plain, COMPOSE_FLOOR, px);
         for (u32 i = 0; i < 256; i++) if (!near[i]) near[i] = px[i];
     }
-    if (W->plain != NO_META && ((meta == 0x04 && W->flowers & 4) || (meta == 0x282 && W->flowers & 8)))
+    if (W->plain != NO_META && (W->odd[meta] == ODD_FOUNTAIN_RIM || (meta == 0x04 && W->flowers & 4) || (meta == 0x282 && W->flowers & 8)))
         compose(W->plain, COMPOSE_FLOOR, near);                 /* the flower stands on it */
     for (u32 i = 0; i < 256; i++) near[i] = W->bg_map[near[i]];
     if (W->grass && W->meta_info[meta] & M_GRASS)               /* down between the blades */
@@ -958,7 +1094,7 @@ static u32 floor_slot(u32 id) {
 /* A solid's own floor: the ground it stands on is the nearest walkable cell's. */
 static u32 ground_meta(s32 x, s32 y) {
     static const s8 NEAR[][2] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}, {0, 2}, {1, 1}, {-1, 1}, {2, 0}, {-2, 0}};
-    if (!*cell(x, y)) return meta_at(x, y);
+    if (!*cell(x, y) || (!collides(x, y) && !nothing(x, y) && behaviour(meta_at(x, y)) != 0x60)) return meta_at(x, y);
     for (u32 i = 0; i < sizeof NEAR / 2; i++) {
         const s32 nx = x + NEAR[i][0], ny = y + NEAR[i][1];
         if ((u32)nx < (u32)W->w && (u32)ny < (u32)W->h && !*cell(nx, ny)
@@ -1264,8 +1400,10 @@ static void draw_people(struct Hot *h, struct Decor *d) {
     for (s32 i = 0; i < W->npeople; i++) {
         const s32 ox = (W->people[i].x - h->px) >> 8, oy = (W->people[i].y - h->py) >> 8;
         if (ox > 4000 || ox < -4000 || oy > 4000 || oy < -4000) continue;
-        const s32 z = (ox * h->dx + oy * h->dy) >> 6;           /* 16.16 */
+        s32 z = (ox * h->dx + oy * h->dy) >> 6;                 /* 16.16 */
         if (z < 24000 || z > (15 << 16)) continue;
+        const s32 px = W->people[i].x >> 16, py = W->people[i].y >> 16;
+        if ((u32)px < (u32)W->w && (u32)py < (u32)W->h && *cell(px, py)) z -= 0x1800;     /* on a chair */
         s32 k = n++;
         while (k && depth[k - 1] < z) { depth[k] = depth[k - 1]; order[k] = order[k - 1]; k--; }
         depth[k] = z;
@@ -1848,6 +1986,7 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
     copy32(v->iwram3, (void *)IWRAM3, IWRAM3_BYTES);
     struct ObjectEvent *me = player();
     W->part = TAKE(struct Part, MAX_IDS + 1);
+    W->odd = TAKE(u8, 1024);
     build_cells(1);
     u8 *const window = (u8 *)HDR->gmain + 0x38;                 /* gMain.oamBuffer, unused until the exit rebuilds it */
     W->occ = TAKE(u8, 16 * (MAX_IDS + 1));

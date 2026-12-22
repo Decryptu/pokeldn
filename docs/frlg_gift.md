@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 58 KiB, 15 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 62 KiB, 16 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -336,6 +336,13 @@ pictures with holes, fences, trees and furniture keep their own picture on every
 Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
+
+What no rule tells apart from a wall seen from the south is looked up in `kanto3d-odd.h`: 301 metatiles, by a
+hash of their eight entries, so that a tileset's numbers can be shared. Chairs and stools stand and can be walked onto; fences,
+signs and hedges are no part of the wall behind them; rails and ledges that run north are thin and show their
+side; the roof over Vermilion's quay is over the path; Celadon's fountain is one picture. Outdoor rock is two
+metatiles high, three where more rock is behind it, with the same face on every side. The tiles of a doorway do not count as
+ground, or the walls that share its bricks would have holes.
 
 Floors have 54 textures. The metatiles nearest to the player get them, and farther ones share that of the
 closest colour, dealt again every three steps; Vermilion has up to 118 kinds within 16 tiles. The versions

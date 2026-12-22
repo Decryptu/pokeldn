@@ -1,6 +1,9 @@
 """Offline verification for Kanto 3D (asm/rom/kanto3d.c, asm/resident/kanto3d-hook.s),
 Mom Mystery Gift, and single-session Switch LDN transfer (Kanto3DTransferServer)."""
 
+import itertools
+import pathlib
+import re
 import shutil
 import struct
 
@@ -330,6 +333,66 @@ def test_kanto3d_first_person_sides_of_buildings_are_one_wall(at, facing, side):
         first = runs.index(side[0])
         assert runs[first:first + len(side)] == side
         assert not {SIDE_WALL, SIDE_POST} & {*runs[:first], *runs[first + len(side):]}
+
+
+# Made-up metatiles that hash to one of kanto3d-odd.h's, in tiles of the colours 1 to 4 over the floor's
+SEAT = (0x2002, 0x2002, 0x2402, 0x2802, 0x1804, 0x1005, 0x1C06, 0x1C03)
+ROCK = (0x2002, 0x2002, 0x2402, 0x2002, 0x1406, 0x1805, 0x1805, 0x1C03)
+OWN = {0x021F - i for i in (1, 2, 3, 4)}
+
+
+def _odd_one(entries, at, facing, solid):
+    """A town with one metatile of `entries` at (8,8), seen by a player `at` a place, `facing` a way. Metatiles 79
+    and 7C, which rock is made of, are colours 7 and 8; they are on the map too, so that their colours are."""
+    def town(uc, head):
+        for i, (x, y) in enumerate((at, (2, 3))):
+            uc.mem_write(head[5] + i * 0x24 + 0x10, struct.pack("<hh", x, y))
+        uc.mem_write(head[5] + 0x18, bytes([facing * 0x11]))
+        uc.mem_write(0x02025000, struct.pack("<hh", at[0] - 7, at[1] - 7))
+        uc.mem_write(0x02034000, bytes(uc.mem_read(0x02038080, 16 * 3)))        # room for more metatiles
+        uc.mem_write(0x0203804C, struct.pack("<I", 0x02034000))
+        for tile, colour in ((3, 1), (4, 2), (5, 3), (6, 4), (7, 7), (8, 8)):
+            uc.mem_write(0x06000000 + 32 * tile, bytes([0x11 * colour]) * 32)
+        uc.mem_write(0x05000020 + 2 * 8, struct.pack("<H", 0x7C00))             # one still told from 7 in the shade
+        uc.mem_write(0x02034000 + 16 * 0x79, struct.pack("<8H", *[2 | 2 << 12] * 4, *[7 | 1 << 12] * 4))
+        uc.mem_write(0x02034000 + 16 * 0x7C, struct.pack("<8H", *[8 | 1 << 12] * 4, *[0] * 4))
+        uc.mem_write(0x02034000 + 16 * 3, struct.pack("<8H", *entries))
+        uc.mem_write(0x02031DF8 + 2 * (16 * 8 + 8), struct.pack("<H", 3 | solid << 10))
+        uc.mem_write(0x02031DF8 + 2 * (16 * 2 + 1), struct.pack("<2H", 0x79 | 1 << 10, 0x7C | 1 << 10))
+    return town
+
+
+def test_kanto3d_odd_metatiles_are_in_the_order_they_are_looked_up_in():
+    text = (pathlib.Path(__file__).parents[1] / "asm" / "rom" / "kanto3d-odd.h").read_text()
+    names = re.search(r"enum \{ (.*?) \}", text).group(1).split(", ")
+    odd = [int(v, 16) for v in re.findall(r"0x([0-9A-F]{8})\b", text)]
+    assert odd == sorted(odd) and len({v >> 8 for v in odd}) == len(odd)
+    assert {names[v & 0xFF] for v in odd} == {*names} - {"ODD_NONE"}
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_chairs_stand_on_the_floor():
+    for entries, tall in ((SEAT, 25), (SEAT[:7] + (SEAT[7] ^ 0x400,), 0)):      # and the same picture that is no chair
+        _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0,
+                                       town=_odd_one(entries, (8, 5), 1, 0))
+        _, page, palette = pages[0]
+        column = [palette[page[240 * y + 120]] for y in range(80)]
+        assert sum(c in OWN for c in column) >= tall
+        assert tall or not OWN & {*column}                      # flat, in the floor's colours
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("at, facing", [((8, 5), 1), ((8, 11), 2), ((5, 8), 4), ((11, 8), 3)])
+def test_kanto3d_first_person_rock_is_the_same_wall_from_every_side(at, facing):
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0,
+                                   town=_odd_one(ROCK, at, facing, 1))
+    _, page, palette = pages[0]
+    runs = [(palette[c], len(list(g))) for c, g in itertools.groupby(page[240 * y + 120] for y in range(80))]
+    upper, foot = [run for run in runs if run[1] > 9][:2]       # one metatile on the other
+    if facing < 3:
+        assert (upper[0], foot[0]) == (0x7C00, 0x021F - 7)
+    assert upper[0] != foot[0] and 25 <= upper[1] <= 40 and 25 <= foot[1] <= 40
+    assert not OWN & {palette[c] for c in page}
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
