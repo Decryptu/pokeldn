@@ -382,7 +382,7 @@ __attribute__((section(".extra"), minsize, noinline)) void hot_sprite(const stru
     while (foot > y && v + (u32)(foot - y - 1) * dv >= s->height << 24) foot--;
     const u32 z = (u32)s->dist >> 8;
     u8 *at = h->page + y * STRIDE + x * 2;
-    const s32 step = du < 0x9000 ? 2 : 1;                       /* close by, two columns at once */
+    const s32 step = du < 0x10000 ? 2 : 1;                       /* close by, two columns at once */
     const u32 two = step == 2 ? 2u << 16 : 0;
     for (; x < x1; x += step, u += du * (u32)step, at += step * 2) {
         s32 n = foot;

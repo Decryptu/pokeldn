@@ -97,7 +97,7 @@ struct Sprite {
     u32 mirror, lift;               /* 1/16 tiles off the ground */
     s32 end;                        /* no row from here down */
 };
-#define DECOR_R     5               /* cells around the viewer whose plants stand up */
+#define DECOR_R     4               /* cells around the viewer whose plants stand up */
 #define PLANTS      8
 struct Plant { const u8 *tex; u8 width, height, wide, tall, lift; };
 struct Decor {
