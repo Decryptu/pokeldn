@@ -69,7 +69,7 @@ struct Ray {
 /* A wall as one column's ray met it. Within one face everything but `key` runs (nearly) straight
  * from column to column, so columns between two rays that met the same faces are interpolated. */
 struct Face {
-    u32 key;                        /* its cell, bit 31 for the north-south side; a tree's first cell */
+    u32 key;                        /* its cell, bits 30 and 31 for the side (SKIN_*); a tree's first cell */
     s32 d;                          /* 16.16 */
     s32 size;                       /* rows a tile there, 24.8 */
     s32 u;                          /* 4096 a cell */
@@ -78,6 +78,15 @@ struct Face {
     u16 width;                      /* u goes from 0 to this across a run of the same, or a tree, and beyond beside it; 0: hidden */
 };
 #define MAX_FACES   7
+
+/* The game draws a building from the south only. How its other sides look: a u32 by side << 8 | facade, 0 for just like
+ * its front. The texel across is ^ TURN, then no farther from the wall's nearer end than KEEP, then ^ BACK: the corner's
+ * post at both ends and one plain column of the wall all the way between them. */
+#define SKIN_WEST   0
+#define SKIN_EAST   1
+#define SKIN_SOUTH  2
+#define SKIN_NORTH  3
+#define SKIN(id, turn, keep, back) ((id) | (turn) << 8 | (keep) << 16 | (u32)(back) << 24)
 struct Faces { u32 n; struct Face face[MAX_FACES]; };
 
 /* A tree's cell, by the id in it. */
@@ -124,6 +133,7 @@ struct Column;
 struct Look;
 s32 hot_roof(const struct Hot *h, struct Column *c, const struct Look *l, s32 top, s32 rsize, u32 u, u8 *at, const u8 *tex);
 void hot_look(const struct Hot *h, const struct Face *f, struct Look *l);
+void hot_side(const struct Hot *h, const struct Face *f, struct Look *l);
 void hot_run(struct Face *f, const u8 *cell, s32 back);
 void hot_ridge(const struct Hot *h, struct Face *f, s32 step);
 const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip);
@@ -155,6 +165,7 @@ struct Hot {
     const u8 *shape;                /* by id: height in tiles | KIND_* << 4; END_CELL's is 255 */
     const u8 *front, *deep;         /* by id: the rows of its picture that stand upright; under a roof the
                                        cells it is deep, else 0 */
+    const u32 *skin;                /* SKIN() */
     const u8 *high;                 /* by id: its height, 1/16 tiles; 0 for a tree, whose occ tells */
     u16 *zdist;                     /* by column, for people: first opaque solid, 8.8 tiles, */
     u8 *zclip;                      /* and the row its top is at */
@@ -162,7 +173,7 @@ struct Hot {
     u8 *window;                     /* 32x32, IWRAM: floor slot of every cell around the player */
     u32 far_rows;                   /* rows under the horizon in the flat haze colour */
     u32 haze_colour;                /* that colour in both halves */
-    s16 cam[COLS + 1];              /* tangent of each column's angle, 2.14; the last is only cast */
+    const s16 *cam;                 /* tangent of each column's angle, 2.14; the last is only cast */
     struct Columns *columns;
     const struct Part *part;
     s32 squeeze;                    /* a tree three cells by two, seen from here: 24.8 of its width */
@@ -174,6 +185,7 @@ struct Hot {
     u32 (*march)(struct Ray *);
     void (*run)(struct Face *, const u8 *, s32);
     void (*look)(const struct Hot *, const struct Face *, struct Look *);
+    void (*side)(const struct Hot *, const struct Face *, struct Look *);
     s32 (*roof)(const struct Hot *, struct Column *, const struct Look *, s32, s32, u32, u8 *, const u8 *);
 };
 
@@ -243,6 +255,7 @@ void prep_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);
 u32 prep_lit(const u8 *px, const u16 *was, u8 *used);
 u32 prep_drawn(const u8 *px);
 void prep_measure(const u8 *px, u32 v, u8 *occ, u32 *open, u32 *gap);
+u32 prep_common(u8 *px, u32 rows, const u16 *was, s32 *common);
 void hot_paint(const u32 *a, const u32 *b, u32 key, u32 *out);
 void cast(struct Hot *h, u32 col, struct Faces *list);
 void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b, struct Faces *spare);

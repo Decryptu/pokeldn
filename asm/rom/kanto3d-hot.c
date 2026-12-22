@@ -58,11 +58,25 @@ struct Look {
     u32 far, shade;
     u32 width;                      /* u ends here */
     u32 wrap;                       /* and starts over past this many texels */
+    u32 skin, last;                 /* SKIN(), the wall's last texel */
 };
 
-__attribute__((noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
+/* What is in .aside runs from VRAM, at half the speed. */
+__attribute__((section(".aside"), noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct Look *l, u32 strip) {
     const u8 *tex = h->tex[(l->id + strip) * 2 + l->far];
     return tex ? tex : h->bake(l->id + strip, l->far);
+}
+
+/* How long a wall with a SKIN() is, if it is a west or an east side: from its near end, where u is 0, to the other. */
+__attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, const struct Face *f, struct Look *l) {
+    l->last = 0xFFF;
+    if (f->key >> 31) return;
+    const s32 on = f->key >> 30 ? -h->cell_stride : h->cell_stride;
+    u32 cells = 1;
+    for (const u8 *c = (const u8 *)(f->key & 0x3FFFFFFF); *(c += on) == l->id && cells < 15; ) cells++;
+    l->wrap = 255;
+    l->last = (cells << 4) - 1;
+    l->width = cells << 12;
 }
 
 __attribute__((section(".roof"), minsize)) void hot_look(const struct Hot *h, const struct Face *f, struct Look *l) {
@@ -76,6 +90,9 @@ __attribute__((section(".roof"), minsize)) void hot_look(const struct Hot *h, co
     l->roof = l->height - l->front;                             /* a building's upper rows lean back */
     l->far = f->d > FAR_WALL;
     l->wrap = shape >> 4 == KIND_TREE ? 255 : 15;
+    const u32 skin = h->skin[f->key >> 30 << 8 | id];
+    l->skin = skin;
+    if (skin) h->side(h, f, l);
     l->shade = !l->far && !(f->key >> 31) && !(shape >> 4 & 3) && shape >> 4 != KIND_TREE ? PAL_MAX << 16 : 0;
 }
 
@@ -103,7 +120,7 @@ __attribute__((section(".roof"), minsize)) void hot_run(struct Face *f, const u8
 }
 
 /* Where the ridge over face `f` is: half its depth farther in, `step` a cell; the other way for want of a width. */
-__attribute__((section(".roof"), minsize)) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
+__attribute__((section(".aside"), minsize)) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
     const s32 deep = h->deep[f->id];
     s32 in = deep * step >> 1;
     if (in > deep << 16) in = deep << 16;
@@ -116,7 +133,15 @@ static inline __attribute__((always_inline)) u32 place(const struct Hot *h, stru
         s32 uu, s32 ridge, s32 rsize, u8 *at) {
     if (d >= c->limit) return 1;
     if ((u32)uu >= l->width) return 0;                          /* beside a tree */
-    const u32 u = (u32)uu >> 8 & l->wrap;
+    u32 u = (u32)uu >> 8 & l->wrap, w = u, strip = u >> 4;      /* across the whole of it, across its wall */
+    if (l->skin) {
+        w ^= l->skin >> 8 & 15;
+        if (w > l->last - w) w = l->last - w;
+        if (w > (l->skin >> 16 & 15)) w = l->skin >> 16 & 15;
+        w ^= l->skin >> 24;
+        strip = (l->skin & 255) - l->id;
+        if (!strip) u = w;                                      /* else only the wall is another's: the roof goes on */
+    }
     const u32 occ = l->occ[u];
     const s32 base = (h->horizon << 8) + ((h->eye * size) >> 8);
     const s32 ground = (base + 128) >> 8;
@@ -127,7 +152,7 @@ static inline __attribute__((always_inline)) u32 place(const struct Hot *h, stru
         if (y < 0) y = 0;
         s32 n = end - y;
         if (n > 0) {
-            const u32 strip = u >> 4, half = l->far, texels = l->front << 4;
+            const u32 half = l->far, texels = l->front << 4;
             if (strip != l->strip) { l->strip = strip; l->tex = h->texture(h, l, strip); }
             const u32 dv = ((u32)(d >> 4) * (u32)h->dv_scale) >> 4;
             const u32 v = (u32)((y << 8) + 128 - top) * (dv >> 8);
@@ -135,7 +160,7 @@ static inline __attribute__((always_inline)) u32 place(const struct Hot *h, stru
             if (n) {
                 struct Hit *const hit = c->hit++;
                 hit->dst = at + y * STRIDE;
-                hit->tex = l->tex + (half ? ((u & 15) >> 1) * l->height << 3 : (u & 15) * l->height << 4) + (l->roof << (4 - half));
+                hit->tex = l->tex + (half ? ((w & 15) >> 1) * l->height << 3 : (w & 15) * l->height << 4) + (l->roof << (4 - half));
                 hit->v = v >> half;
                 hit->dv = dv >> half;
                 hit->rows = (u32)n | l->shade;
@@ -230,8 +255,8 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
             ray.last = shape;
             u = (s32)along(d, side ? px : py, side ? rx : ry);
             back = side ? -1 : -h->cell_stride;
-            if (side ? ry > 0 : rx < 0) { u = 4095 - u; back = -back; }
-            key |= (u32)side << 31;
+            if (side) key |= ry > 0 ? 3u << 30 : 1u << 31;
+            else if (rx < 0) { u = 4095 - u; back = -back; key |= 1u << 30; }
         } else if (kind >= KIND_BILLBOARD) {                    /* faces the viewer, its middle at (ox, oy) from here */
             ray.last = 0;
             const s32 at = ray.cell - h->cells;
@@ -286,7 +311,7 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
         if (base - (s32)((most * (u32)f->size) >> 4) >= clip) { f->width = 0; f++; continue; }
         const u32 deep = h->deep[id];
         if (deep) h->ridge(h, f, side ? ddy : ddx);
-        if (back) h->run(f, ray.cell, back);
+        if (back && ray.cell[back] == id) h->run(f, ray.cell, back);
         f++;
         if (!occ) continue;
         u32 over = occ;
@@ -606,4 +631,27 @@ PREP void prep_measure(const u8 *px, u32 v, u8 *occ, u32 *open, u32 *gap) {
             else if (o ? v >= o + 5u : v >= 10) *open &= ~(1u << x);    /* pinholes do not count */
             else if (!o) *gap |= 1u << x;
         }
+}
+
+/* How much each column of a wall is only wall: how common its colours are on it, less where it changes sideways.
+ * `rows` pictures at `px`, 256 counters after them. Returns how many pixels are clear. */
+PREP u32 prep_common(u8 *px, u32 rows, const u16 *was, s32 *common) {
+    u32 *const count = (u32 *)(px + (rows << 8));
+    for (u32 i = 0; i < 256; i++) count[i] = 0;
+    for (const u8 *p = px; p != (const u8 *)count; p++) count[*p]++;
+    const u32 holes = count[0];
+    count[0] = 0;
+    for (u32 i = 1; i < 256; i++) {                             /* plants are none of it */
+        const u32 c = was[i], green = c >> 5 & 31;
+        if (count[i] && green > (c & 31) + 3 && green > (c >> 10 & 31) + 3) count[i] = 0;
+    }
+    for (u32 x = 0; x < 16; x++) {
+        s32 n = 0;
+        for (const u8 *p = px + x; p < (const u8 *)count; p += 16) {
+            const u32 c = *p;
+            n += (s32)count[c] - (x && p[-1] != c ? 16 : 0) - (x < 15 && p[1] != c ? 16 : 0);
+        }
+        common[x] = n;
+    }
+    return holes;
 }

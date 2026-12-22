@@ -85,6 +85,7 @@ struct Header {
 /* OBJ tiles 512 and up, behind the moved tile graphics, are the HUD's. */
 #define OBJ_HUD     0x06014000
 #define GAME_PAL    0x06009E00      /* between the tiles kept for baking and PAGE1 */
+#define ASIDE       0x06004B00      /* behind row 80 of PAGE0: the renderer's rarer parts */
 #define FLOOR_NEAR  0x06014900      /* near floor textures: VRAM reads two cycles faster than EWRAM */
 
 /* gDecompressionBuffer: the sky, then what the VBlank handler shares. */
@@ -178,7 +179,8 @@ struct GraphicsInfo {
 #define M_TIP       0x80            /* its overhead layer is the top of the tree south of it */
 
 #define STACK_MAX   6
-struct Facade { u8 height, kind; u8 capped, repeats; u16 meta[STACK_MAX]; };     /* a tree's `repeats`: its width << 4 | which column */
+struct Facade { u8 height, kind; u8 capped, repeats; u16 meta[STACK_MAX]; u8 left, right; };  /* a tree's `repeats`: its width << 4 | which column;
+                                       left, right: columns at its edges that nothing is drawn in, see mend() */
 
 struct Person {
     s32 x, y;                       /* 16.16 */
@@ -211,6 +213,7 @@ struct World {
     struct Facade *facades;
     s32 ids;
     u8 *occ;
+    const u8 *front, *deep;         /* by facade id, as in struct Hot */
     const u8 **tex;
     u8 *bg_map, *obj_map;           /* 256 each: hardware palette index -> ours */
     u8 *dark, *haze;                /* 256 each: ours -> shaded */
@@ -236,7 +239,7 @@ struct World {
 
 static const s16 SIN[320];
 static const u16 RECIP[1024];
-extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __live_start[], __live_end[];
+extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __aside_start[], __aside_end[], __live_start[], __live_end[];
 
 /* There is no .bss: the one global pointer follows struct Shared. */
 #define W           (*(struct World **)0x0201FFE0)
@@ -624,6 +627,10 @@ static void picture(const struct Facade *f, u32 r, u8 *px) {
     if (f->kind != KIND_TREE) {
         const u32 m = f->meta[r];
         compose(m, f->capped && r == f->height - 1u ? COMPOSE_CAP : W->meta_info[m] & M_TIP ? COMPOSE_BARE : COMPOSE_SOLID, px);
+        if (f->left | f->right) for (u8 *row = px; row < px + 256; row += 16) {
+            for (u32 x = 0; x < f->left; x++) row[x] = row[f->left];
+            for (u32 x = 0; x < f->right; x++) row[15 - x] = row[15 - f->right];
+        }
         return;
     }
     tree_picture(f, r, px);
@@ -755,6 +762,73 @@ static u32 plainness(u32 id) {
         for (u32 i = 0; i < 256; i++) edges += (px[i] != px[(i & 0xF0) | ((i + 1) & 15)]) + (px[i] && !(W->was[px[i]] & 0x7FFF)) * 4;
     }
     return 1 + ((u32)f->height << 14) / (edges * (4 + high - low));
+}
+
+/* A wall fills its cell, but its picture often starts a pixel or two in: one saw the sky between it and the
+ * wall round the corner. */
+__attribute__((minsize)) static void mend(u32 id) {
+    struct Facade *const f = &W->facades[id];
+    u8 *const occ = W->occ + (id << 4);
+    if (f->kind || f->repeats || is_round(f, id)) return;
+    u32 l = 0, r = 0;
+    while (l < 4 && !(occ[l] & 127)) l++;
+    while (r < 4 && !(occ[15 - r] & 127)) r++;
+    if (l < 4 && occ[l] >= 16 && !(occ[l] & OCC_GAP)) { f->left = (u8)l; for (u32 i = 0; i < l; i++) occ[i] = occ[l]; }
+    if (r < 4 && occ[15 - r] >= 16 && !(occ[15 - r] & OCC_GAP)) { f->right = (u8)r; for (u32 i = 0; i < r; i++) occ[15 - i] = occ[15 - r]; }
+}
+
+/* How far from the west or (`back` 15) the east edge of a facade the first column is that is as good as only wall; past the corner's post. */
+static u32 plain_column(const s32 *common, u32 back) {
+    s32 best = common[15 ^ back];
+    u32 k = 5;
+    for (u32 i = 5; i < 15; i++) if (common[i ^ back] > best) best = common[i ^ back];
+    while (common[k ^ back] < best - (best >> 4)) k++;
+    return k;
+}
+
+/* The sides the game never draws: see SKIN(). */
+__attribute__((minsize, noinline)) static void skin_walls(u32 *skin) {
+    const u8 *const deep = W->deep;
+    for (s32 y = 0; y < W->h; y++) {                            /* those whose west or east side shows somewhere */
+        const u8 *c = cell(0, y);
+        for (s32 x = 0; x < W->w; x++, c++) if (*c && *c <= MAX_IDS && (!c[-1] || !c[1])) skin[*c] = 1;
+    }
+    for (u32 i = 1; i <= (u32)W->ids; i++) {
+        const struct Facade *const f = &W->facades[i];
+        s32 common[16];
+        if (!skin[i]) continue;
+        skin[i] = 0;
+        if (!deep[i]) continue;
+        for (u32 r = 0; r < W->front[i]; r++) picture(f, r, W->arena + (r << 8));
+        if (((u32 (*)(u8 *, u32, const u16 *, s32 *))PREPARE(prep_common))(W->arena, W->front[i], W->was, common) > 24) continue;    /* a bush */
+        skin[SKIN_WEST << 8 | i] = SKIN(i, 0, plain_column(common, 0), 0);
+        skin[SKIN_EAST << 8 | i] = SKIN(i, 0, plain_column(common, 15), 15);
+    }
+    /* a building's back: its two ends as they are, and between them only wall */
+    u32 *const north = skin + (SKIN_NORTH << 8);
+    for (u32 ends = 1; ends < 2; ends--)
+        for (s32 y = 1; y < W->h; y++)
+            for (s32 x = 0; x < W->w; ) {
+                s32 n = 0;
+                while (x + n < W->w) {
+                    const u32 id = *cell(x + n, y);
+                    if (!id || id > MAX_IDS || !deep[id] || *cell(x + n, y - 1)) break;
+                    n++;
+                }
+                if (n > 1) {
+                    const u32 a = *cell(x, y), b = *cell(x + n - 1, y);
+                    const u32 west = skin[SKIN_WEST << 8 | a], east = skin[SKIN_EAST << 8 | b];     /* 0: no plain wall */
+                    const u32 from = west ? a : b, wall = west ? SKIN(a, 0, 0, west >> 16 & 15) : east ? SKIN(b, 0, 0, (east >> 16 & 15) ^ 15) : 0;
+                    if (ends) {
+                        north[a] = west;
+                        north[b] = east ? east | 15 << 8 : 0;
+                    } else for (s32 k = 1; k < n - 1; k++) {
+                        const u32 id = *cell(x + k, y);
+                        if (!north[id] && W->front[id] == W->front[from] && W->facades[id].height == W->facades[from].height) north[id] = wall;
+                    }
+                }
+                x += n + 1;
+            }
 }
 
 /* A room's map is only drawn from the south, so its other three sides are nothing at all. Give the
@@ -1764,7 +1838,7 @@ static void cast_all(struct Hot *h) {
     dma_copy(IWRAM3, __extra_start, __extra_end);
 }
 
-__attribute__((minsize)) static void explore(int resume) {
+__attribute__((minsize, noinline)) static void explore(int resume) {
     struct Visit visit, *const v = &visit;
     const u32 kept = VIEW->veil == VEIL_STILL;
     if (!visit_open(v, 1)) return;
@@ -1781,13 +1855,15 @@ __attribute__((minsize)) static void explore(int resume) {
     struct Hit *hits = TAKE(struct Hit, (COLS + 1) * MAX_HITS);
     u32 *row_dist = TAKE(u32, MAX_ROWS);
     u8 *shape = TAKE(u8, 256), *front = TAKE(u8, 256), *high = TAKE(u8, 256), *deep = TAKE(u8, 256);
+    u32 *skin = TAKE(u32, 4 << 8);
+    s16 *cam = TAKE(s16, COLS + 1);                             /* not in `hot`: the stack is short */
     u16 *zdist = TAKE(u16, COLS + 1);
     u16 *reach = TAKE(u16, 128);
     u8 *zclip = TAKE(u8, COLS + 1);
     W->floor_far = TAKE(u8, FLOOR_SLOTS * 64);
     struct Decor *const decor = TAKE(struct Decor, 1);
     visit_ready(v);
-    for (s32 i = 1; i <= W->ids; i++) if (!W->part[i].wide) measure((u32)i);
+    for (s32 i = 1; i <= W->ids; i++) if (!W->part[i].wide) { measure((u32)i); mend((u32)i); }
     if (W->indoor || W->cave) close_rooms();
     for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;
     W->sea_slot = NO_SLOT;
@@ -1815,8 +1891,9 @@ __attribute__((minsize)) static void explore(int resume) {
     h->march = (void *)(IWRAM3 + ((u32)march - (u32)__roof_start));
     h->look = (void *)(IWRAM3 + ((u32)hot_look - (u32)__roof_start));
     h->run = (void *)(IWRAM3 + ((u32)hot_run - (u32)__roof_start));
-    h->ridge = (void *)(IWRAM3 + ((u32)hot_ridge - (u32)__roof_start));
-    h->texture = (void *)HOT(hot_texture);
+    h->side = (void *)(ASIDE + ((u32)hot_side - (u32)__aside_start));
+    h->ridge = (void *)(ASIDE + ((u32)hot_ridge - (u32)__aside_start));
+    h->texture = (void *)(ASIDE + ((u32)hot_texture - (u32)__aside_start));
     h->work = (struct Column *)(IWRAM3 + ROOF_BYTES);
     h->faces = (struct Faces *)(IWRAM3 + IWRAM3_BYTES - 5 * sizeof(struct Faces));
     h->columns = (struct Columns *)(HDR->iwram2 + ((u32)__floor_end - (u32)__floor_start));
@@ -1834,7 +1911,8 @@ __attribute__((minsize)) static void explore(int resume) {
     h->hits = hits;
     h->window = window;
     h->haze_colour = (PAL_SKY + 14) * 0x101;
-    for (s32 i = 0; i <= COLS; i++) h->cam[i] = (s16)((2 * i + 1 - COLS) * 11469 / COLS);     /* 0.70 */
+    for (s32 i = 0; i <= COLS; i++) cam[i] = (s16)((2 * i + 1 - COLS) * 11469 / COLS);     /* 0.70 */
+    h->cam = cam;
     for (s32 i = 1; i <= W->ids; i++) shape[i] = (u8)(W->facades[i].height | W->facades[i].kind << 4);
     for (u32 i = 1; i <= (u32)W->ids; i++) {
         const struct Facade *g = &W->facades[i];
@@ -1845,8 +1923,10 @@ __attribute__((minsize)) static void explore(int resume) {
     }
     for (s32 i = 1; i <= W->ids; i++) high[i] = W->facades[i].kind == KIND_TREE ? 0 : (u8)((front[i] + W->facades[i].height) << 3);
     h->high = high;
-    h->front = front;
-    h->deep = deep;
+    W->front = h->front = front;
+    W->deep = h->deep = deep;
+    skin_walls(skin);
+    h->skin = skin;
     s32 tallest = 16;
     for (s32 i = 1; i <= W->ids; i++) {
         const s32 top = (front[i] + W->facades[i].height) << 3;        /* a roof rises half a tile a row */
@@ -1884,6 +1964,7 @@ __attribute__((minsize)) static void explore(int resume) {
     int hud = 1;
     hud_show(hud);
     W->prep = 0;
+    copy32((void *)ASIDE, __aside_start, (u32)__aside_end - (u32)__aside_start);
     copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);     /* the renderer */
 
     if (!kept) visit_screen(v);

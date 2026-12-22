@@ -328,6 +328,11 @@ the way out of 3D, then moves everyone by a map's length again. A version that d
 among the trees of Route 1, unable to move (seen on a console, below).
 
 The lower half of a building's picture stands upright and the rest leans back as its roof.
+The game only draws fronts. A side is made from the end tile of the front (`skin_walls`): the tile as it is up to the
+first column that is only wall, that column stretched along the side, and the tile mirrored at the far end. The
+column is the one whose colours are most common in the tile and change least sideways; green ones do not count. A back has
+its two end tiles, and the west one's column between them, so it has no door and no windows. Hedges and other
+pictures with holes, fences, trees and furniture keep their own picture on every side, and so does the flyover.
 Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
@@ -362,9 +367,22 @@ heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s pac
 the game's V-blank handler would run what is there as copies and clear it.
 The tilt holds 41 KB of the heap and the first 13 KiB of VRAM, whose tiles it keeps in that block.
 The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
-English cartridges only, whose variables sit `0xB0` higher.
+English cartridges only, whose variables sit `0xB0` higher. Another froze in Pewter City when the compiler gave the
+entry point and first person a frame each; the views are `noinline` now, and a test limits the depth.
 
 Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from the console run below:
+
+- First person on 180 places, against the version before: 41.2 to 40.6 pages a second, worst 20 both, eight
+  slower by more than two (58 to 54 at most). It starts four frames later (80 for 76 in Pallet Town).
+- The sides and backs of the buildings of nine towns were looked at in pictures. In Pewter, Viridian, Cerulean and
+  Vermilion the column of one kind of large building goes through a window, which becomes a long one.
+- The stack stays `0x158` bytes above the sound driver, `0x11C` before.
+- The borders, doors, talks, the 249 maps, the ten Latin cartridges and the flyover's speed: as below. The picture is
+  held 75 to 164 frames at a border, the screen black 70 to 334 through a door.
+- 616 crossings with random keys: each ends able to walk.
+- This version has not been on a console.
+
+Measured the same day on the version before it, in mGBA only:
 
 - French FireRed, 92 map borders, 354 crossings on foot in first person: the player, the save and the camera
   agree after each, and 2D works from there. The picture is held 70 to 147 frames, 90 to 99 for most. For one
@@ -381,9 +399,9 @@ Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from 
   tests only.
 - 561 crossings and doors with random keys mashed through them, the view keys too: each ends with the player where
   the save says, able to walk.
-- This version has not been on a console.
+- That version has not been on a console.
 
-On a console, 2026-12-22, the version before it (14 blocks):
+On a console, 2026-12-22, the version before that (14 blocks):
 
 - Retail Switch, French FireRed, classic ESP32, channel 11, `--live --phy auto --kanto3d default`. All blocks
   verified, hook status 0, Mom bound, 510 s for the session. First person was played.

@@ -275,6 +275,79 @@ def test_kanto3d_first_person_roofs_lean_back_over_an_upright_front():
     assert not {column[0], column[5]} & {0x021F - i for i in range(1, 5)}       # and sky over it
 
 
+def _house_with_a_door(at, facing):
+    """A `_house` with walls of colour 3, a post of colour 7 at either end and a door of colour 5, seen by a player
+    `at` a place, `facing` a way. The west post stands two pixels off the edge of its tile."""
+    def town(uc, head):
+        _house(uc, head)
+        uc.mem_write(head[5] + 0x10, struct.pack("<hh", *at))
+        uc.mem_write(head[5] + 0x18, bytes([facing * 0x11]))
+        uc.mem_write(0x02025000, struct.pack("<hh", at[0] - 7, at[1] - 7))
+        for tile, row in ((7, "00773333"), (8, "33333777"), (9, "33333333"), (10, "55555555")):
+            uc.mem_write(0x06000000 + 32 * tile, bytes.fromhex("".join(row[i + 1] + row[i] for i in (0, 2, 4, 6))) * 8)
+        west, east, wall, door = 7, 8, 9, 10
+        kinds = ((west, wall), (wall, east), (wall, wall), (door, door))
+        for y, first in ((12, 7), (13, 11)):                    # a building's rows are not the same tiles
+            for i, (left, right) in enumerate(kinds):
+                uc.mem_write(0x02038080 + 16 * (first + i), struct.pack("<8H", *[t | 1 << 12 for t in (left, right)] * 4))
+            uc.mem_write(0x02031DF8 + 2 * (16 * y + 5),
+                         struct.pack("<7H", *(first + i | 1 << 10 for i in (0, 2, 2, 3, 2, 2, 1))))
+    return town
+
+
+def _runs(page, y):
+    """The colours along a row of a page, each once for as long as it goes on. Every other pixel: VRAM doubles a
+    byte that is written to it, and unicorn does not."""
+    row = page[240 * y:240 * y + 240:2]
+    return [c for i, c in enumerate(row) if not i or row[i - 1] != c]
+
+
+WALL, DOOR, POST = 0x021F - 3, 0x021F - 5, 0x021F - 7
+SIDE_WALL, SIDE_POST = 0x0D73, 0x0D70   # in the shade of a west or an east side
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_backs_of_buildings_have_no_door():
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0,
+                                   town=_house_with_a_door((8, 3), 1))
+    _, page, palette = pages[0]
+    for y in (40, 44, 48):
+        assert [palette[c] for c in _runs(page, y)][1:-1] == [POST, WALL, POST]
+    assert DOOR not in {palette[c] for c in page}
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("at, facing, side", [
+    ((1, 11), 4, [SIDE_POST, SIDE_WALL, SIDE_POST]),
+    ((14, 11), 3, [SIDE_WALL, SIDE_POST]),                      # its south end is out of the picture
+])
+def test_kanto3d_first_person_sides_of_buildings_are_one_wall(at, facing, side):
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: 0x0008 if n >= 4 else 0,
+                                   town=_house_with_a_door(at, facing))
+    _, page, palette = pages[0]
+    for y in (44, 48, 52):                                      # four tiles deep: no post and no gap at each of them
+        runs = [palette[c] for c in _runs(page, y)]
+        first = runs.index(side[0])
+        assert runs[first:first + len(side)] == side
+        assert not {SIDE_WALL, SIDE_POST} & {*runs[:first], *runs[first + len(side):]}
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_stays_off_the_sound_drivers_memory():
+    """The stack ends at the sound driver's variables. 0x7A0 bytes, before interrupts, left 0x11C free in mGBA;
+    a build that took 0x980 froze the game."""
+    from unicorn import UC_HOOK_MEM_WRITE
+
+    lowest = [0x03007E00]
+
+    def town(uc, head):
+        _house_with_a_door((1, 11), 4)(uc, head)
+        uc.hook_add(UC_HOOK_MEM_WRITE, lambda uc, access, at, *_: lowest.__setitem__(0, min(lowest[0], at)),
+                    None, 0x03007480, 0x03007DFF)
+    _engine_field(builds.resolve("BPRF"), lambda n: 0x0020 if n < 20 else 0x0008 if n >= 24 else 0, town=town)
+    assert 0x03007E00 - lowest[0] <= 0x7A0
+
+
 AUTO = 0x0203FF48                       # struct Auto of asm/rom/kanto3d.c, its phase first
 AUTO_TALK = 2
 A, START = 0x0001, 0x0008
