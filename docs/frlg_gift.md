@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 40 KiB, 10 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 54 KiB, 14 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -319,20 +319,57 @@ background has room for, and showed black patches before.
 
 **First person** (`kanto3d.c`). Doors, stairs, exit mats and map edges are walked through by the 2D game,
 then 3D resumes. The lower half of a building's picture stands upright and the rest leans back as its roof.
+Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
+it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
+(`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
+
+Floors have 54 textures. The metatiles nearest to the player get them, and farther ones share that of the
+closest colour, dealt again every three steps; Vermilion has up to 118 kinds within 16 tiles. The versions
+before this one emptied the table while it was in use, and showed other floors in towns after a few steps.
+
+*Talking* (`kanto3d-talk.h`). A script is read before anything is run. If all it does is test flags and
+variables and show texts of letters and names, the texts come up over the 3D picture in the game's own font,
+and nothing is written. Any other is left to the 2D game: the player is put in front of it, A is pressed, and
+3D resumes when the field is idle. A script Mystery Gift bound to that person counts as another. Read off English FireRed,
+680 of its 1103 people and signs only talk with every flag clear, 877 with every flag set. The Japanese
+cartridges have another font and always talk in 2D.
+
+*Wild Pokemon and trainers.* A step on ground with encounters is one in 12 to leave for the field, not within
+four steps of the last, under a Repel, or before the first Pokemon. There `StandardWildEncounter` is asked
+until it starts a battle, so which Pokemon it is, and its level, are the game's. Trainers who only ever look one
+way and have not lost yet get their battle when the player steps into their sight; those who look around do
+not. The battles are the game's own, in 2D, and 3D resumes where it was left.
 
 **Flyover** (`kanto3d-fly.h`, `kanto3d-voxel.c`). The map is a height field of 8x8 cells per metatile, 255
 different metatiles at most. Buildings have textured walls on their four sides and a roof with eaves, trees
 are domes, fences and signs thin sheets. 30 of the 65 maps of group 3 that were counted need more than 255
 (Saffron 555, Celadon 496): the ones closest in height and colour share, so some details there are another
-building's. No wild encounter or trainer battle starts in first person or in flight. Both show a dark cave lit.
+building's. No wild encounter or trainer battle starts in flight. Both 3D views show a dark cave lit.
 
 The views borrow memory the idle field does not use and put it back: the largest free block of the
-heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s packet queues in IWRAM.
+heap, `gDecompressionBuffer`, 4 KiB of `gLink` and `0x7A0` bytes of `gRfu`'s packet queues in IWRAM. First person also takes the `0x800` bytes of
+`gDma3Requests` (`0x030000C8` on all 12 cartridges) and holds `gDma3ManagerLocked`, the byte after them, at 1:
+the game's V-blank handler would run what is there as copies and clear it.
 The tilt holds 41 KB of the heap and the first 13 KiB of VRAM, whose tiles it keeps in that block.
 The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
 English cartridges only, whose variables sit `0xB0` higher.
 
 Measured 2026-12-22 on this version, in mGBA only:
+
+- French FireRed, the 249 maps of groups 1 to 3: three (1.79, 1.80, 2.22) never reach an idle field; on the
+  others both 3D views start, draw and come back, with the borrowed memory as it was.
+- First person, 180 random places and directions on 18 maps, against the version before: mean 33.5 to 41.1 pages
+  a second, worst 20 both. 145 are faster and six slower by more than two (56 to 60 before, 32 to 42 now in five
+  of them, where trees fill the view; Saffron 30 to 27.5). One place found by hand, on Route 2, is 20 to 18.
+- The longest wait in a run through Vermilion is 8 frames, when the floor textures are dealt again.
+- The flyover's speed is the same on the 66 maps of group 3.
+- The ten Latin cartridges, with a French save: first person, a sign read in 3D and a wild battle on Route 1,
+  and back. The stack stays `0xF8` bytes or more above the sound driver on all of them. The Japanese ones: the
+  tests only.
+- People and signs of eight maps: each talked in 3D or in 2D as a separate reader of its script said.
+- Not run in the Switch wrapper, over LDN or on a console.
+
+Measured the same day on the version before it, in mGBA only:
 
 - French FireRed, the 249 maps of groups 1 to 3: three (1.79, 1.80, 2.22) never reach an idle field; on the
   others both 3D views start, draw and come back. French LeafGreen: all the views on four maps.
@@ -342,12 +379,12 @@ Measured 2026-12-22 on this version, in mGBA only:
 - From the keys to the flyover: mean 135 to 196 frames, worst 219 to 303 (Celadon).
 - Not run in the Switch wrapper, over LDN or on a console.
 
-Measured 2026-12-21 on the version before it:
+Measured 2026-12-21 on the version before that:
 
 - French FireRed in the Switch wrapper on a computer, written through the GDB stub, keys fed through a
   patched `REG_KEYINPUT` address: the three chords, both tilts at 60 fps, first person 32 pages a
   second and the flyover 20 in Cerulean. An earlier first-person build went over LDN: 6 blocks in about
-  200 s, 220 s the whole session. The 10 blocks have not been sent over LDN.
+  200 s, 220 s the whole session. Neither the 10 blocks of the next version nor the 14 of this one have been sent over LDN.
 - mGBA, French FireRed: every map of groups 1, 2 and 3 (249), except where a script holds the player on
   arrival. The tilt drops up to 1 game frame in 150, 9 beside Cinnabar's water. The flyover starts in 1 to
   4 s and draws 20 to 30 pages a second.
