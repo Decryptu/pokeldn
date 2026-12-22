@@ -33,6 +33,7 @@ from pokeldn.frlg.gift.gift_composer import (
     build_draw_count_script,
     build_seed_rate_script,
     build_seed_read_script,
+    build_ask_script,
     build_bound_script,
     build_talk_script,
 )
@@ -1187,6 +1188,20 @@ KANTO3D_GIFT = WonderGift(
     completed_message="Hold R, press B, SELECT or START.",
     mevent=build_kanto3d_script(),
 )
+
+
+# 24-byte THUMB guard stub: branches to asm/doom-launch.s (ARM, 0x08800400) if the word after its first
+# is "DOOM", or returns: the ROM copy is the cartridge's again once the game has been closed.
+DOOM_GUARD_STUB = bytes.fromhex("03480168034a914201d104380047704704048008444f4f4d")
+DOOM_QUESTION = "Play DOOM? The game restarts, and\nunsaved progress is lost."
+DOOM_GONE = "DOOM is gone: the game was closed.\nSend it again to play."
+
+
+def build_doom_script(**kwargs):
+    """MOM asks, then restarts the console into DOOM [doom_transfer.py]."""
+    launch = native_script.stage(DOOM_GUARD_STUB) + native_script.callnative_at(native_script.SCRATCH)
+    return build_mevent_npc_script(
+        field_script=build_ask_script(DOOM_QUESTION, launch, DOOM_GONE, slug="doom"), **_at_mom(kwargs))
 
 
 GIFT_RNG_SHINY_HUNT = "rng-shiny-hunt"

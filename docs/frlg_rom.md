@@ -2409,6 +2409,13 @@ no `REG_WAITCNT`], inlined so a payload makes no ROM call:
 
 Reads are byte-wide; the flash bus is 8 bits.
 
+The application's chip is the region object whose vtable is at `main + 0x1C1D70`, 8-bit store
+`main + 0x32728` (disassembled, French FireRed v0). It keeps a command state at `+0x68` and the bank at
+`+0x69`. With no command begun, a store changes nothing unless it is `0xAA` to `0x0E005555`; a byte is
+programmed only after `AA`, `55`, `A0` at the unlock addresses, and a sector or the chip erased only after
+`55` at `0x0E002AAA`. 16 and 32-bit stores there do nothing but count cycles (`main + 0x33838`,
+`main + 0x33818`), as do all three widths into the cartridge (`main + 0x33A84`, `0x33AAC`, `0x33AD4`).
+
 `ReadFlash`'s one lasting effect, `REG_WAITCNT`'s SRAM field set to
 3 (`WAITCNT_SRAM_8` [decomp:src/agb_flash.c:149]), is already in place after boot: `AgbMain` clears it
 [main.c:143], the boot save load calls `ReadFlash` [intro.c:1006], and every flash routine writes 3

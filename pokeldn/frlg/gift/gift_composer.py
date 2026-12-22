@@ -38,6 +38,7 @@ from pokeldn.frlg.rom.scrcmd import (
     OP_SPECIAL as _OP_SPECIAL, OP_SPECIALVAR as _OP_SPECIALVAR, OP_VGOTO as _OP_VGOTO,
     OP_VGOTO_IF as _OP_VGOTO_IF, OP_VMESSAGE as _OP_VMESSAGE,
     OP_WAITBUTTONPRESS as _OP_WAITBUTTONPRESS, OP_WAITMESSAGE as _OP_WAITMESSAGE,
+    OP_YESNOBOX as _OP_YESNOBOX,
     RAM_SCRIPT_VIRTUAL_BASE as _RAM_SCRIPT_VIRTUAL_BASE, STD_OBTAIN_ITEM as _STD_OBTAIN_ITEM,
     VAR_0x8000 as _VAR_0x8000, VAR_0x8001 as _VAR_0x8001, VAR_0x8002 as _VAR_0x8002,
     VAR_0x8003 as _VAR_0x8003, VAR_PLAYER_X as _VAR_PLAYER_X, VAR_PLAYER_Y as _VAR_PLAYER_Y,
@@ -836,12 +837,13 @@ class _FieldScriptBuilder:
         self.branch_fixups.append((len(self.code), label))
         self.code += b"\x00" * 4
 
-    def message(self, text):
+    def message(self, text, hold=False):
+        """`hold` leaves the box open and waits for no button: a yes/no box goes over it."""
         encoded = _encode_message(text)
         self.code.append(_OP_VMESSAGE)
         self.message_fixups.append((len(self.code), len(self.messages)))
         self.code += b"\x00" * 4
-        self.code += bytes([_OP_WAITMESSAGE, _OP_WAITBUTTONPRESS, _OP_CLOSEMESSAGE])
+        self.code += bytes([_OP_WAITMESSAGE] if hold else [_OP_WAITMESSAGE, _OP_WAITBUTTONPRESS, _OP_CLOSEMESSAGE])
         self.messages.append(encoded)
         return len(encoded)
 
@@ -1362,6 +1364,27 @@ def build_bound_script(actions, *, slug="bound"):
             sprite_counter += 1
     builder.vgoto("exit")
     _append_failures(builder, failures, "exit")
+    builder.label("exit")
+    builder.emit(bytes([_OP_RELEASE, _OP_END]))
+    script = builder.finish(slug)
+    _check_script_size(script, builder, slug)
+    return script
+
+
+def build_ask_script(question, confirmed, after, *, slug="ask"):
+    """A field script that asks `question`; YES runs the script bytes `confirmed`, then says `after` if
+    they come back. The box sits where the game's own MSGBOX_YESNO puts it [data/scripts/std_msgbox.inc]."""
+    builder = _FieldScriptBuilder()
+    builder.emit(bytes([_OP_SETVADDRESS]) + _RAM_SCRIPT_VIRTUAL_BASE.to_bytes(4, "little"))
+    builder.emit(bytes([_OP_LOCK, _OP_FACEPLAYER]))
+    for index, message in enumerate((question, after)):
+        _validate_message(message, f"{slug}.messages[{index}]")
+    builder.message(question, hold=True)
+    builder.emit(bytes([_OP_YESNOBOX, 20, 8, _OP_CLOSEMESSAGE]))
+    builder.emit(_compare(_VAR_RESULT, 0))                  # NO, or B
+    builder.vgoto_if(_COMPARE_EQ, "exit")
+    builder.emit(confirmed)
+    builder.message(after)
     builder.label("exit")
     builder.emit(bytes([_OP_RELEASE, _OP_END]))
     script = builder.finish(slug)

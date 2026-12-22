@@ -621,6 +621,57 @@ class BadAppleHostApplication(MysteryGiftHostApplication):
         return self.delivery_succeeded
 
 
+class DoomHostApplication(MysteryGiftHostApplication):
+    """Stream DOOM into ROM the game does not use and bind Mom's RAM script to it [doom_transfer.py]."""
+
+    ACTIVITY_NOUN = "DOOM transfer"
+
+    def __init__(self, config, *, image, **kwargs):
+        super().__init__(config, **kwargs)
+        self.image = image
+        self._shown = -1
+
+    def _build_plan(self):
+        return None
+
+    def _progress(self, done, total):
+        progress.show(done, total, "Writing DOOM", "items")
+        if done // 16 == self._shown and done < total:
+            return
+        self._shown = done // 16
+        print(f"[doom] {done} of {total} blocks", flush=True)
+
+    def _build_engine(self, link_player, timing):
+        from pokeldn.frlg.gift import doom_transfer
+        server = doom_transfer.DoomTransferServer(
+            self.image, progress=self._progress, log=self.log,
+            expect_console=getattr(self.config, "expect_console", None))
+        return HostMysteryGiftEngine(server=server, link_player=link_player,
+                                     trust_pia=self.config.trust_pia, timing=timing, log=self.log)
+
+    def _log_identity(self, link_player):
+        self.info(f"DOOM: {len(self.image)} bytes into 0x08800000 + Mom trigger.")
+        _log_advertised_activity(self)
+
+    def _hosting_instructions(self):
+        return "Hosting DOOM. On the Switch choose Mystery Gift -> Wonder Cards -> Friend."
+
+    def _screen_card(self):
+        return "Mystery Gift", "DOOM", None
+
+    def run(self):
+        HostApplication.run(self)
+        engine = self.session.activity if self.session is not None else None
+        outcome = getattr(getattr(engine, "server", None), "outcome", None)
+        self.delivery_succeeded = outcome == "ready"
+        print({"ready": "DOOM is loaded and Mom is bound. Talk to MOM in Pallet Town to play!",
+               "not-written": "DOOM could not be written. Starting again resumes from "
+                              "blocks already on the console.",
+               "refused": "Nothing was written: see the log for why."}.get(
+            outcome, "The link dropped. Starting again resumes from blocks already written."))
+        return self.delivery_succeeded
+
+
 class Kanto3DHostApplication(MysteryGiftHostApplication):
     """Stream Kanto 3D to 0x08F40000, install its resident V-blank hook, and bind Mom."""
 

@@ -354,6 +354,42 @@ Measured 2026-12-21 on the version before it:
 - mGBA, the other nine Latin cartridges: all the views in one room. The Japanese ones: the tests only.
 - Not run on a console. Cycling under the tilt was not tried.
 
+### DOOM
+
+`--doom` writes GBADoom with the Squashware E1M1 to `0x08800000`, ROM the game leaves unused, as LZMA
+([The LZMA stream](rse_switch_build.md#the-lzma-stream)), and binds Mom's RAM script
+(`pokeldn/frlg/gift/doom_transfer.py`). The game runs on. A session refuses a console that holds
+anything but `0x00`, `0xFF` or DOOM there, and an interrupted one goes on from the blocks written.
+
+| ROM copy | |
+|---|---|
+| `0x08800000` | 1 KiB of `0xFF`, where DOOM's save accesses go |
+| `0x08800400` | `asm/doom-launch.s` |
+| `0x08801000` | DOOM, 549 blocks |
+
+Mom asks "Play DOOM?". On YES the launcher copies the 549 blocks over the start of the ROM copy with
+`swi 0x48`, clears the RAM and registers `DoSoftReset` clears, and soft-resets into them. Unsaved progress
+is lost. FireRed or LeafGreen is back once the game is closed and opened again; DOOM is then gone, and Mom
+says so. Her script stays in the save until another card or RAM script replaces it.
+
+**The save.** GBADoom stores eight slots at `0x0E000000` (0x300 bytes) and its settings at `0x0E000300`
+(0x18), as on a cartridge with SRAM. There, it is the window onto the game's flash chip. The application
+drops such stores ([Reading flash](frlg_rom.md#reading-flash-a-64-kib-window-over-a-128-kib-chip)), and
+the copy sent makes none: every constant that forms one of those addresses points at the blank KiB
+instead. DOOM says "game saved", but its slots stay empty.
+
+Checked 2026-12-22, all on a computer:
+
+- The blocks used, the decoder's and its order table's are empty on the twelve cartridges (read from the
+  Switch packages).
+- The whole transfer against the scripted console holding French FireRed: 676,159 bytes of LZMA, 550
+  blocks verified, 287,005 frames, which is 80 minutes at the console's rate.
+- mGBA, French FireRed: Mom's script (run through the script engine), YES, NO and "DOOM is gone"; the
+  launcher, its `swi 0x48` copy done by the harness as mGBA has none; then DOOM played, saved and its
+  options changed. All 128 KiB of the save chip read back equal to the `.sav`. As a cartridge with SRAM,
+  one DOOM save changes 93 bytes in the bundled ROM and none in the copy sent.
+- Not run in the Switch application, over LDN or on a console.
+
 ## Wonder News
 
 `struct WonderNews` [global.h:646] is 444 bytes:

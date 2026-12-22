@@ -25,7 +25,7 @@ from pokeldn.frlg.link import trade_runtime  # noqa: E402
 from pokeldn.frlg.rom import buffer_script, builds, native_script  # noqa: E402
 from pokeldn.frlg.text import easychat  # noqa: E402
 from pokeldn.frlg.gift.host_mg_app import (  # noqa: E402
-    BadAppleHostApplication, BufferScriptHostApplication, Kanto3DHostApplication,
+    BadAppleHostApplication, BufferScriptHostApplication, DoomHostApplication, Kanto3DHostApplication,
     MysteryGiftHostApplication, RomTransferHostApplication,
     SaveTransferHostApplication, WonderNewsHostApplication)
 from pokeldn.frlg.gift import wonder_card_events  # noqa: E402
@@ -91,6 +91,10 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
         "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
         help=("write Kanto 3D (bundled 37 KiB by default: tilted field, first person, flyover; or a .pk3d from "
               "tools/frlg/kanto3d.py) into 0x08F40000, install its resident hook, and bind Mom"))
+    payload_group.add_argument(
+        "--doom", action="store_true",
+        help=("write the bundled DOOM (GBADoom E1M1) into ROM the game leaves unused and bind Mom's RAM "
+              "script: talking to her restarts the console into it [docs/frlg_gift.md, DOOM]"))
     payload_group.add_argument(
         "--rom-transfer", metavar="ROM",
         help=("write the .gba ROM into the console's ROM copy, then soft-reset into it; it lasts "
@@ -1010,17 +1014,34 @@ def _kanto3d_session(parser, args, config):
     return 0 if app.delivery_succeeded else 1
 
 
+def _doom_session(parser, args, config):
+    from pokeldn.frlg.gift import doom_transfer
+    if args.export_gift or args.save_to_board:
+        parser.error("--doom streams to a live console; it sends no static gift")
+    try:
+        image = doom_transfer.stored_image(doom_transfer.without_save_access(doom_transfer.bundled_doom()))
+    except (OSError, ValueError) as exc:
+        parser.error(f"--doom: {exc}")
+    app = DoomHostApplication(
+        config, image=image,
+        transport_factory=host_cli.transport_factory(parser, args),
+        log=trade_runtime.ConsoleLog(args.verbose))
+    app.run()
+    if app.interrupted:
+        return 130
+    if app.idle_timed_out:
+        return 124
+    return 0 if app.delivery_succeeded else 1
+
+
 def _rom_session(parser, args, config):
     import json
     from pokeldn.frlg.gift import rom_transfer
     if args.export_gift or args.save_to_board:
         parser.error("--rom-transfer writes a ROM; it sends no gift")
     try:
-        if args.rom_transfer == "doom":
-            image = rom_transfer.bundled_doom()
-        else:
-            with open(args.rom_transfer, "rb") as handle:
-                image = handle.read()
+        with open(args.rom_transfer, "rb") as handle:
+            image = handle.read()
         base = None
         if args.rom_base == "none":
             base = b""
@@ -1055,7 +1076,7 @@ def main(argv=None):
         file_config, shared_path=shared_path, local_path=local_path)
     args = parser.parse_args(argv)
     runs_session = (
-        args.bad_apple or args.kanto3d or args.rom_transfer or args.save_backup or args.save_restore
+        args.bad_apple or args.kanto3d or args.doom or args.rom_transfer or args.save_backup or args.save_restore
         or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
     )
     if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
@@ -1075,6 +1096,8 @@ def main(argv=None):
         return _bad_apple_session(parser, args, config)
     if args.kanto3d:
         return _kanto3d_session(parser, args, config)
+    if args.doom:
+        return _doom_session(parser, args, config)
     if args.rom_transfer:
         return _rom_session(parser, args, config)
     if args.save_backup or args.save_restore or args.save_restore_emerald:

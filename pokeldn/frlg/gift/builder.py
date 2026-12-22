@@ -492,11 +492,13 @@ PRESETS = (
 # On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.
 UNRELEASED = (
     Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
-           "Streams real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) over Mystery Gift "
-           "and boots straight into it. Your Pokemon save is untouched; closing the game restores FireRed/LeafGreen.",
-           ("--rom-transfer", "doom", "--rom-base", "none", "--rom-homebrew"),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (automatically "
-                "resumes if interrupted). When finished, the console reboots straight into DOOM. "
+           "Real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) when you talk to Mom in Pallet "
+           "Town. DOOM never touches your Pokemon save; closing the game brings FireRed/LeafGreen back.",
+           ("--doom",),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (well over an hour; "
+                "starting again resumes an interrupted transfer). Then keep playing: save, talk to Mom at home in Pallet Town "
+                "and answer YES to restart into DOOM. It stays loaded until you close the game or start DOOM; "
+                "to return to Pokemon, close the game and open it again. DOOM cannot keep its own saves. "
                 "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
     Preset("kanto3d", "Kanto 3D (tilt, first person, flyover)", BOOSTS,
            "Three 3D views of any live FireRed/LeafGreen map, from the game's own tiles, palettes and NPCs: "
@@ -509,7 +511,7 @@ UNRELEASED = (
                 "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
                 "returns to 2D. No wild Pokemon or trainer battles start in first person or in flight."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d", "--rom-homebrew"})     # kept out of the app's All options
+UNRELEASED_FLAGS = frozenset({"--kanto3d", "--doom", "--rom-homebrew"})     # kept out of the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},
