@@ -1314,11 +1314,16 @@ __attribute__((minsize)) static u32 going(s32 x, s32 y, s32 tx, s32 ty, u32 way)
 }
 
 /* Whether A does something towards `way`: someone there, a sign, anything with a use. */
+__attribute__((noinline)) static int someone_at(s32 x, s32 y) {
+    for (s32 i = 0; i < W->npeople; i++)
+        if (W->people[i].x >> 16 == x && W->people[i].y >> 16 == y) return 1;
+    return 0;
+}
+
 __attribute__((minsize)) static int answers(s32 x, s32 y, u32 way) {
     const s32 tx = x + DX[way], ty = y + DY[way];
     if ((u32)tx >= (u32)W->w || (u32)ty >= (u32)W->h) return 0;
-    for (s32 i = 0; i < W->npeople; i++)
-        if (W->people[i].x >> 16 == tx && W->people[i].y >> 16 == ty) return 1;
+    if (someone_at(tx, ty)) return 1;
     const struct Events *ev = W->map->events;
     for (s32 i = 0; ev && i < ev->bgs; i++) {
         const u16 *b = (const u16 *)(ev->bgEvents + i * 12);
@@ -1343,6 +1348,33 @@ __attribute__((minsize)) static int ambush(s32 x, s32 y, u32 rng) {
     if (*(const u16 *)(save1_ + 0x1040)) return 0;              /* VAR_REPEL_STEP_COUNT */
     if (!((int (*)(u16))HDR->flag_get)(0x828)) return 0;        /* FLAG_SYS_POKEMON_GET */
     return ((u32 (*)(void))(WILD - WILD_HEADER))() << 16 != 0xFFFFu << 16;
+}
+
+/* Would a trainer who has not lost yet, and only ever looks one way, see someone at (x,y)? The game looks
+ * for that every frame, so the field is all it takes. [trainer_see.c] */
+__attribute__((minsize)) static int spotted(s32 x, s32 y) {
+    int (*const flag_get)(u16) = (int (*)(u16))HDR->flag_get;
+    const struct Events *ev = W->map->events;
+    if (!ev || !flag_get(0x828)) return 0;
+    const u8 *t = *(const u8 **)HDR->sb1ptr + 0x8E0;
+    for (u32 k = 0; k < ev->objects; k++, t += 0x18) {
+        const u8 *const script = *(const u8 **)(t + 0x10);
+        if (*(const u16 *)(t + 0xC) != 1 || t[9] < 7 || t[9] > 10 || !in_rom(script) || script[0] != 0x5C) continue;
+        if (flag_get((u16)(TRAINER_FLAGS + read16(script + 2)))) continue;
+        for (s32 i = 0; i < W->npeople; i++) {
+            const struct Person *p = &W->people[i];
+            if (p->id != t[0]) continue;
+            const s32 range = *(const u16 *)(t + 0xE);
+            s32 tx = p->x >> 16, ty = p->y >> 16;
+            for (s32 n = 0; n < range; n++) {
+                tx += DX[p->facing];
+                ty += DY[p->facing];
+                if (tx == x && ty == y) return t[8] == W->elevation || !t[8];
+                if ((u32)tx >= (u32)W->w || (u32)ty >= (u32)W->h || *cell(tx, ty) || someone_at(tx, ty)) break;
+            }
+        }
+    }
+    return 0;
 }
 
 /* ---- the whole thing ----------------------------------------------------------------------- */
@@ -1779,6 +1811,7 @@ __attribute__((minsize)) static void explore(int resume) {
             slide_window(h, cx, cy, ox, oy);
             hud_map(cx, cy);
             rng = noise(rng + now);
+            if (!hop && spotted(cx, cy)) { way = facing; phase = AUTO_BACK; break; }
             if (++calm > WILD_CALM && !hop && ambush(cx, cy, rng)) { way = facing; phase = AUTO_FIGHT; break; }
         }
 
