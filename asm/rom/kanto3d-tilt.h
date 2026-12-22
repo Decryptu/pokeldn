@@ -36,6 +36,8 @@
 /* The heap block: the game's tiles, then room to draw the tops off screen; once they are up that
  * room holds what the next picture is made of. */
 #define BLOCK_BYTES (3 * BORROWED + 0x400)
+#define STILL_PAGE  (240 * 80)
+#define STILL_BYTES (STILL_PAGE + 1024)
 #define SPARE       (VIEW->block + BORROWED)
 #define TABLE_BYTES (sizeof(struct WideLine) * 161)
 #define SPRITES     ((u16 *)(SPARE + 2 * BORROWED))
@@ -56,8 +58,12 @@ struct View {                       /* small, and nobody else's: 0x0203FF5C to F
     u8 *block;                      /* our heap block, or 0 */
     u16 yaw;                        /* where the dive ends looking */
     u8 dark;                        /* frames the field has been hidden for the way out */
+    u8 veil;                        /* VEIL_*: the field runs, unseen, on the way from 3D to 3D */
+    u8 *still;                      /* the picture shown meanwhile, its colours, and the game's */
 };
 #define VIEW        ((volatile struct View *)0x0203FF5C)
+#define VEIL_STILL  1               /* over a map's edge */
+#define VEIL_BLACK  2               /* through a door */
 #define FLIP_IN     1
 #define FLIP_OUT    2
 #define FLIP_EYES   3               /* arrived */
@@ -168,7 +174,7 @@ static void heap_give(u8 *p) {
         b = b->next;
         if (b <= HEAP || (u32)b >= 0x0201C000) return;
     }
-    if (!b->used || b->magic != HEAP_MAGIC || b->size != BLOCK_BYTES) return;
+    if (!b->used || b->magic != HEAP_MAGIC || (b->size != BLOCK_BYTES && b->size != STILL_BYTES)) return;
     b->used = 0;
     struct Block *n = b->next;
     if (n != HEAP && !n->used) {

@@ -512,3 +512,98 @@ void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out) {
         }
     }
 }
+
+/* ---- getting ready --------------------------------------------------------------------------
+ * The loops that opening first person spends its time in. They have the renderer's place until it is needed. */
+
+#define PREP __attribute__((section(".prep")))
+
+PREP u32 prep_nearest(const u16 *pal, u32 from, u32 to, u32 colour, s32 *how) {
+    const s32 red = (s32)(colour & 31), green = (s32)(colour >> 5 & 31), blue = (s32)(colour >> 10 & 31);
+    u32 best = from;
+    s32 least = 0x7FFFFFFF;
+    for (u32 i = from; i < to; i++) {
+        const u32 c = pal[i];
+        const s32 g = (s32)(c >> 5 & 31) - green;
+        s32 d = 4 * g * g;
+        if (d >= least) continue;
+        const s32 r = (s32)(c & 31) - red, b = (s32)(c >> 10 & 31) - blue;
+        d += 2 * r * r + b * b;
+        if (d < least) { least = d; best = i; if (!d) break; }
+    }
+    if (how) *how = least;
+    return best;
+}
+
+/* Eight pixels of four bits the other way round; the low four of them as bytes; 0xFF in those not 0. */
+static inline __attribute__((always_inline)) u32 turned(u32 v) {
+    v = v >> 16 | v << 16;
+    v = (v >> 8 & 0x00FF00FF) | (v & 0x00FF00FF) << 8;
+    return (v >> 4 & 0x0F0F0F0F) | (v & 0x0F0F0F0F) << 4;
+}
+static inline __attribute__((always_inline)) u32 spread(u32 v) {
+    v &= 0xFFFF;
+    v = (v | v << 8) & 0x00FF00FF;
+    return (v | v << 4) & 0x0F0F0F0F;
+}
+static inline __attribute__((always_inline)) u32 drawn4(u32 v) {
+    const u32 some = (v + 0x0F0F0F0F) >> 4 & 0x01010101;
+    return (some << 8) - some;
+}
+
+/* hot_compose, four pixels at a time. */
+PREP void prep_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out) {
+    for (u32 q = 0; q < 4; q++) {
+        u32 *o = (u32 *)(out + ((q & 1) << 3) + ((q >> 1) << 7));
+        const u32 bottom = e[q], top = e[q + 4], b = bottom & 0x3FF, t = top & 0x3FF;
+        const u32 *bt = (const u32 *)(b < 512 ? TILES_LOW + b * 32 : TILES_HIGH + (b - 512) * 32);
+        const u32 *tt = (const u32 *)(t < 512 ? TILES_LOW + t * 32 : TILES_HIGH + (t - 512) * 32);
+        const u32 bp = (bottom >> 12) << 4, tp = (top >> 12) << 4;
+        const u32 bflip = bottom & 0x800 ? 7 : 0, tflip = top & 0x800 ? 7 : 0;
+        const u32 show_bottom = mode == COMPOSE_SOLID || mode == COMPOSE_BARE ? !((ground[b >> 5] >> (b & 31)) & 1) : mode != COMPOSE_CAP;
+        const u32 show_top = mode != COMPOSE_BOTTOM && mode != COMPOSE_BARE;
+        for (u32 y = 0; y < 8; y++, o += 4) {
+            u32 under = show_bottom ? bt[y ^ bflip] : 0, over = show_top ? tt[y ^ tflip] : 0;
+            if (!(under | over)) { o[0] = o[1] = 0; continue; }
+            if (bottom & 0x400) under = turned(under);
+            if (top & 0x400) over = turned(over);
+            for (u32 half = 0; half < 2; half++, under >>= 16, over >>= 16) {
+                const u32 b4 = spread(under), t4 = spread(over), covers = drawn4(t4);
+                o[half] = t4 | (tp * 0x01010101 & covers) | ((b4 | (bp * 0x01010101 & drawn4(b4))) & ~covers);
+            }
+        }
+    }
+}
+
+/* Marks the colours of a picture as used; how many of its pixels are neither clear nor black. */
+PREP u32 prep_lit(const u8 *px, const u16 *was, u8 *used) {
+    u32 lit = 0, last = 0, bright = 0;
+    for (u32 i = 0; i < 256; i++) {
+        const u32 c = px[i];
+        if (c != last || !i) { last = c; used[c] = 1; bright = c && (was[c] & 0x7FFF); }
+        lit += bright;
+    }
+    return lit;
+}
+
+PREP u32 prep_drawn(const u8 *px) {
+    const u32 *w = (const u32 *)px;
+    u32 n = 0;
+    for (u32 i = 0; i < 64; i++) {
+        const u32 v = w[i];
+        if (v) n += ((v & 0xFF) != 0) + ((v & 0xFF00) != 0) + ((v & 0xFF0000) != 0) + (v >> 24 != 0);
+    }
+    return n;
+}
+
+/* measure()'s sixteen rows, from the bottom one, `v` rows up. */
+PREP void prep_measure(const u8 *px, u32 v, u8 *occ, u32 *open, u32 *gap) {
+    for (const u8 *row = px + 240; row >= px && *open; row -= 16, v++)
+        for (u32 x = 0; x < 16; x++) {
+            if (!(*open >> x & 1)) continue;
+            const u32 o = occ[x];
+            if (row[x]) occ[x] = (u8)(v + 1);
+            else if (o ? v >= o + 5u : v >= 10) *open &= ~(1u << x);    /* pinholes do not count */
+            else if (!o) *gap |= 1u << x;
+        }
+}

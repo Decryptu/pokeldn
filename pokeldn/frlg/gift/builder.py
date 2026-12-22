@@ -505,11 +505,11 @@ UNRELEASED = (
            "R+B leans the camera back while you keep playing, R+SELECT swoops into first person, "
            "R+START flies a drone over the map.",
            ("--kanto3d", "default"),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~6 min transfer, 40 KiB). Once it "
+           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~9 min transfer, 58 KiB). Once it "
                 "saves: R+B leans the camera (again: steeper, then flat). R+SELECT or a talk with Mom goes "
                 "first person: D-Pad moves/turns, L/R strafes, B runs, A talks and reads. R+START flies: "
                 "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
-                "returns to 2D. No wild Pokemon or trainer battles start in first person or in flight."),
+                "returns to 2D. Wild Pokemon and trainers battle in first person, not in flight."),
 )
 UNRELEASED_FLAGS = frozenset({"--kanto3d", "--doom", "--rom-homebrew"})     # kept out of the app's All options
 PRESET = {p.key: p for p in PRESETS}

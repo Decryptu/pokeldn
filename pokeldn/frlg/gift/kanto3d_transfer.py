@@ -30,10 +30,15 @@ FAILED_MSG = _encode_message("Kanto 3D could not be written.\nNothing was saved.
 
 # sFontNormalLatinGlyphs [text.c], followed by its widths: what the engine writes its own text boxes with. The
 # Japanese cartridges have another font, and talk in 2D.
-FONT_OFFSET = 0x50                      # and StandardWildEncounter after it: both behind the entry points
+FONT_OFFSET = 0x50                      # then StandardWildEncounter, ScriptContext_SetupScript and gSpecials, behind the entry points
 FONTS = {"BPRE": 0x081F2D04, "BPGE": 0x081F2CE0, "BPRF": 0x081ED76C, "BPGF": 0x081ED748,
          "BPRD": 0x081F3230, "BPGD": 0x081F320C, "BPRI": 0x081EC404, "BPGI": 0x081EC3E0,
          "BPRS": 0x081EEACC, "BPGS": 0x081EEAA8}
+
+# gSpecials [data/specials.inc], for the few a script that only talks may call.
+SPECIALS = {"BPRE": 0x08163468, "BPGE": 0x08163444, "BPRF": 0x081639FC, "BPGF": 0x081639D8,
+            "BPRD": 0x08163940, "BPGD": 0x0816391C, "BPRI": 0x08163980, "BPGI": 0x0816395C,
+            "BPRS": 0x08163A6C, "BPGS": 0x08163A48, "BPRJ": 0x08166644, "BPGJ": 0x08166620}
 
 
 def bundled_payload(name="default"):
@@ -76,7 +81,8 @@ def patch_header_for_build(payload, build):
     raw = bytes(payload)
     if len(raw) < HEADER_SIZE or raw[:4] != MAGIC:
         raise ValueError("not a Kanto 3D payload (missing PK3D magic)")
-    more = struct.pack("<II", FONTS.get(build.game_code, 0), build.standard_wild_encounter | 1)
+    more = struct.pack("<IIII", FONTS.get(build.game_code, 0), build.standard_wild_encounter | 1,
+                       build.setup_script | 1, SPECIALS[build.game_code])
     return header(build) + raw[HEADER_SIZE:FONT_OFFSET] + more + raw[FONT_OFFSET + len(more):]
 
 

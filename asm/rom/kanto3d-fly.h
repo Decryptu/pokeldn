@@ -350,7 +350,7 @@ __attribute__((minsize)) static void fly(void) {
     fill32(&f, 0, sizeof f);
     f.shift = 5;                                                /* the border's grid is BORDER_CELLS * 2 wide */
     while (1 << f.shift < W->w) f.shift++;
-    if ((u32)(W->h + 2 * BORDER_CELLS) << f.shift > VRAM_GRID_BYTES) { visit_close(v); return; }     /* no map is as large */
+    if ((u32)(W->h + 2 * BORDER_CELLS) << f.shift > VRAM_GRID_BYTES) { visit_close(v, 0); return; }     /* no map is as large */
     u8 *const border = TAKE(u8, (2 * BORDER_CELLS) << f.shift) + (BORDER_CELLS << f.shift) + BORDER_CELLS;
     f.grid = TAKE(u8, (u32)W->h << f.shift);
     f.tiles = TAKE(u16, VOX_MAX * 64);
@@ -358,7 +358,7 @@ __attribute__((minsize)) static void fly(void) {
     f.walls = TAKE(u32, VOX_MAX);
     f.side_of = TAKE(u8, MAX_IDS + 2);
     W->occ = TAKE(u8, 16 * (MAX_IDS + 1));
-    if (v->mem + PEOPLE_BYTES > v->end) { visit_close(v); return; }
+    if (v->mem + PEOPLE_BYTES > v->end) { visit_close(v, 0); return; }
     f.sides = v->mem;
     f.max_sides = VRAM_SIDES + (u32)(v->end - v->mem - PEOPLE_BYTES) / SIDE_BYTES;
     if (f.max_sides > 250) f.max_sides = 250;
@@ -531,5 +531,5 @@ __attribute__((minsize)) static void fly(void) {
         if (!shown) { shown = 1; fade(0); last = SHARED->ticks; SHARED->fresh = 0; }
     }
     visit_dark();
-    visit_close(v);
+    visit_close(v, 0);
 }

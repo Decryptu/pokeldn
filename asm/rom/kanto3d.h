@@ -238,6 +238,11 @@ void floor_far_span(u8 *dst, const u8 *tex, const u8 *window, u32 uv, u32 duv, u
 
 /* kanto3d-hot.c */
 void hot_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);
+u32 prep_nearest(const u16 *pal, u32 from, u32 to, u32 colour, s32 *how);
+void prep_compose(const u16 *e, u32 mode, const u32 *ground, u8 *out);
+u32 prep_lit(const u8 *px, const u16 *was, u8 *used);
+u32 prep_drawn(const u8 *px);
+void prep_measure(const u8 *px, u32 v, u8 *occ, u32 *open, u32 *gap);
 void hot_paint(const u32 *a, const u32 *b, u32 key, u32 *out);
 void cast(struct Hot *h, u32 col, struct Faces *list);
 void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b, struct Faces *spare);

@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 54 KiB, 14 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 58 KiB, 15 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -318,7 +318,16 @@ Map tiles that make the same picture share one: Lavender Town has more combinati
 background has room for, and showed black patches before.
 
 **First person** (`kanto3d.c`). Doors, stairs, exit mats and map edges are walked through by the 2D game,
-then 3D resumes. The lower half of a building's picture stands upright and the rest leans back as its roof.
+out of sight: the last picture stays up across a map edge, the screen stays black through a door, and 3D
+resumes. A scene that starts on the other side is shown in 2D, and 3D resumes after it. So is one that waits for a
+step on a tile (`coordEvents`) or that the map runs by itself (`MAP_SCRIPT_ON_FRAME_TABLE`): the player is stopped
+there and the script handed to the game.
+
+`gCamera.active` stays set from a map edge to the next step in 2D. `UpdateObjectEventsForCameraUpdate`, called on
+the way out of 3D, then moves everyone by a map's length again. A version that did not clear it put the player
+among the trees of Route 1, unable to move (seen on a console, below).
+
+The lower half of a building's picture stands upright and the rest leans back as its roof.
 Trees are whole pictures that face the viewer, with their shade on the ground; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
@@ -327,11 +336,12 @@ Floors have 54 textures. The metatiles nearest to the player get them, and farth
 closest colour, dealt again every three steps; Vermilion has up to 118 kinds within 16 tiles. The versions
 before this one emptied the table while it was in use, and showed other floors in towns after a few steps.
 
-*Talking* (`kanto3d-talk.h`). A script is read before anything is run. If all it does is test flags and
-variables and show texts of letters and names, the texts come up over the 3D picture in the game's own font,
-and nothing is written. Any other is left to the 2D game: the player is put in front of it, A is pressed, and
+*Talking* (`kanto3d-talk.h`). A script is read before anything is run. If all it does is test and
+set flags and variables, show texts of letters and names, play a sound, turn the speaker or tell the Fame Checker,
+the texts come up over the 3D picture in the game's own font, and what it sets is written through the game's
+routines once all is said. Any other (shops, nurses, questions, items, moving scenes, rematches) is left to the 2D game: the player is put in front of it, A is pressed, and
 3D resumes when the field is idle. A script Mystery Gift bound to that person counts as another. Read off English FireRed,
-680 of its 1103 people and signs only talk with every flag clear, 877 with every flag set. The Japanese
+1052 of its 2103 people and signs talk in 3D with every flag clear, 1109 with every flag set. The Japanese
 cartridges have another font and always talk in 2D.
 
 *Wild Pokemon and trainers.* A step on ground with encounters is one in 12 to leave for the field, not within
@@ -354,7 +364,34 @@ The tilt holds 41 KB of the heap and the first 13 KiB of VRAM, whose tiles it ke
 The stack must stay above the sound driver: an earlier build with larger stack buffers crashed the
 English cartridges only, whose variables sit `0xB0` higher.
 
-Measured 2026-12-22 on this version, in mGBA only:
+Measured 2026-12-22 on this version, in mGBA only, with a copy of the save from the console run below:
+
+- French FireRed, 92 map borders, 354 crossings on foot in first person: the player, the save and the camera
+  agree after each, and 2D works from there. The picture is held 70 to 147 frames, 90 to 99 for most. For one
+  frame the top two lines can show the game loading.
+- 180 doors, stairs and mats, with no 2D frame shown: 65 to 317 frames of black, mostly about 170.
+- 97 story triggers stepped on. 90 scenes start on screen; the other seven are in one room whose tiles cannot be
+  walked onto from where the test stood, in 2D either.
+- 397 people and signs talked to in 3D, then in 2D from the same state: flags and variables end the same.
+- First person on 180 places: 41.2 pages a second before and after, none slower by more than two. 24 views are the
+  same to the pixel. It starts in 64 to 108 frames where it took 92 to 165.
+- The 249 maps of groups 1 to 3: two (1.79, 1.80) never reach an idle field; the others start, draw and come back
+  in both views, with the borrowed memory as it was.
+- The ten Latin cartridges: first person, a sign in 3D, a wild battle on Route 1, and back. The Japanese ones: the
+  tests only.
+- 561 crossings and doors with random keys mashed through them, the view keys too: each ends with the player where
+  the save says, able to walk.
+- This version has not been on a console.
+
+On a console, 2026-12-22, the version before it (14 blocks):
+
+- Retail Switch, French FireRed, classic ESP32, channel 11, `--live --phy auto --kanto3d default`. All blocks
+  verified, hook status 0, Mom bound, 510 s for the session. First person was played.
+- Walking from Pallet Town to Route 1 and back in first person left the player among trees, unable to move; a soft
+  reset got out. In mGBA, with the same payload: the save says (12,39), the player's object (12,79).
+- Every map edge and most talks showed the 2D game for a moment.
+
+Measured 2026-12-22 on that version, in mGBA only:
 
 - French FireRed, the 249 maps of groups 1 to 3: three (1.79, 1.80, 2.22) never reach an idle field; on the
   others both 3D views start, draw and come back, with the borrowed memory as it was.
@@ -367,7 +404,6 @@ Measured 2026-12-22 on this version, in mGBA only:
   and back. The stack stays `0xF8` bytes or more above the sound driver on all of them. The Japanese ones: the
   tests only.
 - People and signs of eight maps: each talked in 3D or in 2D as a separate reader of its script said.
-- Not run in the Switch wrapper, over LDN or on a console.
 
 Measured the same day on the version before it, in mGBA only:
 
@@ -384,7 +420,7 @@ Measured 2026-12-21 on the version before that:
 - French FireRed in the Switch wrapper on a computer, written through the GDB stub, keys fed through a
   patched `REG_KEYINPUT` address: the three chords, both tilts at 60 fps, first person 32 pages a
   second and the flyover 20 in Cerulean. An earlier first-person build went over LDN: 6 blocks in about
-  200 s, 220 s the whole session. Neither the 10 blocks of the next version nor the 14 of this one have been sent over LDN.
+  200 s, 220 s the whole session. The 10 blocks of the next version were not sent over LDN.
 - mGBA, French FireRed: every map of groups 1, 2 and 3 (249), except where a script holds the player on
   arrival. The tilt drops up to 1 game frame in 150, 9 beside Cinnabar's water. The flyover starts in 1 to
   4 s and draws 20 to 30 pages a second.

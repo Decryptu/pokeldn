@@ -62,6 +62,7 @@ struct Header {
 #define REG_BLDCNT      REG16(0x50)
 #define REG_BLDALPHA    REG16(0x52)
 #define REG_BLDY        REG16(0x54)
+#define REG_VCOUNT      REG16(0x06)
 #define REG_DMA0CNT_H   REG16(0xBA)
 #define REG_KEYINPUT    REG16(0x130)
 
@@ -83,6 +84,7 @@ struct Header {
 #define PAGE1       0x0600A000
 /* OBJ tiles 512 and up, behind the moved tile graphics, are the HUD's. */
 #define OBJ_HUD     0x06014000
+#define GAME_PAL    0x06009E00      /* between the tiles kept for baking and PAGE1 */
 #define FLOOR_NEAR  0x06014900      /* near floor textures: VRAM reads two cycles faster than EWRAM */
 
 /* gDecompressionBuffer: the sky, then what the VBlank handler shares. */
@@ -115,6 +117,7 @@ struct Auto {
 #define AUTO_TALK   2               /* press A once */
 #define AUTO_BACK   3               /* back to 3D as soon as the field is idle */
 #define AUTO_FIGHT  4               /* a wild Pokemon */
+#define AUTO_STEP   5               /* the script waiting for a step here */
 
 #define NEED_HEAP       (88 * 1024)
 #define FLOOR_SLOTS     54
@@ -200,6 +203,7 @@ struct World {
     s32 slots;
     u16 slot_id[FLOOR_SLOTS], want[FLOOR_SLOTS];     /* whose each is; who should have one, for a moment */
     u16 *mean;                      /* average colours by slot id, 0 until worked out */
+    u8 prep;                        /* the prep_ functions are where the renderer goes */
     u8 sea_slot, crowded;           /* crowded: more metatiles around than slots, some share */
     s16 filled_x, filled_y;         /* where the player was when they were last handed out */
     u32 plain;                      /* the metatile walked on most */
@@ -232,7 +236,7 @@ struct World {
 
 static const s16 SIN[320];
 static const u16 RECIP[1024];
-extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __live_start[], __live_end[];
+extern const u32 __vox_start[], __vox_end[], __hot_start[], __hot_end[], __prep_start[], __prep_end[], __roof_start[], __roof_end[], __extra_start[], __extra_end[], __floor_start[], __floor_end[], __live_start[], __live_end[];
 
 /* There is no .bss: the one global pointer follows struct Shared. */
 #define W           (*(struct World **)0x0201FFE0)
@@ -266,9 +270,10 @@ static inline u32 layer_type(u32 meta) { return (attributes(meta) >> 29) & 3; }
 static inline const u16 *entries(u32 meta) {
     return tileset_of(meta)->metatiles + (meta >= PRIMARY_TILES ? meta - PRIMARY_TILES : meta) * 8;
 }
+#define PREPARE(fn) (HDR->iwram + ((u32)(fn) - (u32)__prep_start))
 static void compose(u32 meta, u32 mode, u8 *out) {
     typedef void (*Fn)(const u16 *, u32, const u32 *, u8 *);
-    ((Fn)(HDR->iwram2 + ((u32)hot_compose - (u32)__floor_start)))(entries(meta), mode, W->ground, out);
+    ((Fn)(W->prep ? PREPARE(prep_compose) : HDR->iwram2 + ((u32)hot_compose - (u32)__floor_start)))(entries(meta), mode, W->ground, out);
 }
 
 static inline u32 block_at(s32 x, s32 y) {
@@ -354,17 +359,16 @@ __attribute__((minsize)) static void survey(u8 *used) {
         if (beh >= 0x10 && beh <= 0x1B) info |= M_WATER;
         if (beh == 0x02) info |= M_GRASS;
         compose(m, COMPOSE_FLOOR, px);
-        u32 lit = 0;
-        for (u32 k = 0; k < 256; k++) { used[px[k]] = 1; lit += px[k] && (BG_PAL[px[k]] & 0x7FFF); }
+        const u32 lit = ((u32 (*)(const u8 *, const u16 *, u8 *))PREPARE(prep_lit))(px, W->was, used);
         if (!lit || (W->indoor && lit < 150 && (b & 0xC00))) {  /* also the far end of a doormat */ W->meta_info[m] = M_KNOWN | M_BLACK; continue; }
         compose(m, COMPOSE_SOLID, px);
-        u32 seen = 0;
-        for (u32 k = 0; k < 256; k++) seen += px[k] != 0;
+        u32 (*const drawn)(const u8 *) = (u32 (*)(const u8 *))PREPARE(prep_drawn);
+        const u32 seen = drawn(px);
         if (seen > 12) info |= M_CONTENT;
         if (seen < 236) info |= M_HOLES;
         if (layer_type(m) != 1) {
             compose(m, COMPOSE_CAP, px);
-            for (u32 k = 0; k < 256; k++) if (px[k]) { info |= M_OVERHEAD; break; }
+            if (drawn(px)) info |= M_OVERHEAD;
         }
         W->meta_info[m] = (u8)info;
     }
@@ -388,6 +392,7 @@ static u32 mix(u32 a, u32 b, u32 t) {                           /* t of 32 parts
     return r;
 }
 static u32 nearest(const u16 *pal, u32 from, u32 to, u32 colour, s32 *how) {
+    if (W->prep) return ((u32 (*)(const u16 *, u32, u32, u32, s32 *))PREPARE(prep_nearest))(pal, from, to, colour, how);
     u32 best = from; s32 bd = 0x7FFFFFFF;
     for (u32 i = from; i < to; i++) {
         const s32 d = distance(pal[i], colour);
@@ -428,7 +433,7 @@ __attribute__((minsize)) static void build_palette(const u8 *used, u16 *pal) {
         n = 0;
         for (u32 i = 1; i < 256 && n <= PAL_MAX; i++) {
             if (!used[i] || !(i & 15)) continue;
-            const u32 c = BG_PAL[i] & 0x7FFF;
+            const u32 c = W->was[i] & 0x7FFF;
             s32 d = 0x7FFFFFFF;
             u32 at = n ? nearest(pal, PAL_BASE, PAL_BASE + (u32)n, c, &d) : 0;
             if (d > STEPS[step]) {
@@ -707,15 +712,10 @@ static void measure(u32 id) {
     u8 *const px = W->px;
     u8 *occ = W->occ + (id << 4);
     u32 open = 0xFFFF, gap = 0;                                 /* columns still counting */
-    for (u32 v = 0; v < tall && open; v++) {
-        if (!(v & 15)) picture(f, v >> 4, px);
-        const u8 *row = px + ((15 - (v & 15)) << 4);
-        for (u32 x = 0; x < 16; x++) {
-            if (!((open >> x) & 1)) continue;
-            if (row[x]) occ[x] = (u8)(v + 1);
-            else if (occ[x] ? v >= occ[x] + 5u : v >= 10) open &= ~(1u << x);   /* pinholes do not count */
-            else if (!occ[x]) gap |= 1u << x;
-        }
+    for (u32 v = 0; v < tall && open; v += 16) {
+        picture(f, v >> 4, px);
+        /* the flyover's come later: the cartridge's own copy of it will do */
+        ((void (*)(const u8 *, u32, u8 *, u32 *, u32 *))(W->prep ? PREPARE(prep_measure) : (u32)prep_measure))(px, v, occ, &open, &gap);
     }
     for (u32 x = 0; x < 16; x++) if (occ[x] && ((gap >> x) & 1)) occ[x] |= OCC_GAP;
 }
@@ -1502,16 +1502,33 @@ static void draw_sky(struct Hot *h, u32 angle) {
 __attribute__((minsize)) static u8 *take_over(u32 *bytes, u32 *vblank) {
     volatile u32 *gmain = (volatile u32 *)HDR->gmain;
     volatile struct View *v = VIEW;
+    const u32 veil = v->veil;
+    if (veil == VEIL_STILL) {                                   /* it stays on screen, from the page alone */
+        IN_3D_FLAG = 1;
+        copy32((void *)GAME_PAL, v->still + STILL_PAGE + 512, 512);
+        heap_give(v->still);
+    }
+    if (veil == VEIL_BLACK) {                                   /* the game's next VBlank brings its colours back */
+        IN_3D_FLAG = 1;
+        while (REG_VCOUNT >= 160) {}
+        while (REG_VCOUNT < 160) {}
+        while (REG_VCOUNT >= 160) {}
+    }
+    v->veil = 0;
     const struct Block *best = heap_largest();
-    if (!best || best->size + (v->block ? BLOCK_BYTES : 0) < NEED_HEAP) return 0;
+    if (!best || best->size + (v->block ? BLOCK_BYTES : 0) < NEED_HEAP) {
+        IN_3D_FLAG = veil != 0;                                 /* then visit_open brings the field back */
+        *vblank = gmain[3];
+        return 0;
+    }
     IN_3D_FLAG = 1;
     SHARED->ticks = SHARED->frames = 0;
     SHARED->flip = 0;
     SHARED->held = 0x3FF;                                       /* what is down already is not news */
     *vblank = gmain[3];
     gmain[3] = (u32)on_vblank | 1;
-    fade(1);
-    REG_DISPCNT = 0;
+    if (!veil) fade(1);
+    if (veil != VEIL_STILL) REG_DISPCNT = 0;
     if (v->live) {
         REG_DMA0CNT_H = 0;
         v->live = 0;
@@ -1522,6 +1539,73 @@ __attribute__((minsize)) static u8 *take_over(u32 *bytes, u32 *vblank) {
     if (v->block) heap_give(v->block);
     v->block = 0;
     return heap_block(bytes);
+}
+
+/* Until the page handed over shows, and the other one is free to draw on. */
+__attribute__((noinline)) static void visit_wait(void) { while (SHARED->flip) {} }
+
+/* With the picture gone or kept, the field goes on underneath from where it was: its tiles are back, the rest of
+ * its screen is not, so what follows is 3D again, another map, or RETURN_TO_FIELD. */
+__attribute__((minsize)) static void veil_drop(u32 veil, u32 shown) {
+    volatile struct View *const v = VIEW;
+    visit_wait();
+    if (veil == VEIL_STILL && !(v->still = heap_take(STILL_BYTES))) veil = VEIL_BLACK;
+    if (veil == VEIL_STILL) {                                   /* the end of our block: textures, done with */
+        copy32(v->still, (void *)(shown ? PAGE1 : PAGE0), STILL_PAGE);
+        for (u32 i = 0; i < 256; i++) ((u16 *)(v->still + STILL_PAGE))[i] = BG_PAL[i];
+        copy32(v->still + STILL_PAGE + 512, W->was, 512);
+        if (!shown) copy32((void *)PAGE1, v->still, STILL_PAGE);
+        SHARED->dispcnt = 0x0414;
+        SHARED->flip = 1;
+        visit_wait();
+    } else {
+        fade(1);
+        REG_DISPCNT = 0;
+    }
+    copy32((void *)0x06000000, (void *)TILES_LOW, 0x4000);      /* in this order: the second lands on the first */
+    copy32((void *)0x06004000, (void *)TILES_HIGH, 0x4000);
+    v->wait = 0;
+    v->veil = (u8)veil;
+}
+
+static void veil_vblank(void) {                                 /* after the game's own handler */
+    const volatile struct View *const v = VIEW;
+    REG_DMA0CNT_H = 0;
+    if (v->veil == VEIL_BLACK) {
+        REG_DISPCNT = 0;
+        fill32((void *)0x05000000, 0, 1024);                    /* a map's first frame starts halfway down the screen */
+        REG_BLDCNT = 0x00FF;
+        REG_BLDY = 16;
+        return;
+    }
+    u16 *const ours = (u16 *)(v->still + STILL_PAGE);
+    u32 theirs = 0;
+    for (u32 i = 0; i < 256 && !theirs; i++) theirs = BG_PAL[i] != ours[i];
+    if (theirs) fast_copy(ours + 256, (const void *)0x05000000, 512);   /* the new map's colours, for later */
+    fast_copy((void *)0x05000000, ours, 512);
+    REG_DISPCNT = 0x0414;
+    REG_BG2CNT = 0;
+    REG_BG2PA = 0x100;
+    REG_BG2PB = REG_BG2PC = 0;
+    REG_BG2PD = 0x80;
+    REG_BG2X = REG_BG2Y = 0;
+    REG_MOSAIC = 0;
+    REG_BLDCNT = 0;
+    fast_copy((void *)PAGE1, v->still, STILL_PAGE);             /* the game wrote its windows there */
+}
+
+/* Something is about to happen in 2D after all. */
+static void veil_lift(int reload) {
+    volatile struct View *const v = VIEW;
+    const u32 veil = v->veil;
+    v->veil = 0;
+    if (!veil) return;
+    if (veil == VEIL_STILL) heap_give(v->still);
+    if (reload) { ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))(); return; }
+    REG_DISPCNT = GAME_REGS[0];
+    for (u32 i = 4; i < 16; i++) REG16(i * 2) = GAME_REGS[i];
+    REG_BLDCNT = GAME_REGS[0x50 / 2];
+    REG_BLDY = GAME_REGS[0x54 / 2];
 }
 
 /* What both ways of leaving the field share. */
@@ -1540,12 +1624,14 @@ static struct ObjectEvent *player(void) {
 
 __attribute__((minsize)) static int visit_open(struct Visit *v, int walk) {
     u32 bytes = 0;
+    const u32 veil = VIEW->veil;
     v->mem = take_over(&bytes, &v->vblank);
     if (!v->mem) {
         if (IN_3D_FLAG) {
             ((volatile u32 *)HDR->gmain)[3] = v->vblank;
             ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
         }
+        AUTO->phase = 0;
         return 0;
     }
     v->end = v->mem + bytes;
@@ -1583,11 +1669,14 @@ __attribute__((minsize)) static int visit_open(struct Visit *v, int walk) {
     v->pal = TAKE(u16, 256);
     /* in first person gMain.oamBuffer holds the floor's window */
     u16 *const was = walk ? TAKE(u16, 256) : (u16 *)(HDR->gmain + 0x38);
-    for (u32 i = 0; i < 256; i++) was[i] = BG_PAL[i];
+    const volatile u16 *const game = veil == VEIL_STILL ? (const volatile u16 *)GAME_PAL : BG_PAL;
+    for (u32 i = 0; i < 256; i++) was[i] = game[i];
     W->was = was;
-    BG_PAL[0] = 0;
+    if (veil != VEIL_STILL) BG_PAL[0] = 0;
 
     copy32((void *)HDR->iwram2, __floor_start, (u32)__floor_end - (u32)__floor_start);     /* hot_compose is in it */
+    copy32((void *)HDR->iwram, __prep_start, (u32)__prep_end - (u32)__prep_start);
+    W->prep = 1;
     /* tile graphics out of the pages' way */
     copy32((void *)TILES_HIGH, (void *)0x06004000, 0x4000);
     copy32((void *)TILES_LOW, (void *)0x06000000, 0x4000);
@@ -1596,6 +1685,7 @@ __attribute__((minsize)) static int visit_open(struct Visit *v, int walk) {
     v->used = W->haze;                                          /* free until the palette is built */
     survey(v->used);
     build_palette(v->used, v->pal);
+    if (!walk) W->prep = 0;
     return 1;
 }
 
@@ -1613,9 +1703,6 @@ static void visit_screen(struct Visit *v) {
     REG_BG2X = REG_BG2Y = 0;
     REG_MOSAIC = 0;
 }
-
-/* Until the page handed over shows, and the other one is free to draw on. */
-__attribute__((noinline)) static void visit_wait(void) { while (SHARED->flip) {} }
 
 /* Hand a finished page over. */
 static void visit_show(u32 page, u32 rows, u32 angle) {
@@ -1636,7 +1723,7 @@ static void visit_dark(void) {
     for (u32 i = 0; i < 128; i++) OAM[i * 4] = 0x0200;
 }
 
-static void visit_close(struct Visit *v) {
+static void visit_close(struct Visit *v, int veiled) {
     volatile u32 *gmain = (volatile u32 *)HDR->gmain;
     copy32((void *)HDR->iwram, v->iwram, 4096);
     if (v->iwram3) {
@@ -1646,8 +1733,11 @@ static void visit_close(struct Visit *v) {
     copy32((void *)HDR->iwram2, v->iwram2, IWRAM2_BYTES);
     gmain[3] = v->vblank;
     ((volatile u16 *)gmain)[0x28 / 2] = ((volatile u16 *)gmain)[0x2C / 2] = (u16)(~(u32)REG_KEYINPUT & 0x3FF);   /* not news to the field */
+    /* gCamera.active stays set from a map's edge to the next step, and we take none: update_objects would move
+     * everyone by a map's length once more, the player too. [fieldmap.c, event_object_movement.c] */
+    *(volatile u32 *)(HDR->objects - 0x20) = 0;
     ((void (*)(s32, s32))HDR->update_objects)(0, 0);            /* people near here in, far ones out */
-    ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
+    if (!veiled) ((void (*)(void))(HDR->cb2_overworld + RETURN_TO_FIELD))();
 }
 
 static void dma_copy(u32 to, const u32 *from, const u32 *end) {
@@ -1676,6 +1766,7 @@ static void cast_all(struct Hot *h) {
 
 __attribute__((minsize)) static void explore(int resume) {
     struct Visit visit, *const v = &visit;
+    const u32 kept = VIEW->veil == VEIL_STILL;
     if (!visit_open(v, 1)) return;
     W->mean = TAKE(u16, SLOT_IDS);
     v->iwram3 = TAKE(u32, IWRAM3_BYTES / 4);                    /* the flyover needs the room more */
@@ -1696,7 +1787,6 @@ __attribute__((minsize)) static void explore(int resume) {
     W->floor_far = TAKE(u8, FLOOR_SLOTS * 64);
     struct Decor *const decor = TAKE(struct Decor, 1);
     visit_ready(v);
-    copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);     /* the renderer */
     for (s32 i = 1; i <= W->ids; i++) if (!W->part[i].wide) measure((u32)i);
     if (W->indoor || W->cave) close_rooms();
     for (u32 m = 0; m < SLOT_IDS; m++) W->slot_of[m] = NO_SLOT;
@@ -1793,13 +1883,15 @@ __attribute__((minsize)) static void explore(int resume) {
     hud_map(cx, cy);
     int hud = 1;
     hud_show(hud);
+    W->prep = 0;
+    copy32((void *)HDR->iwram, __hot_start, (u32)__hot_end - (u32)__hot_start);     /* the renderer */
 
-    visit_screen(v);
+    if (!kept) visit_screen(v);
 
     s32 vf = 0, vs = 0, va = 0;                                 /* forward, sideways, turning */
     u32 stride = 0, page = 0, shown = 0;
     int armed = 0;
-    u32 way = 0, phase = 0;                                     /* how to leave */
+    u32 way = 0, phase = 0, veil = 0;                           /* how to leave */
     u32 hop = 0, idle = 0, rng = 1, poured = 0, calm = 0;
     u32 last = SHARED->ticks;
     for (;;) {
@@ -1817,7 +1909,7 @@ __attribute__((minsize)) static void explore(int resume) {
         u32 looked = 0;
         if ((fresh & KEY_A) && !hop && answers(cx, cy, facing)) {
             const u8 *const script = script_at(cx + DX[facing], cy + DY[facing], facing, &who);
-            if (!FONT || !script || !read_script(script, &said)) { way = facing; phase = AUTO_TALK; break; }
+            if (!FONT || !script || !read_script(script, who ? who->id : 0, &said)) { way = facing; phase = AUTO_TALK; break; }
             static const u8 BACK[5] = {0, 2, 1, 4, 3};
             if (who) looked = who->facing;
             if (who && !(graphics(who->gfx)->slot & 0x40)) who->facing = BACK[facing];
@@ -1876,7 +1968,10 @@ __attribute__((minsize)) static void explore(int resume) {
             x = ox;
             y = oy;
             way = dir;
-            if (what == GO_WARP) phase = AUTO_WALK;
+            if (what == GO_WARP) {
+                phase = AUTO_WALK;
+                veil = !warp_at(fx, fy) && off_map(fx + DX[dir], fy + DY[dir]) ? VEIL_STILL : VEIL_BLACK;
+            }
             else { hop = 32; vf = vs = 0; }
         }
         if (phase) break;
@@ -1889,6 +1984,7 @@ __attribute__((minsize)) static void explore(int resume) {
             slide_window(h, cx, cy, ox, oy);
             hud_map(cx, cy);
             rng = noise(rng + now);
+            if (!hop && step_script(cx, cy, W->elevation)) { way = facing; phase = AUTO_STEP; break; }
             if (!hop && spotted(cx, cy)) { way = facing; phase = AUTO_BACK; break; }
             if (++calm > WILD_CALM && !hop && ambush(cx, cy, rng)) { way = facing; phase = AUTO_FIGHT; break; }
         }
@@ -1920,14 +2016,24 @@ __attribute__((minsize)) static void explore(int resume) {
         if (said.n) {                                           /* the picture stays while they talk */
             visit_wait();
             talk(&said, (void *)(page ? PAGE1 : PAGE0));
+            keep_notes(&said);
+            if (said.notes && frame_script()) { way = facing; phase = AUTO_BACK; break; }
             if (who && !who->moves) who->facing = (u8)looked;   /* back to what they were at */
             last = SHARED->ticks;
             SHARED->fresh = 0;
         }
-        if (!shown) { shown = 1; visit_wait(); fade(0); last = SHARED->ticks; SHARED->fresh = 0; }
+        if (!shown) {
+            shown = 1;
+            visit_wait();
+            if (kept) { visit_screen(v); REG_BLDCNT = 0x0440; REG_BLDY = 0; }   /* its colours, before the beam is back */
+            else fade(0);
+            last = SHARED->ticks;
+            SHARED->fresh = 0;
+        }
     }
 
-    visit_dark();
+    if (veil) veil_drop(veil, page ^ 1);
+    else visit_dark();
 
     /* the 2D player stands where we stopped, facing the same way */
     me->initX = me->x = me->prevX = (s16)cx;
@@ -1956,10 +2062,13 @@ __attribute__((minsize)) static void explore(int resume) {
         VIEW->yaw = (u16)angle;
     }
 
-    visit_close(v);
+    visit_close(v, veil != 0);
 }
 
 #include "kanto3d-fly.h"
+
+/* sGlobalScriptContextStatus [script.c] is no longer CONTEXT_SHUTDOWN. */
+static int scripted(void) { return *(const volatile u8 *)(HDR->field_lock - 0xF4) != 2; }
 
 /* One field frame with the player's part played for them. True when 3D can go on. */
 __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *avatar) {
@@ -1970,7 +2079,48 @@ __attribute__((minsize)) static int autopilot(volatile u32 *gmain, const u8 *ava
     const int elsewhere = ((const u8 *)pos)[4] != AUTO->group || ((const u8 *)pos)[5] != AUTO->num;
     const int moved = elsewhere || pos[0] != AUTO->fx || pos[1] != AUTO->fy;
     if (!locked) *held = *fresh = 0;
+    struct ObjectEvent *const me = player();
+    volatile u8 *const flags = (volatile u8 *)me;               /* of its movement: 0x40 under way, 0x80 done */
+    if (VIEW->veil == VEIL_STILL) {
+        if (elsewhere ? (flags[0] & 0xC0) == 0x40 : AUTO->timer && !locked) {
+            AUTO->quiet = 0;
+            if (!elsewhere) { AUTO->timer--; *held = (u16)(AUTO->key | (avatar[0] & 6 ? 0 : KEY_B)); }     /* run, if they can */
+            if (AUTO->timer == 59) *fresh = AUTO->key;
+            ((void (*)(void))gmain[0])();
+            return 0;
+        }
+        if (elsewhere && !AUTO->quiet++) return 0;              /* the game's camera is a frame behind the player */
+        /* There, and the game has not looked yet at what waits here. */
+        const u32 way = AUTO->key == KEY_RIGHT ? 4 : AUTO->key == KEY_LEFT ? 3 : AUTO->key == KEY_DOWN ? 1 : 2;
+        if (locked || (elsewhere && (frame_script() || step_script(me->x, me->y, me->elevation & 15)))) {
+            AUTO->phase = locked ? AUTO_BACK : AUTO_STEP;
+            veil_lift(1);
+            return 0;
+        }
+        flags[0] &= 0x3F;                                       /* ObjectEventClearHeldMovement */
+        flags[0x1C] = 0xFF;
+        ((volatile u8 *)avatar)[2] = ((volatile u8 *)avatar)[3] = 0;
+        if (elsewhere) {                                        /* just inside, still looking the same way */
+            AUTO->x = DX[way] ? (me->x << 16) + (DX[way] > 0 ? 1000 : 64500) : (me->x << 16) + (AUTO->x & 0xFFFF);
+            AUTO->y = DY[way] ? (me->y << 16) + (DY[way] > 0 ? 1000 : 64500) : (me->y << 16) + (AUTO->y & 0xFFFF);
+        }
+        AUTO->phase = 0;
+        return 1;
+    }
+    if (VIEW->veil && ((locked && scripted()) || ++VIEW->wait == 0)) {  /* a scene starts behind the door */
+        veil_lift(!elsewhere);
+        AUTO->phase = AUTO_BACK;
+    }
     switch (AUTO->phase) {
+    case AUTO_STEP:
+        if (!still) break;
+        AUTO->phase = AUTO_BACK;
+        AUTO->quiet = 0;
+        {
+            const u8 *const script = step_script(me->x, me->y, me->elevation & 15);
+            if (script && SETUP_SCRIPT) ((void (*)(const u8 *))SETUP_SCRIPT)(script);
+        }
+        break;
     case AUTO_WALK:
         if (locked) break;
         if (elsewhere || !AUTO->timer || (moved && AUTO->timer < 40)) { AUTO->phase = AUTO_BACK; break; }
@@ -2012,7 +2162,7 @@ __attribute__((section(".text.entry"), naked, used))
 void entries_(void) {
     __asm__(".align 2\n ldr r3, 1f\n bx r3\n .align 2\n 1: .word kanto3d_main\n"
             " ldr r3, 2f\n bx r3\n .align 2\n 2: .word kanto3d_vblank\n"
-            " .word 0, 0\n");                                       /* FONT of kanto3d-talk.h, WILD */
+            " .word 0, 0, 0, 0\n");                                 /* FONT, WILD, SETUP_SCRIPT, SPECIALS */
 }
 
 __attribute__((used))
@@ -2076,7 +2226,12 @@ __attribute__((minsize)) static void chords(void) {
 __attribute__((noinline)) static void field_vblank(u32 idle);
 __attribute__((used))
 void kanto3d_vblank(u32 idle) {                                 /* apart: in 3D the stack has no room for the live camera's */
-    if (!IN_3D_FLAG) field_vblank(idle);
+    if (IN_3D_FLAG) return;
+    if (VIEW->veil && VIEW->magic == VIEW_MAGIC) {
+        *(volatile u8 *)HDR->help_disable = 1;
+        veil_vblank();
+        if (idle) chords();
+    } else field_vblank(idle);
 }
 static void field_vblank(u32 idle) {
     if (VIEW->magic != VIEW_MAGIC) {

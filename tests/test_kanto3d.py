@@ -36,10 +36,14 @@ def test_kanto3d_gift_preset_and_bundled_payload():
         assert entry == 0x08F40041
         assert gmain == b.gmain
         assert vmap == b.vmap
-        # what follows the two entry points: the game's font (not on the Japanese cartridges), StandardWildEncounter
-        font, wild = struct.unpack_from("<2I", patched, kanto3d_transfer.FONT_OFFSET)
+        # what follows the two entry points: the game's font (not on the Japanese cartridges), StandardWildEncounter,
+        # ScriptContext_SetupScript, gSpecials
+        font, wild, setup, specials = struct.unpack_from("<4I", patched, kanto3d_transfer.FONT_OFFSET)
         assert font == kanto3d_transfer.FONTS.get(code, 0) and bool(font) == (code[3] != "J")
         assert wild == b.standard_wild_encounter | 1
+        assert setup == b.setup_script | 1
+        assert specials == kanto3d_transfer.SPECIALS[code]
+        assert patched[kanto3d_transfer.FONT_OFFSET + 16:] == data[kanto3d_transfer.FONT_OFFSET + 16:]
         assert patched[:kanto3d_transfer.FONT_OFFSET][0x40:] == data[0x40:kanto3d_transfer.FONT_OFFSET]
 
 
@@ -303,7 +307,8 @@ SAY = b"\x0f\x00" + struct.pack("<I", TEXT) + b"\x09\x03\x02"            # msgbo
 @pytest.mark.parametrize("code, script, text, talks", [
     ("BPRF", SAY, b"\xbb\xfe\xbc\xfb\xbd\xff", True),
     ("BPRE", b"\x69\x05" + struct.pack("<I", SCRIPT + 6) + SAY, b"\xbb\xff", True),        # lockall, goto
-    ("BPRF", b"\x29\x01\x00" + SAY, b"\xbb\xff", False),                # setflag: the game's to run
+    ("BPRF", b"\x29\x01\x00" + SAY, b"\xbb\xff", True),                 # setflag: noted, and written after
+    ("BPRF", b"\x44\x01\x00\x01\x00" + SAY, b"\xbb\xff", False),        # additem: the game's to run
     ("BPRF", SAY, b"\xbb\xfd\x02\xff", False),                          # a string only the game can fill in
     ("BPRJ", SAY, b"\xbb\xff", False),                                 # no such font
 ])
@@ -314,6 +319,60 @@ def test_kanto3d_reads_a_sign_in_3d_when_its_script_only_talks(code, script, tex
     assert (len(pages) >= 12) == talks
     assert uc.mem_read(AUTO, 1)[0] == (0 if talks else AUTO_TALK)
     assert called == ["objects", "field"]
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_talking_in_3d_writes_down_what_the_script_does():
+    """setflag 0x123; msgbox; clearflag 0x124: both once each time it is read, by the game's own routines."""
+    from unicorn import UC_HOOK_CODE, arm_const as a
+
+    sign, keys, boxes = _sign(b"\x29\x23\x01\x2a\x24\x01" + SAY)
+    wrote = []
+
+    def town(uc, head):
+        sign(uc, head)
+        for name, back in (("set", 0x50), ("clear", 0x28)):
+            at = (head[12] & ~1) - back
+            uc.hook_add(UC_HOOK_CODE, lambda uc, at, size, name: wrote.append(
+                (name, uc.reg_read(a.UC_ARM_REG_R0), 126 | 0x4000 in boxes)), name, at, at)
+    _engine_field(builds.resolve("BPRF"), keys, town=town)
+    read = sum(was != 126 | 0x4000 == now for was, now in zip(boxes, boxes[1:]))     # the pad may ask again
+    assert read >= 1
+    assert wrote == [("set", 0x123, True), ("clear", 0x124, True)] * read
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_leaves_no_map_edge_to_be_crossed_twice():
+    """gCamera.active is still set after a map's edge. The game's update moved everyone by a map's length again,
+    and the player stood among the trees of Route 1."""
+    from unicorn import UC_HOOK_CODE
+
+    active = []
+
+    def town(uc, head):
+        camera = head[5] - 0x20
+        uc.mem_write(camera, struct.pack("<Iii", 1, 0, 40))
+        at = head[14] & ~1
+        uc.hook_add(UC_HOOK_CODE, lambda uc, *_: active.append(uc.mem_read(camera, 1)[0]), None, at, at)
+    _engine_field(builds.resolve("BPRF"), lambda n: START if n >= 4 else 0, town=town)
+    assert active == [0]
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("value, starts", [(3, True), (4, False)])
+def test_kanto3d_hands_a_step_onto_a_waiting_script_to_the_game(value, starts):
+    AUTO_STEP, UP, VAR = 5, 0x0040, 0x02039000
+
+    def town(uc, head):                                         # a script on (8,8), when variable 0x4050 is 3
+        uc.mem_write(0x08500300, struct.pack("<hhBxHHxxI", 1, 1, 3, 0x4050, 3, SCRIPT))
+        uc.mem_write(0x08500320, struct.pack("<4B4I", 0, 0, 1, 0, 0, 0, 0x08500300, 0))
+        uc.mem_write(head[4] + 4, struct.pack("<I", 0x08500320))
+        uc.mem_write(head[5] + 0xB, b"\x33")
+        uc.mem_write((head[12] & ~1) - 0x27C, struct.pack("<HHI", 0x4800, 0x4770, VAR))     # GetVarPointer
+        uc.mem_write(VAR, struct.pack("<H", value))
+    uc, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: START if n >= 60 else UP if n >= 2 else 0, town=town)
+    assert uc.mem_read(AUTO, 1)[0] == (AUTO_STEP if starts else 0)
+    assert (len(pages) < 60) == starts
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
