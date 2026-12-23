@@ -161,7 +161,10 @@ class Settings:
         """The trainer name `game` can hold: Japanese FRLG takes five Gen III characters."""
         shown, game = self.own(game), VERSION_GAME.get(game, game)
         if game not in GEN3:
-            return shown["ot"]
+            ot = shown["ot"][:12]
+            while ot and len(ot.encode("utf-16-le")) > 24:
+                ot = ot[:-1]
+            return ot if ot.strip() else Settings.ot
         from pokeldn.frlg.text import charmap
         language = int(shown["language"])
         limit = 5 if language == 1 else 7

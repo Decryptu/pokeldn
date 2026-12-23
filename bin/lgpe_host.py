@@ -918,7 +918,8 @@ class Session:
                     else Path(self.args.first).read_bytes())
             first = pb7.parse_message(body)
             if first:
-                inner = pb7.set_trainer_name(first["body"], self.args.trainer_name)
+                name = self.args.trainer_name if (self.args.trainer_name or "").strip() else "POKELDN"
+                inner = pb7.set_trainer_name(first["body"], name)
                 if self.args.our_trainer:
                     tid, sid = (int(v, 0) for v in self.args.our_trainer.split(":"))
                     inner = pb7.set_trainer_id(inner, tid, sid)

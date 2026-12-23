@@ -714,7 +714,8 @@ def _run(args, net, keys, facts, opener):
                     body = Path(path).read_bytes()
                     msg = pb7.parse_message(body)
                     if msg and msg["kind"] == pb7.FIRST_MESSAGE:
-                        inner = pb7.set_trainer_name(msg["body"], args.trainer_name)
+                        name = args.trainer_name if (args.trainer_name or "").strip() else "POKELDN"
+                        inner = pb7.set_trainer_name(msg["body"], name)
                         if args.our_trainer:
                             # A capture between two emulators sharing a save carries the host's own
                             # trainer id.

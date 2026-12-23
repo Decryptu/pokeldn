@@ -100,3 +100,10 @@ def test_find_mine_keeps_latam_spanish_only_for_za_and_peek_does_not_mutate(fres
     assert not fresh.has_own("za") and fresh.own("za")["language"] == fresh.language
     fresh.take_found("switch")
     assert fresh.language == 2   # shared trainer does not take Z-A-only LanguageID 11
+
+
+def test_switch_trainer_name_falls_back_when_empty_and_keeps_cjk():
+    assert settings_mod.Settings(ot="").name("lgpe") == "POKELDN"
+    assert settings_mod.Settings(ot="   ").name("lgpe") == "POKELDN"
+    assert settings_mod.Settings(ot="青云").name("lgpe") == "青云"
+    assert len(settings_mod.Settings(ot="A" * 20).name("lgpe")) == 12
