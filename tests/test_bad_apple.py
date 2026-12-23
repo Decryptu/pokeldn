@@ -198,10 +198,13 @@ def test_bad_apple_transfer_writes_tail_binds_mom_and_resumes_cleanly():
     assert client2.result == mg_script.CLI_MSG_BUFFER_SUCCESS
 
 
-def test_bundled_compact_payload_is_valid():
+def test_bundled_payloads_are_valid():
     from pokeldn.frlg.gift import builder
-    data = bad_apple_transfer.bundled_payload("compact")
-    blocks = bad_apple_transfer.payload_blocks(data)
-    assert data[:4] == b"BADA"
-    assert 1 <= len(blocks) <= 20
-    assert builder.PRESET["bad-apple"].args == ("--bad-apple", "compact")
+    compact = bad_apple_transfer.bundled_payload("compact")
+    assert compact[:4] == b"BADA"
+    assert 1 <= len(bad_apple_transfer.payload_blocks(compact)) <= 20
+    hq = bad_apple_transfer.bundled_payload("hq")
+    assert hq[:4] == b"BADA"
+    assert 20 <= len(bad_apple_transfer.payload_blocks(hq)) <= bad_apple_transfer.MAX_BLOCKS
+    assert struct.unpack_from("<I", hq, ba.HDR_OFF + 24)[0] == ba.MODE_HQ
+    assert builder.PRESET["bad-apple"].args == ("--bad-apple", "hq")

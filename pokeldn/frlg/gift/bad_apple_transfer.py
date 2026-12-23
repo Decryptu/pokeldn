@@ -21,14 +21,21 @@ READY_MSG = _encode_message("Bad Apple!! is ready!\nTalk to MOM in PALLET TOWN."
 FAILED_MSG = _encode_message("Bad Apple could not be written.\nNothing was saved.", None)
 
 
-def bundled_payload(name="compact"):
+BUNDLED = {
+    "hq": "data/bad_apple_hq.bada",
+    "compact": "data/bad_apple_compact.bada",
+}
+
+
+def bundled_payload(name="hq"):
     """Load a bundled Bad Apple!! payload from pokeldn/frlg/data."""
     from importlib import resources
-    if name != "compact":
-        raise ValueError(f"unknown bundled Bad Apple!! payload {name!r}; expected 'compact'")
-    source = resources.files("pokeldn.frlg").joinpath("data/bad_apple_compact.bada")
+    rel = BUNDLED.get(name)
+    if rel is None:
+        raise ValueError(f"unknown bundled Bad Apple!! payload {name!r}; expected one of {', '.join(BUNDLED)}")
+    source = resources.files("pokeldn.frlg").joinpath(rel)
     if not source.is_file():
-        raise FileNotFoundError("bundled Bad Apple!! payload pokeldn/frlg/data/bad_apple_compact.bada is missing")
+        raise FileNotFoundError(f"bundled Bad Apple!! payload pokeldn/frlg/{rel} is missing")
     return source.read_bytes()
 
 

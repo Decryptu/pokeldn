@@ -87,8 +87,8 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "Emerald ROM transfer after it; the running game keeps its own save "
               "[docs/rse_switch_build.md, Delivery without Atmosphere]"))
     payload_group.add_argument(
-        "--bad-apple", nargs="?", const="compact", default=None, metavar="PAYLOAD",
-        help=("write a Bad Apple!! payload (bundled 56 KiB compact by default, or a .bin from "
+        "--bad-apple", nargs="?", const="hq", default=None, metavar="PAYLOAD",
+        help=("write a Bad Apple!! payload (bundled 248 KiB hq by default, compact for 56 KiB, or a .bada from "
               "tools/frlg/bad_apple.py) into 0x08F40000 and bind Mom's RAM script in one Mystery Gift session"))
     payload_group.add_argument(
         "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
@@ -994,8 +994,8 @@ def _bad_apple_session(parser, args, config):
     if args.export_gift or args.save_to_board:
         parser.error("--bad-apple streams to a live console; it sends no static gift")
     try:
-        if args.bad_apple == "compact":
-            payload = bad_apple_transfer.bundled_payload("compact")
+        if args.bad_apple in bad_apple_transfer.BUNDLED:
+            payload = bad_apple_transfer.bundled_payload(args.bad_apple)
         else:
             with open(args.bad_apple, "rb") as handle:
                 payload = handle.read()
