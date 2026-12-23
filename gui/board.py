@@ -60,7 +60,8 @@ FIRMWARE_PAD_ESP32 = os.path.join(ROOT, "gui", "firmware", "pokeldn-pad.bin")
 FIRMWARE_SCREEN = {"radio_e32r40t": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-e32r40t.bin"),
                    "radio_ideaspark19": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-ideaspark19.bin"),
                    "radio_szpi": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-szpi.bin"),
-                   "radio_sticks3": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-sticks3.bin")}
+                   "radio_sticks3": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-sticks3.bin"),
+                   "radio_atomecho": os.path.join(ROOT, "gui", "firmware", "pokeldn-radio-atomecho.bin")}
 
 
 
@@ -83,6 +84,7 @@ FIRMWARES = (
     Firmware("radio_ideaspark19", tr('board.wireless_ideaspark19', 'Wireless, 1.9-inch screen'), tr('board.wireless_ideaspark19_summary', 'The radio for the ideaspark ESP32 board, its 1.9-inch screen showing each trade and Mystery Gift.'), "monitor", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_szpi", tr('board.wireless_szpi', 'Wireless, 2-inch screen and speaker'), tr('board.wireless_szpi_summary', 'The radio for the LCKFB szpi ESP32-S3 board, its 2-inch screen showing each trade and Mystery Gift, with sounds.'), "monitor", ("ESP32-S3",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("radio_sticks3", tr('board.wireless_sticks3', 'Wireless, 1.14-inch screen and speaker'), tr('board.wireless_sticks3_summary', 'The radio for the M5Stack StickS3, its 1.14-inch screen showing each trade and Mystery Gift, with sounds.'), "monitor", ("ESP32-S3",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
+    Firmware("radio_atomecho", tr('board.wireless_atomecho', 'Wireless, M5Stack Atom Echo'), tr('board.wireless_atomecho_summary', 'The radio for the M5Stack Atom Echo, keeping its speaker amplifier muted without probing I2C on GPIO22.'), "globe", ("ESP32",), tr('board.the_radio_for_trades_a18fb5', 'the radio for trades')),
     Firmware("pad", tr('board.controller_31df66', 'Controller'), tr('board.the_board_is_a_controller_for_the_switch_this_computer__6feaec', 'The board is a controller for the Switch: this computer presses its buttons and plays macros from the Control page.'), "joystick", ("ESP32-S3", "ESP32"),
              tr('board.a_controller_for_the_switch_889ffc', 'a controller for the Switch')),
 )

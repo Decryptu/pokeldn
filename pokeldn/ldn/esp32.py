@@ -71,7 +71,7 @@ def display_show_payload(show: str, hold_s: int = 0, title: str = "", line: str 
 
 
 # The colour screen boards this repository builds, INFO's display=NAME (firmware radio.c send_info).
-DISPLAYS = ("e32r40t", "ideaspark19", "szpi", "sticks3")
+DISPLAYS = ("e32r40t", "ideaspark19", "szpi", "sticks3", "atomecho")
 # DISPLAY ops from here up are a plugin firmware's own; the built-in firmware refuses them.
 PLUGIN_DISPLAY_OP = 0x80
 DISPLAY_LIMIT = 1024        # firmware display.c display_command

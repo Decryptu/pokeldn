@@ -200,6 +200,8 @@
 "board.the_radio_for_the_iphone_app" = "the radio for the iPhone app"
 "board.the_radio_for_trades_a18fb5" = "the radio for trades"
 "board.unsupported_radio_chip" = "{value0} is not supported. Supported chips are {value1}."
+"board.wireless_atomecho" = "Wireless, M5Stack Atom Echo"
+"board.wireless_atomecho_summary" = "The radio for the M5Stack Atom Echo, keeping its speaker amplifier muted without probing I2C on GPIO22."
 "board.wireless_da1d2f" = "Wireless"
 "board.wireless_e32r40t" = "Wireless, 4-inch screen"
 "board.wireless_e32r40t_summary" = "The radio for the E32R40T board, its 4-inch screen showing each trade and Mystery Gift."

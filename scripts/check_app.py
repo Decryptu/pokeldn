@@ -77,6 +77,7 @@ def check() -> None:
     assert (root / "gui/firmware/pokeldn-radio-ideaspark19.bin").is_file()
     assert (root / "gui/firmware/pokeldn-radio-szpi.bin").is_file()
     assert (root / "gui/firmware/pokeldn-radio-sticks3.bin").is_file()
+    assert (root / "gui/firmware/pokeldn-radio-atomecho.bin").is_file()
     assert not (root / "config/host.local.toml").exists()
     assert not (root / "scratchpad").exists()
     assert (root / "LICENSE").is_file()

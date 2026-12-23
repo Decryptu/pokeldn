@@ -1106,8 +1106,30 @@ static void rf_switch_on(void)
 }
 #endif
 
+#if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_ATOMECHO)
+/* M5Stack Atom Echo: hold the NS4168 amplifier's I2S inputs (BCLK GPIO19, DATA GPIO22,
+   LRCK GPIO33) low so floating or toggling pins cannot drive the speaker. */
+static void atom_echo_amp_off(void)
+{
+    const gpio_config_t amp_off = {
+        .pin_bit_mask = (1ULL << 19) | (1ULL << 22) | (1ULL << 33),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&amp_off);
+    gpio_set_level(19, 0);
+    gpio_set_level(22, 0);
+    gpio_set_level(33, 0);
+}
+#endif
+
 void app_main(void)
 {
+#if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_ATOMECHO)
+    atom_echo_amp_off();
+#endif
 #if CONFIG_IDF_TARGET_ESP32C6
     rf_switch_on();
 #endif

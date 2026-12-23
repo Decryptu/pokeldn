@@ -533,6 +533,17 @@ command. GPIO21 is its reset, so this build has no LED. The codec plays the szpi
 To flash by hand, hold the power button until the green LED blinks, then release. A contributor's
 StickS3 shows the scenes, plays the cues and has traded with a Switch.
 
+### The Atom Echo
+
+The M5Stack Atom Echo (ESP32-PICO-D4) has an NS4168 I2S speaker amplifier wired to BCLK GPIO19,
+DATA GPIO22 and LRCK GPIO33. Do **not** flash the default `pokeldn-radio.bin` onto it or any classic
+ESP32 board with an I2S amplifier on GPIO22: the default OLED build probes I2C on GPIO21/GPIO22 and
+drives the speaker. Use `POKELDN_DISPLAY=ATOMECHO` on the `esp32` target (`pokeldn-radio-atomecho.bin`),
+which omits the OLED probe, holds GPIO19/22/33 low, reads the front button on GPIO39 and skips the
+GPIO2 LED (`POKELDN_DISPLAY=NONE` is also accepted on `esp32` for headless custom boards). Its FT232
+USB bridge can be unreliable at 921600 baud; pass `--baud 115200` to `esptool` and set
+`POKELDN_ESP32_BAUD=0` (or pick 115200 in Settings) if the baud switch fails.
+
 ## Building and flashing
 
 The firmware version (`firmware/esp32/version.txt`, `major.minor.patch`, shared by all targets) is

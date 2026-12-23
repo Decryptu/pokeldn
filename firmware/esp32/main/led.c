@@ -17,7 +17,7 @@
 #if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_E32R40T)
 #define LED_GPIO 17     /* the E32R40T's blue RGB LED, lit while low: GPIO2 is its LCD's DC */
 #define LED_INVERT 1
-#elif CONFIG_IDF_TARGET_ESP32 && !defined(POKELDN_DISPLAY_IDEASPARK19)
+#elif CONFIG_IDF_TARGET_ESP32 && !defined(POKELDN_DISPLAY_IDEASPARK19) && !defined(POKELDN_DISPLAY_ATOMECHO)
 #define LED_GPIO 2
 #define LED_INVERT 0
 #elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI) && !defined(POKELDN_DISPLAY_STICKS3)
@@ -29,6 +29,8 @@
 #endif
 #if defined(POKELDN_DISPLAY_STICKS3)
 #define BUTTON_GPIO 11  /* the StickS3's KEY1, its front button */
+#elif defined(POKELDN_DISPLAY_ATOMECHO)
+#define BUTTON_GPIO 39  /* the Atom Echo's front button (input-only, external pull-up) */
 #elif CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
 #define BUTTON_GPIO 9
 #else
@@ -183,7 +185,12 @@ void led_start(led_state_t state, led_button_t button)
     s_button = button;
     const gpio_config_t input = {
         .pin_bit_mask = 1ULL << BUTTON_GPIO, .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
+#if defined(POKELDN_DISPLAY_ATOMECHO)
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+#else
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+#endif
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
     gpio_config(&input);
