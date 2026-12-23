@@ -1,23 +1,30 @@
-# pokeldn 0.74.0
+# pokeldn 0.75.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Kanto 3D in FireRed and LeafGreen**: a new Mystery Gift preset shows any map in 3D, from the game's own
-  graphics. R+B leans the camera back while you keep playing, R+SELECT (or a talk with Mom) goes into first
-  person, where you walk, talk and battle, and R+START flies over the map. The transfer takes about 12 minutes
-  and it stays until you close the game; send it again to have it back. The newest battles and models have run
-  in an emulator only, so save first and tell us what you see.
-- **DOOM is quicker to send**, about 40 minutes instead of 98, and starts from the **game console in your room**
-  in Pallet Town instead of Mom.
-- **A long transfer that is cut can resume more often**: when a ROM such as Emerald is being streamed, the way back to
-  the title stays intact. Press A on the error screen and start again.
-- **Emerald swap plugin**: with version 1.4.0 of the plugin, a console running Emerald can back its save up and
-  get its FireRed or LeafGreen save back, over Emerald's own Mystery Gift.
+- **Bad Apple!! in FireRed and LeafGreen defaults to HQ**: the app's Bad Apple!! Mystery Gift preset
+  now streams the 56x40, ~15 fps HQ version (248 KiB, ~20 minutes, resumable) instead of the compact
+  version; the compact build stays available on the command line (`--bad-apple compact`).
+- **Sword/Shield LAN mode (Wi-Fi, no board) on non-/24 networks**: `LanHostTransport`, `host_address`
+  and `browse_any` now read each local interface's real subnet mask and broadcast address, and the host
+  opens browse challenges across common IPv4 broadcast prefixes (fixing setups stuck at
+  `challenge does not open with broadcast`).
+- **M5Stack Atom Echo firmware (`pokeldn-radio-atomecho.bin`)**: a dedicated classic ESP32 radio build
+  that omits the GPIO21/22 OLED I2C probe, holds the NS4168 speaker amplifier's I2S inputs low, reads
+  the front button on GPIO39 and skips the GPIO2 LED (`POKELDN_DISPLAY=NONE` is also accepted on
+  `esp32`). Fixes #97.
+- **Let's Go Pikachu/Eevee empty trainer name fix**: clearing the trainer name in Settings no longer
+  crashes `lgpe_host` / `lgpe_join` when answering the console's identity; Switch titles fall back to
+  `POKELDN` when the name is empty. Fixes #96.
+- **GTS reliability**: PKHeX timeouts or stops no longer lose a settled trade (the offering app keeps
+  waiting and retries, while the lister retries up to three times before refusing; fixes #94), and a
+  taken offer's Pokemon is written to the listing folder before the answer leaves so it is still banked
+  after a crash or full disk (fixes #95).
 
-The radio firmware stays at 1.14.0; the controller firmware stays at 1.3.0.
+The radio firmware is now 1.15.0; the controller firmware stays at 1.3.0.
 
 pokeldn is an unofficial fan project, not affiliated with Nintendo or The Pokemon Company. It is not
 meant for commercial or promotional use; see the License section of the README.
@@ -37,8 +44,8 @@ Each app includes PKHeX.Core and firmware for classic ESP32, ESP32-S2, ESP32-S3,
 and ESP-IDF are bundled or unnecessary for running the app. Supply your own `prod.keys`.
 The separate `pokeldn-radio*.bin` (wireless; `-ble` for Bluetooth wireless) and `pokeldn-pad*.bin` (controller) files are merged
 firmware images for manual flashing at address `0x0`; the app selects the right image for the
-connected chip; `pokeldn-radio-e32r40t.bin`, `pokeldn-radio-ideaspark19.bin`, `pokeldn-radio-szpi.bin` and `pokeldn-radio-sticks3.bin` are for those screen boards.
-`SHA256SUMS` covers all nineteen downloads.
+connected chip; `pokeldn-radio-e32r40t.bin`, `pokeldn-radio-ideaspark19.bin`, `pokeldn-radio-szpi.bin`, `pokeldn-radio-sticks3.bin` and `pokeldn-radio-atomecho.bin` are for those boards.
+`SHA256SUMS` covers all twenty downloads.
 
 Code signing policy: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org); [what is signed, team roles and privacy](https://decryptu.github.io/pokeldn/code_signing.html).
