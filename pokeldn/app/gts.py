@@ -22,18 +22,25 @@ LISTINGS_SHOWN = 300
 OFFERS_HELD = 256
 ANSWERS_KEPT = 256
 CHECKS_PER_MINUTE = 6
+CHECK_TRIES = 3         # checks one record gets in a launch when PKHeX gives no verdict
 
 
 class GtsError(Exception):
     pass
 
 
+class Unchecked(GtsError):
+    """PKHeX gave no verdict, which says nothing about the record: it is checked again."""
+
+
 def check(game, record):
-    """-> (why the GTS refuses it or "", what PKHeX said). Nobody watches an answer go out, so only a
-    Pokemon PKHeX finds legal is deposited, offered or taken."""
+    """-> (why the GTS refuses it or "", what PKHeX said), or Unchecked. Nobody watches an answer go out,
+    so only a Pokemon PKHeX finds legal is deposited, offered or taken."""
     from pokeldn import pokemon
     try:
         reply = pokemon.SERVICE.check_bytes(game, record)
+    except (OSError, pokemon.NoVerdict) as exc:
+        raise Unchecked(f"PKHeX could not check it ({exc})") from exc
     except pokemon.BuilderError as exc:
         return f"PKHeX could not read it ({exc})", {}
     if not reply.get("legal"):
@@ -65,6 +72,8 @@ class Service:
         self.browsed: set[str] = set()                  # relays that finished sending stored listings
         self.caught_up = 0.0                            # when a relay last finished sending our wraps
         self.held: list[tuple] = []                     # offers stored before that, answered oldest first
+        self.tries: dict[str, int] = {}                 # wrap id -> its checks without a verdict
+        self.unchecked: set[str] = set()                # our offers whose trade PKHeX has not checked yet
         self.listeners: list = []
         self.last_republish = 0.0
         self.checks = deque()
@@ -241,6 +250,8 @@ class Service:
             state = self.states.get(state_id)
             if state is None or state["status"] in ("active", "waiting"):
                 return
+            if state.get("to_bank") and not self._bank_trade(state):
+                return
             self.states.pop(state_id)
             shutil.rmtree(self.folder / state_id, ignore_errors=True)
         self._subscribe()
@@ -276,11 +287,29 @@ class Service:
         for name in (state["file"], "record.json"):
             (self.folder / state["id"] / name).unlink(missing_ok=True)
 
+    def _received(self, state, game) -> Path:
+        return self.folder / state["id"] / f"received.{EXTENSIONS[game]}"
+
     def _bank_received(self, state, game, record, info) -> str:
-        path = self.folder / state["id"] / f"received.{EXTENSIONS[game]}"
+        path = self._received(state, game)
         path.write_bytes(record)
         entry = bank.deposit(game, str(path), info, folder=self.bank_dir)
         return entry.id if entry else ""
+
+    def _bank_trade(self, state) -> bool:
+        """Bank what a taken offer brought. Its record and "to_bank" were saved before the answer left, so
+        the clock repeats this until it works, in this launch or a later one; the bank keeps no second copy."""
+        kept = state["to_bank"]
+        try:
+            entry = bank.deposit(kept["game"], str(self._received(state, kept["game"])), kept["info"],
+                                 folder=self.bank_dir)
+            self._let_go(state)
+        except OSError:
+            return False
+        state["received"] = entry.id if entry else ""
+        del state["to_bank"]
+        self._save(state)
+        return True
 
     def _relist(self, state, status, expires=None, winner=""):
         identity = relays.Identity(bytes.fromhex(state["secret"]))
@@ -337,7 +366,7 @@ class Service:
                 held, self.held = sorted(self.held, key=lambda h: h[0]), []
                 for _, state_id, body in held:
                     if state_id in self.states:
-                        self._answer(self.states[state_id], body)
+                        self._resume(self.states[state_id], body)
         self._changed()
 
     def _on_event(self, event):
@@ -398,6 +427,19 @@ class Service:
                 and not any(h[2]["id"] == body["id"] for h in self.held)):
             self.held.append((created, state["id"], body))
 
+    def _resume(self, state, body):
+        (self._answer if state["role"] == "listing" else self._settle)(state, body)
+
+    def _retry(self, state, body, problem) -> bool:
+        """Hold a wrap PKHeX gave no verdict on for another check; False once it had CHECK_TRIES."""
+        tries = self.tries.pop(body["id"], 0) + 1
+        self.log(f"[gts] check {tries} of {CHECK_TRIES} for {state['info'].get('species')}: {problem}")
+        if tries >= CHECK_TRIES:
+            return False
+        self.tries[body["id"]] = tries
+        self._hold(self.clock(), state, body)
+        return True
+
     def _answer(self, state, body):
         offer_id = body["id"]
         if offer_id in state["answers"]:
@@ -422,7 +464,12 @@ class Service:
         elif game not in EXTENSIONS or record is None:
             why = "the offer carries no Pokemon"
         else:
-            why, info = self.validate(game, record)
+            try:
+                why, info = self.validate(game, record)
+            except Unchecked as exc:
+                if self._retry(state, body, exc):
+                    return
+                why = str(exc)
             why = why or gts.refusal(wanted(state), int(info.get("species_id") or 0),
                                      int(info.get("level") or 0), bool(info.get("shiny")))
         expires = int(now + gts.LIFETIME)
@@ -434,6 +481,7 @@ class Service:
             self.pool.publish(reply)
             self.log(f"[gts] refused an offer on {state['info'].get('species')}: {why}")
             return
+        self._received(state, game).write_bytes(record)     # a full disk stops here, with nothing answered
         reply = gts.wrap(identity, body["from"],
                          gts.trade_body(state["id"], offer_id, state["game"], self._record(state)), expires)
         sold = self._relist(state, "traded", winner=offer_id)
@@ -441,13 +489,13 @@ class Service:
         if len(state["answers"]) >= ANSWERS_KEPT:
             del state["answers"][next(iter(state["answers"]))]
         state["answers"][offer_id] = reply
+        state["to_bank"] = {"game": game, "info": {k: v for k, v in info.items() if k not in ("data", "report")}}
         self._save(state)           # before anything leaves: a restart publishes the same answer again
         self.pool.publish(reply)
         self.pool.publish(sold)
-        state["received"] = self._bank_received(state, game, record, info)
-        self._let_go(state)
-        self._save(state)
         self.log(f"[gts] traded {state['info'].get('species')} for {info.get('species')}")
+        if not self._bank_trade(state):
+            self.log(f"[gts] {info.get('species')} could not be written to the bank yet: trying again")
 
     # The offering app learns the answer
 
@@ -467,12 +515,21 @@ class Service:
             elif gts.digest(record) != listing.sha256:
                 why = "it is not the Pokemon the listing showed"
             else:
-                why, info = self.validate(game, record)
+                try:
+                    why, info = self.validate(game, record)
+                except Unchecked as exc:
+                    # The lister already traded: giving ours back now would lose theirs. The offer keeps
+                    # waiting, and the relays send this answer again at the next launch.
+                    self.unchecked.add(state["id"])
+                    self._retry(state, body, exc)
+                    state["why"] = f"the lister traded, but {exc}"
+                    self._save(state)
+                    return
             if why:
                 self._return(state, why)
             else:
                 state["received"] = self._bank_received(state, game, record, info)
-                state["status"] = "traded"
+                state.update(status="traded", why="")
                 self._let_go(state)
                 self._save(state)
                 self.log(f"[gts] received {info.get('species', 'a Pokemon')} for {state['info'].get('species')}")
@@ -516,14 +573,17 @@ class Service:
         now = self.clock()
         changed = False
         with self.lock:
+            for state in self.states.values():
+                if state.get("to_bank"):
+                    changed |= self._bank_trade(state)
             if self.caught_up and self.held:
                 held, self.held = sorted(self.held, key=lambda h: h[0]), []
                 for _, state_id, body in held:
                     state = self.states.get(state_id)
                     if state is not None:
-                        before = (state["status"], len(state["answers"]))
-                        self._answer(state, body)
-                        changed |= before != (state["status"], len(state["answers"]))
+                        before = (state["status"], len(state.get("answers", ())))
+                        self._resume(state, body)
+                        changed |= before != (state["status"], len(state.get("answers", ())))
             for state in list(self.states.values()):
                 if state["role"] == "listing" and state["status"] == "active" and now >= state["expires"]:
                     # Ended unanswered: no offer is taken after this, whatever arrives.
@@ -532,13 +592,14 @@ class Service:
                     self._save(state)
                     self._delete(state, relays.Identity(bytes.fromhex(state["secret"])))
                     changed = True
-                elif (state["role"] == "offer" and state["status"] == "waiting"
-                      and self.caught_up > state["expires"] + gts.SKEW):
-                    # The relays sent every stored answer after the listing ended, and none was ours.
+                elif (state["role"] == "offer" and state["status"] == "waiting" and self.caught_up >
+                      state["expires"] + gts.SKEW + (gts.LIFETIME if state["id"] in self.unchecked else 0)):
+                    # The relays sent every stored answer after the listing ended, and none was ours; a trade
+                    # PKHeX has not checked stays on them up to LIFETIME longer.
                     self._return(state, "the listing ended with no answer")
                     changed = True
                 elif (state["status"] not in ("active", "waiting")
-                      and now - state.get("changed", now) > PURGE_AFTER):
+                      and now - state.get("changed", now) > PURGE_AFTER and not state.get("to_bank")):
                     self.states.pop(state["id"])
                     shutil.rmtree(self.folder / state["id"], ignore_errors=True)
                     changed = True

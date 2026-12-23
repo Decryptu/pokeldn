@@ -44,6 +44,10 @@ class BuilderError(Exception):
     pass
 
 
+class NoVerdict(BuilderError):
+    """PKHeX said nothing about the record: it is missing, it stopped, or it took too long."""
+
+
 def _command() -> list[str]:
     override = os.environ.get("POKELDN_PKHEX")
     if override:
@@ -55,7 +59,7 @@ def _command() -> list[str]:
              if os.path.isfile(path)]
     if found:
         return [max(found, key=os.path.getmtime)]
-    raise BuilderError("PKHeX is missing. From source, run: dotnet build -c Release services/pkhex")
+    raise NoVerdict("PKHeX is missing. From source, run: dotnet build -c Release services/pkhex")
 
 
 def _library(command: list[str]) -> bool:
@@ -119,7 +123,7 @@ class Service:
                                                   **NO_WINDOW))
                 line = self._exchange(request)
                 if not line:
-                    raise BuilderError("The Pokemon builder stopped.")
+                    raise NoVerdict("The Pokemon builder stopped.")
                 reply = json.loads(line)
                 if not reply.get("ok"):
                     raise BuilderError(reply.get("error", "unknown error"))
@@ -127,7 +131,7 @@ class Service:
                     return reply
                 self._close()
                 if attempt:
-                    raise BuilderError("PKHeX could not complete its legality analysis after restarting the builder.")
+                    raise NoVerdict("PKHeX could not complete its legality analysis after restarting the builder.")
 
     def _exchange(self, request):
         proc = self.proc
@@ -153,10 +157,10 @@ class Service:
             proc.wait()
             worker.join(timeout=2)
             self._close()
-            raise BuilderError("PKHeX took too long to check this Pokemon.") from None
+            raise NoVerdict("PKHeX took too long to check this Pokemon.") from None
         if isinstance(reply, Exception):
             self._close()
-            raise BuilderError("The Pokemon builder stopped.") from reply
+            raise NoVerdict("The Pokemon builder stopped.") from reply
         return reply
 
     def species(self, game: str) -> list[dict]:

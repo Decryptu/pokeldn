@@ -1,11 +1,13 @@
 """The GTS between three players' apps, each with its own bank, over a relay that stores events the way
 the measured relays did (docs/online.md, Stored events), with records PKHeX built and checks."""
 import base64
+import contextlib
 import json
 from pathlib import Path
 
 import pytest
 
+from pokeldn import pokemon
 from pokeldn.app import bank
 from pokeldn.app.gts import GtsError, Service
 from pokeldn.online import gts, relays
@@ -319,6 +321,75 @@ def test_an_answer_lost_on_its_way_is_sent_again_when_the_app_opens(world):
     assert banked("bob") == {("sv", 25)}
 
 
+def _no_verdict(monkeypatch, times):
+    """PKHeX stops `times` checks in a row, then answers again. -> the checks left to stop."""
+    left, honest = [times], pokemon.SERVICE.check_bytes
+
+    def check_bytes(game, data, **options):
+        if left[0]:
+            left[0] -= 1
+            raise pokemon.NoVerdict("PKHeX took too long to check this Pokemon.")
+        return honest(game, data, **options)
+    monkeypatch.setattr(pokemon.SERVICE, "check_bytes", check_bytes)
+    return left
+
+
+def _offered(world):
+    """Bob's Eevee waits on Alice's Pikachu, both apps closed."""
+    alice = world["app"]("alice")()
+    alice.deposit(world["receive"]("alice", "sv", 25, 30), gts.Wants(133, "Eevee"))
+    alice.close()
+    bob = world["app"]("bob")()
+    (listing,) = _browse(bob, world["relay"])
+    bob.offer(listing, world["receive"]("bob", "sv", 133, 20))
+    bob.close()
+
+
+def test_an_offer_pkhex_gave_no_verdict_on_is_checked_again(world, monkeypatch):
+    _offered(world)
+    _no_verdict(monkeypatch, 1)
+    alice = world["app"]("alice")()
+    (state,) = alice.mine()
+    assert (state["status"], state["answers"]) == ("active", {})
+    alice.tick()
+    assert world["banked"]("alice") == {("sv", 133)}
+    world["app"]("bob")()
+    assert world["banked"]("bob") == {("sv", 25)}
+
+
+def test_an_offer_pkhex_never_gives_a_verdict_on_is_refused(world, monkeypatch):
+    from pokeldn.app import gts as app_gts
+    _offered(world)
+    left = _no_verdict(monkeypatch, 100)
+    alice = world["app"]("alice")()
+    for _ in range(5):
+        alice.tick()
+    assert left == [100 - app_gts.CHECK_TRIES]
+    world["app"]("bob")()
+    assert world["banked"]("bob") == {("sv", 133)} and alice.mine()[0]["status"] == "active"
+
+
+def test_a_trade_pkhex_gave_no_verdict_on_is_not_lost(world, monkeypatch):
+    # The lister already banked the offer, so handing it back here would leave the listed Pokemon nowhere.
+    _offered(world)
+    world["now"][0] += gts.LIFETIME - DAY
+    world["app"]("alice")().close()                  # answered on the listing's last day
+    world["now"][0] += 2 * DAY                       # the listing has ended; relays still hold the answer
+    left = _no_verdict(monkeypatch, 100)
+    bob = world["app"]("bob")()
+    for _ in range(5):
+        bob.tick()
+    (state,) = bob.mine()
+    assert state["status"] == "waiting" and "took too long" in state["why"]
+    assert world["banked"]("bob") == set()
+    bob.close()
+    left[0] = 0
+    bob = world["app"]("bob")()                      # the relays send the answer again
+    (state,) = bob.mine()
+    assert (state["status"], state["why"]) == ("traded", "")
+    assert world["banked"]("bob") == {("sv", 25)} and world["banked"]("alice") == {("sv", 133)}
+
+
 def test_a_forged_or_foreign_listing_is_not_shown(world):
     relay = world["relay"]
     me = relays.Identity()
@@ -345,6 +416,58 @@ def test_a_deletion_a_relay_missed_is_sent_again_when_the_app_opens(world):
     relay.drop = lambda event: False
     world["app"]("bob")()
     assert offer["event"]["id"] not in relay.events
+
+
+class Killed(BaseException):
+    """The app stops here: nothing in it catches this."""
+
+
+@contextlib.contextmanager
+def _bank_fails(monkeypatch, error):
+    def deposit(*args, **kwargs):
+        raise error
+    with monkeypatch.context() as patch:
+        patch.setattr(bank, "deposit", deposit)
+        yield
+
+
+def _taken_with_no_bank(world, monkeypatch, error):
+    """Alice's app takes Bob's Eevee while each bank write raises `error`."""
+    alice = world["app"]("alice")()
+    alice.deposit(world["receive"]("alice", "sv", 25, 30), gts.Wants(133, "Eevee"))
+    bob = world["app"]("bob")()
+    (listing,) = _browse(bob, world["relay"])
+    bob.offer(listing, world["receive"]("bob", "sv", 133, 20))
+    bob.close()
+    with _bank_fails(monkeypatch, error), contextlib.suppress(Killed):
+        world["relay"].pump()
+    assert world["banked"]("alice") == set() and alice.mine()[0]["status"] == "traded"
+    return alice
+
+
+@pytest.mark.parametrize("error", [OSError(28, "No space left on device"), Killed()], ids=["full disk", "killed"])
+def test_a_taken_offer_is_banked_at_the_next_launch(world, monkeypatch, error):
+    _taken_with_no_bank(world, monkeypatch, error).close()
+    alice = world["app"]("alice")()
+    alice.tick()
+    alice.tick()
+    assert world["banked"]("alice") == {("sv", 133)} and len(bank.entries(alice.bank_dir)) == 1
+    assert "to_bank" not in alice.mine()[0]
+    world["app"]("bob")()
+    assert world["banked"]("bob") == {("sv", 25)}
+
+
+def test_a_taken_offer_not_banked_yet_is_never_cleared(world, monkeypatch):
+    full = OSError(28, "No space left on device")
+    alice = _taken_with_no_bank(world, monkeypatch, full)
+    (state,) = alice.mine()
+    with _bank_fails(monkeypatch, full):
+        alice.forget(state["id"])
+        world["now"][0] += 61 * DAY
+        alice.tick()
+        assert [s["id"] for s in alice.mine()] == [state["id"]]
+    alice.forget(state["id"])
+    assert alice.mine() == [] and world["banked"]("alice") == {("sv", 133)}
 
 
 @pytest.mark.parametrize('field,value', [

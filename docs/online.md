@@ -103,10 +103,16 @@ show only the first requested species and can send an offer that the lister then
 | a listing ends | after 30 days its Pokemon returns; an offer's returns once relays have sent every stored answer one hour after the end |
 | taken down | republished as withdrawn; its Pokemon returns; later offers are refused |
 
+PKHeX giving no verdict (missing, stopped or over its 10 s) refuses nothing by itself: the record is
+checked up to three times a launch. The lister's app then refuses the offer, which returns. The
+offering app keeps waiting and checks again at the next launch, since the lister already traded.
+
 Each listing and offer is a folder in `Documents/pokeldn/GTS` (`POKELDN_DATA/GTS` when set) holding
 `state.json` (secret key, signed events, answers sent) and the record. An answer is written before it
 is published and every live event is resent to each relay that connects. Finished folders are
-deleted after 60 days. A round takes about 30 s.
+deleted after 60 days. A round takes about 30 s. The Pokemon a taken offer brought is written there
+before the answer leaves: when banking it fails or the app stops first, the app banks it later, and
+the folder stays until then.
 
 The relays are those of [Stored events](#stored-events); `POKELDN_GTS_RELAYS` replaces them.
 A modified app can keep an offered Pokemon or list one it does not hold; the SHA-256 shows it only
