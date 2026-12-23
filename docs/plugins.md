@@ -152,6 +152,7 @@ one tool can run several sessions in turn. Stable flags of `bin/frlg_mg_host.py`
 | flag | session |
 |---|---|
 | `--save-backup FILE`, `--save-resume-dir DIR` | the console's save into `FILE` |
+| `--version emerald` with `--save-backup FILE` or `--save-restore FILE` | the same from a console running a streamed Emerald; the restore takes a FireRed or LeafGreen save |
 | `--save-restore-emerald FILE` | an Emerald save beside the console's newest one, for the ROM transfer that follows in the same launch |
 | `--rom-transfer ROM`, `--rom-base ROM` or `none`, `--block-repeat N`, `--inter-block-gap-frames N` | a ROM into the running game ([The ROM transfer](rse_switch_build.md#the-rom-transfer)) |
 

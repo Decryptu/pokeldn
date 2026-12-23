@@ -83,7 +83,7 @@ one `emerald` variant serves every Emerald cartridge.
 A compiled preset becomes a file with `pokeldn.gifts.save(PATH, pokeldn.rse.gift_builder.compile(PRESET[key].state))`;
 an event preset exports with `--export-gift PATH`. An Emerald gift file has one variant, `emerald`
 ([Mystery Gift files](gifts.md)), holding `card`, `ram_script` and an optional `mevent`. Native code,
-save backup, Wonder News, the questionnaire and FireRed's other presets are refused for Emerald.
+Wonder News, the questionnaire and FireRed's other presets are refused for Emerald.
 
 ## Unresolved
 

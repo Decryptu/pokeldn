@@ -78,7 +78,9 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
     payload_group.add_argument(
         "--save-restore", metavar="FILE",
         help=("write the .sav FILE onto the console: beside its newest save, every sector read "
-              "back, then the game loads it and saves; anything short of that keeps the old save"))
+              "back, then the game loads it and saves; anything short of that keeps the old save. "
+              "With --version emerald, for a console running a streamed Emerald: a FireRed or LeafGreen "
+              ".sav goes beside Emerald's own [docs/rse_switch_build.md, Returning to FireRed]"))
     payload_group.add_argument(
         "--save-restore-emerald", metavar="FILE",
         help=("write the Emerald .sav FILE beside the console's newest save and stop there, for an "
@@ -90,7 +92,7 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "tools/frlg/bad_apple.py) into 0x08F40000 and bind Mom's RAM script in one Mystery Gift session"))
     payload_group.add_argument(
         "--kanto3d", nargs="?", const="default", default=None, metavar="PAYLOAD",
-        help=("write Kanto 3D (bundled 58 KiB by default: tilted field, first person, flyover; or a .pk3d from "
+        help=("write Kanto 3D (bundled 75 KiB by default: tilted field, first person, flyover; or a .pk3d from "
               "tools/frlg/kanto3d.py) into 0x08F40000, install its resident hook, and bind Mom"))
     payload_group.add_argument(
         "--roamers", action="store_true",
@@ -692,7 +694,11 @@ def build_run_config(parser, args):
     if args.version in ("ruby", "sapphire"):
         parser.error("Ruby and Sapphire have no Mystery Gift menu, only the e-Reader's Mystery "
                      "Event (docs/rse.md)")
-    if emerald and not args.gift_file and (args.news is not None or args.buffer_script is not None
+    save_session = args.save_backup or args.save_restore
+    if emerald and args.save_restore_emerald:
+        parser.error("--save-restore-emerald runs from FireRed or LeafGreen; under Emerald, --save-restore puts "
+                     "a FireRed save back")
+    if emerald and not args.gift_file and not save_session and (args.news is not None or args.buffer_script is not None
                                            or args.gift != wonder_card_events.GIFT_EVENT_POKEMON):
         parser.error("an Emerald console takes an Emerald --gift-file or --gift event-pokemon; the "
                      "other presets, news and console code are FireRed's (docs/rse.md, Mystery Gift)")
@@ -884,7 +890,7 @@ def build_run_config(parser, args):
             phrase = (None if args.questionnaire is None
                       else easychat.parse_phrase(args.questionnaire))
             definition = _event_definition(parser, args) or _hunt_definition(parser, args)
-            if emerald:
+            if emerald and not save_session:
                 if phrase is not None or args.denied_message is not None:
                     parser.error("--questionnaire gates a FireRed session; an Emerald session sends "
                                  "no questionnaire check")
@@ -1144,7 +1150,8 @@ def _rom_session(parser, args, config):
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         parser.error(f"--rom-transfer: {exc}")
     app = RomTransferHostApplication(
-        config, image=image, live=live, boot=not args.rom_no_boot, base=base,
+        config, image=image, live=live, back=None if args.rom_live else rom_transfer.return_blocks(),
+        boot=not args.rom_no_boot, base=base,
         patch_librfu=not args.rom_homebrew,
         transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))

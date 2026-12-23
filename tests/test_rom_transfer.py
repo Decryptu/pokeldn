@@ -337,6 +337,39 @@ def test_more_live_blocks_than_english_firered_has_still_decode_and_boot():
     assert rom_of(client) == new_copy.ljust(len(rom_of(client)), b"\xff")
 
 
+def test_a_cut_stream_leaves_the_way_back_to_mystery_gift_and_the_next_one_finishes():
+    """The blocks the title and menus read stay the cartridge's own until the boot, wherever the cut falls."""
+    back = {"BPRF": {7, 8, 41}}
+    seen = []
+    first = rom_transfer.RomTransferServer(NEW, live={"BPRF": LIVE}, back=back, base=OLD, encoder_process=False,
+                                           progress=lambda d, n: seen.append(d))
+    client = run(first, OLD, stop=lambda: bool(seen) and seen[-1] >= 20)
+    rom = rom_of(client)
+    old = OLD.ljust(len(rom), b"\xff")
+    assert first.outcome is None and first.comes_back
+    for n in LIVE | back["BPRF"]:
+        assert rom[n * 4096:(n + 1) * 4096] == old[n * 4096:(n + 1) * 4096], n
+    second = rom_transfer.RomTransferServer(NEW, live={"BPRF": LIVE}, back=back, base=OLD, encoder_process=False)
+    client = run(second, rom)
+    assert second.outcome == "booted" and client.rebooted
+    assert rom_of(client) == NEW_COPY.ljust(len(rom), b"\xff")
+
+
+@pytest.mark.parametrize("code", sorted(rom_transfer.live_blocks()))
+def test_every_cartridge_stages_its_way_back_beside_emerald(code):
+    blocks = 3645                                            # the Emerald Switch build
+    moved = set(rom_transfer.live_blocks()[code]) | set(rom_transfer.return_blocks()[code])
+    staged = [n for n in moved if n < blocks]
+    assert len(staged) <= rom_transfer.MAX_STAGED
+    rom_transfer.staging_start(len(staged), blocks, moved | rom_transfer.RESERVED)
+
+
+def test_an_image_with_no_room_for_the_way_back_keeps_the_live_blocks_alone():
+    server = rom_transfer.RomTransferServer(NEW, live=LIVE, back={"BPRF": range(rom_transfer.BLOCKS)})
+    server._keep_the_way_back("BPRF")
+    assert server.live == LIVE and not server.comes_back
+
+
 def test_a_block_of_zeros_over_a_block_of_ff_is_written():
     """French FireRed's copy holds 0xFF where Emerald holds zeros; a survey hash that XORs the words
     gave both 0, and the host skipped the block as already written."""

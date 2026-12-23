@@ -103,6 +103,7 @@ FLASH_SECTOR_SIZE = 0x1000
 # 0x48 writes a sector; 0x56 writes and then voids the destination's signature at +0xFF8.
 SWI_WRITE_SECTOR = 0x48
 SWI_SOFT_RESET = 0x00
+SWI_FINISH_SAVE = 0x4C           # svc_FinishSave: the flash image goes to storage
 CARTRIDGE_SIZE = 0x01000000
 SWI_REPLACE_SECTOR = 0x56
 SECTOR_SIGNATURE_OFFSET_IN_SECTOR = 0xFF8
@@ -2823,6 +2824,7 @@ class _Machine:
                     self._on_flash_store, None)
         self.flash_writes = []          # (number, sector, source, accepted, why)
         self.rom_writes = []            # (ROM copy block n, source): swi 0x48 through the ROM fold
+        self.stored = None              # the chip as the last swi 0x4C put it in storage
         self.soft_resets = 0            # swi 0x00: the console reboots into 0x08000000
         self.flash_reads = []           # (sector, offset, dest, length)
         self.bkpts = []                 # the immediate of each bkpt executed
@@ -2954,6 +2956,9 @@ class _Machine:
         if number == SWI_SOFT_RESET:
             self.soft_resets += 1
             uc.emu_stop()
+            return
+        if number == SWI_FINISH_SAVE:
+            self.stored = bytes(self.flash)
             return
         if number not in (SWI_WRITE_SECTOR, SWI_REPLACE_SECTOR):
             return

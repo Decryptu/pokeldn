@@ -2,6 +2,7 @@
 chip and memory persist through the session and whose payloads run under unicorn
 [docs/frlg_gift.md, Save backup and restore]."""
 
+import dataclasses
 import pathlib
 import random
 
@@ -169,6 +170,97 @@ def test_a_second_emerald_save_replaces_the_emerald_copy_and_keeps_the_firered_o
     after = client.flash
     assert sav.describe(after).newest.counter == 205
     assert sav.emerald_first(after) == emerald_slot * 14 and sav.footer(after, emerald_slot * 14)[3] == 206
+
+
+# The emulated console's memory layout: FireRed's, with gSaveCounter where Emerald keeps it.
+EMERALD_BUILD = dataclasses.replace(builds.BUILDS["BPRE"], save_counter=rse_constants.SWITCH_EMERALD.save_counter)
+
+
+def emerald_session(server, flash, counter, software_version=0x0A):
+    """The console runs the Emerald Switch build, its gSaveCounter at `counter`."""
+    host, _ = session(server, flash)
+    return host, mg_client.MysteryGiftClientEngine(
+        linkplayer.LinkPlayer(name="MAY", version=linkplayer.VERSION_EMERALD), game_code=b"BPEE", flash=flash,
+        software_version=software_version, build=EMERALD_BUILD,
+        rom_stubs={EMERALD_BUILD.save_counter: counter.to_bytes(4, "little")})
+
+
+def with_emerald_copy(chip, slot, counter):
+    """`chip` with a whole Emerald copy in `slot` at `counter`."""
+    chip, emerald = bytearray(chip), synthetic_save(counter, seed=21, name="MAY", layout="emerald")
+    source = sav.emerald_first(emerald) * sav.SECTOR_SIZE
+    chip[slot * 14 * 4096:(slot + 1) * 14 * 4096] = emerald[source:source + 14 * 4096]
+    for n in range(slot * 14, (slot + 1) * 14):
+        chip[n * 4096 + 0xFFC:(n + 1) * 4096] = counter.to_bytes(4, "little")
+    return bytes(chip)
+
+
+@pytest.mark.parametrize("both_slots, firered, emerald", [
+    (False, 205, 206),          # FireRed's copy still on the chip, Emerald's the newest
+    (False, 205, 204),          # FireRed's the newest: Emerald's copy still stays
+    (True, 0, 206),             # Emerald saved over FireRed's copy: FireRed offers NEW GAME only
+])
+def test_a_firered_save_goes_back_from_emerald_and_the_chip_is_stored(both_slots, firered, emerald):
+    wanted = synthetic_save(1377, seed=4, name="MISTY")
+    slot = emerald % 2
+    if both_slots:
+        chip = with_emerald_copy(with_emerald_copy(b"\xff" * sav.SAVE_SIZE, slot, emerald), 1 - slot, emerald - 1)
+        assert not sav.describe(chip).sound
+    else:
+        chip = with_emerald_copy(synthetic_save(firered, seed=3), slot, emerald)
+        assert sav.describe(chip).newest.counter == firered
+    server = save_transfer.SaveRestoreServer(wanted, under_emerald=True)
+    host, client = emerald_session(server, chip, emerald)
+    assert drive(host, client)
+    assert server.outcome == "put-back" and client.machine.loads == []
+    assert client.result == mg_script.CLI_MSG_BUFFER_FAILURE           # Emerald saves nothing after it
+    after = client.machine.stored                                      # what the next launch reads
+    assert after == client.flash
+    assert loaded_blocks(after)[1] == loaded_blocks(wanted)[1] and sav.trainer(after)["name"] == "MISTY"
+    kept = slice(slot * 14 * 4096, (slot + 1) * 14 * 4096)
+    assert after[kept] == chip[kept] and sav.emerald_first(after) == slot * 14
+
+
+def test_a_restore_under_emerald_cut_short_stores_nothing():
+    chip = with_emerald_copy(synthetic_save(205, seed=3), 0, 206)
+    reports = []
+    server = save_transfer.SaveRestoreServer(synthetic_save(1377, seed=4), under_emerald=True,
+                                             progress=lambda d, n: reports.append(d))
+    host, client = emerald_session(server, chip, 206)
+    assert not drive(host, client, stop=lambda: bool(reports) and reports[-1] >= 8)
+    assert client.machine.stored is None
+
+
+def test_a_backup_runs_under_emerald_too():
+    chip = with_emerald_copy(synthetic_save(205, seed=3), 0, 206)
+    server = save_transfer.SaveBackupServer(under_emerald=True)
+    host, client = emerald_session(server, chip, 206)
+    assert drive(host, client)
+    assert server.save == chip and client.flash == chip and client.machine.stored is None
+
+
+@pytest.mark.parametrize("under_emerald, game", [(True, "firered"), (False, "emerald"), (True, "another emerald")])
+def test_a_save_session_for_the_other_game_touches_nothing(under_emerald, game):
+    chip = synthetic_save(205, seed=3)
+    server = save_transfer.SaveRestoreServer(synthetic_save(8, seed=8), under_emerald=under_emerald)
+    host, client = (session(server, chip, b"BPRE") if game == "firered"
+                    else emerald_session(server, chip, 206, 0x0A if game == "emerald" else 0))
+    assert drive(host, client)
+    assert server.outcome == "refused" and client.buffer_scripts == [] and client.flash == chip
+
+
+@pytest.mark.parametrize("code", ["BPRE", "BPGE", "BPRF", "BPGF", "BPRD", "BPGD", "BPRI", "BPGI", "BPRS", "BPGS"])
+def test_the_emerald_addresses_are_the_ones_in_each_switch_build(code):
+    """GetRfuSendQueueLength's literals, and gSaveCounter from the linker's map."""
+    rom = pathlib.Path.home() / "pokeemerald_switch" / f"pokeemerald_switch_{code}.gba"
+    if not rom.exists():
+        pytest.skip(f"{rom} is not on this machine")
+    build, data = rse_constants.SWITCH_EMERALD, rom.read_bytes()
+    reader = bytes.fromhex("024803494018007870470000")
+    assert data[0xAC:0xB0] == build.game_code.encode() and data[0xBC] == build.software_version
+    assert data.count(reader + (build.rfu_send_queue - 0xC1A).to_bytes(4, "little") + (0xC1A).to_bytes(4, "little")) == 1
+    [line] = [text for text in rom.with_suffix(".map").read_text().splitlines() if " gSaveCounter = ." in text]
+    assert int(line.split()[0], 16) == build.save_counter
 
 
 def test_a_firered_copy_is_never_taken_for_the_emerald_save_in_a_console_backup():

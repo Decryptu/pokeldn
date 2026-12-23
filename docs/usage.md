@@ -92,6 +92,9 @@ unfinished restore leaves the save as it was ([details](frlg_gift.md#save-backup
 ./.venv/bin/python -u bin/frlg_mg_host.py --live --save-restore backup.sav
 ```
 
+On a console running a streamed Emerald both take `--version emerald`; the restore then puts a FireRed or
+LeafGreen save back ([Returning to FireRed](rse_switch_build.md#returning-to-firered)).
+
 ### Console save
 
 `save-dump` reads the live save; `flash-patch` rewrites named bytes of one sector with its checksum

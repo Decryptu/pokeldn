@@ -26,7 +26,9 @@ COUNT_LIMIT = 1_000_000     # past the session's own limit: this tool measures a
 def stream(image, base, code, console=b""):
     """-> (the copy's bytes with decoder and order table written, emission order, [lz_messages]).
     `console`: what the copy holds when the host has no `base`."""
-    server = rt.RomTransferServer(image, live=rt.live_blocks()[code], base=base, encoder_process=False)
+    server = rt.RomTransferServer(image, live=rt.live_blocks()[code], back=rt.return_blocks(), base=base,
+                                  encoder_process=False)
+    server._keep_the_way_back(code)
     server.blocks, server.hashes = server._patched(server._raw, server._raw_hashes, code)
     if server.base:
         server.base, server._base_patched_hashes = server._patched(server.base, server._base_hashes, code)

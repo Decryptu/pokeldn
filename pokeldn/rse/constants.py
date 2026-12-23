@@ -1,6 +1,8 @@
 """Emerald's numbers where they differ from FireRed's, from pret/pokeemerald (docs/rse.md). Every
 value is the GBA English build's; the Switch build is unreleased."""
 
+from dataclasses import dataclass
+
 from pokeldn.frlg.gift.gift_composer import GameRules
 
 # Game codes, by their first three letters [docs/frlg_rom.md, The play report]. The fourth is the
@@ -96,6 +98,21 @@ HOENN_DEX = (
     170, 171, 370, 116, 117, 230, 371, 372, 373, 374, 375, 376, 377, 378, 379,
     380, 381, 382, 383, 384, 385, 386,
 )
+
+
+@dataclass(frozen=True)
+class SwitchEmerald:
+    """What a save payload reads in the Emerald Switch build, at the same addresses in all ten
+    cartridges' builds [docs/rse_switch_build.md, Returning to FireRed]."""
+    game_code: str = "BPEE"
+    name: str = "Emerald, Switch build"
+    language: str = "english"
+    software_version: int = 0x0A            # the header's revision; no cartridge of Emerald has it
+    save_counter: int = 0x03006320          # &gSaveCounter
+    rfu_send_queue: int = 0x03005D3A        # &gRfu.sendQueue.count [link_rfu_2.c:3115]
+
+
+SWITCH_EMERALD = SwitchEmerald()
 
 
 def refuses_offer(console_progress_flags, species, is_egg):

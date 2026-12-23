@@ -34,6 +34,12 @@ REVISION 1, applied to Emerald's copies of the same files.
   ([The breakpoint hooks](frlg_rom.md#the-breakpoint-hooks)). `ld_script_switch.ld` places
   `librfu_sio32id.o` and `librfu_intr.o` (`+0x30C`) in a `sloop_rfu` section at the cartridge's
   address; the code bytes are FireRed's apart from literal pointers and `bl` offsets.
+- **The STWI status pointer.** The application reads `&gSTWIStatus` from the cartridge it loaded at launch
+  (the literal of `IntrSIO32 + 0x314`) and uses it for the whole launch: `0x030030E0` on English FireRed
+  and LeafGreen, `0x03003030` on the other eight. Emerald's is `0x03007988`. Emerald loaded at launch
+  works as it is; a streamed one has to keep the cartridge's address, or Friend and Wireless
+  Communication end on a black screen (`CB2_PrintErrorMessage`) and the host never gets a LinkPlayer
+  block. The Emerald swap plugin moves the build's references before it streams.
 
 | cartridge | `librfu_sio32id.o` | | cartridge | `librfu_sio32id.o` |
 |---|---|---|---|---|
@@ -193,7 +199,8 @@ BPRE build against 3,350,357 from the cartridge in the same encoder and 11,842,7
 
 The decoder's own load is ruled out: the whole BPRE stream under unicorn
 (`tools/rse/rom_stream_cost.py`) peaks at 102,765 instructions a call and no message outlasts its
-quiet frames.
+quiet frames. With `--rom-base none` the same run is 6349 messages, 0 failed blocks and 99,562 instructions
+at the most.
 
 An Emerald save goes in before the stream, in the same application launch, with
 `--save-restore-emerald FILE`. It writes the file's newest Emerald copy beside the running game's own
@@ -271,28 +278,32 @@ game to find FireRed's slot: an Emerald copy can hold the chip's highest counter
 
 ### Returning to FireRed
 
-A relaunch of the application reloads FireRed from RomFS, but the save file may still hold Emerald's
-sectors. FireRed then prints "The save file is corrupted." / "The previous save file will be loaded."
-and takes the other slot when it is whole; when neither slot is whole it offers NEW GAME only, and
-no Mystery Gift session can reach the console.
+A relaunch of the application reloads FireRed from RomFS. FireRed loads its own copy when the chip still
+has one ([The FireRed copy](#the-firered-copy)); with Emerald in both slots it offers NEW GAME only, and no
+Mystery Gift session can reach the console until a new game has unlocked the menu again.
 
-If the console is still running Emerald, `tools/rse/emerald_save_restore.py` runs a save restore from
-Emerald's Mystery Gift. It builds `asm/save-restore.s` with a FinishSave stub: `swi 0x4C` commits the
-whole 128 KiB flash image to `save:/`, and the stub returns 0 instead of `SAVE_STATUS_OK`, so the
-Mystery Gift menu ends on a failure and the running game does not save over the restored image. The
-payload reads Emerald's `gSaveCounter` (0x03006320 in the BPRE and BPRF builds), and the host
-advertises as Emerald. Measured on the emulated French FireRed: a VBlank hook wrote sector 30 with
-`0x5A` through `swi 0x48`, then called `swi 0x4C`; the save file changed and sector 30 read `0x5A`,
-while the same write without `0x4C` stayed in the in-memory flash image. On the retail English
-FireRed Lite running the Emerald BPRE build, the Emerald build's Mystery Gift -> Wonder Cards ->
-Friend screen went black: the console associated with the host's Wi-Fi but never sent its LinkPlayer
-block, so the retail FinishSave path is unverified.
+From inside Emerald both save sessions run with `--version emerald`:
 
-The console is now back on FireRed with a fresh save. The old save is
-`scratchpad/lite/lite_backup.sav` (GURVAN, TID 57189, SID 58811, 156h30m). Once Mystery Gift is
-unlocked on FireRed, the ordinary restore writes, loads and saves it:
+    bin/frlg_mg_host.py --live --version emerald --save-backup FILE
+    bin/frlg_mg_host.py --live --version emerald --save-restore FIRERED.sav
 
-    bin/frlg_mg_host.py --save-restore scratchpad/lite/lite_backup.sav --live ...
+- The restore writes the file's FireRed copy into the slot beside Emerald's own, by Emerald's
+  `gSaveCounter` (`0x03006320`), and reads every sector back.
+- In `LoadGameSave`'s place the payload runs `swi 0x4C`, which puts the whole chip in storage
+  (`save_transfer.restore_code_under_emerald`). The session ends on `CLI_MSG_BUFFER_FAILURE`, so Emerald
+  does not save after it. The player then closes the game.
+- A session cut short stores nothing: the chip in memory is lost with the launch, and the console keeps the
+  saves it had, unless Emerald saves first.
+- The backup waits on Emerald's `gRfu.sendQueue.count` (`0x03005D3A`).
+- Both addresses are the same in the ten cartridges' builds. An Emerald whose header revision is not
+  `0x0A` is refused.
+
+On an emulated console (English FireRed) with Emerald in both slots, where FireRed offered NEW GAME only,
+the restore wrote 19 sectors in 4 min 45 s and the console printed "Your FireRed save is back. Close the
+game now.". The stored chip held FireRed's copy in slot 14 at counter 49 and Emerald's own, unchanged, in
+slot 0 at counter 48. After a relaunch FireRed printed that the save file is corrupted, then showed CONTINUE
+on the restored save and MYSTERY GIFT. An earlier run, ended at 12 sectors by a crash of the emulator's
+graphics driver, had stored nothing.
 
 ### The ROM image
 
@@ -374,6 +385,32 @@ each cartridge), and the method run on BPRE gives back its 157 blocks.
 | BPRD | 210 | | BPGD | 210 |
 | BPRI | 209 | | BPGI | 209 |
 | BPRS | 211 | | BPGS | 211 |
+
+### The way back after a cut stream
+
+After a link error the console prints "Communication error", and A soft-resets into whatever the ROM copy
+holds. The blocks that lead back to Mystery Gift (`pokeldn/frlg/data/rom_return_blocks.json`) are staged
+with the live ones, so the cartridge comes back by itself wherever the cut fell, and the next session
+resumes. An image that leaves no room for them stages the live blocks alone.
+
+`tools/rse/return_blocks.py` measures them in mGBA on each cartridge: every block the CPU, a DMA or the
+BIOS reads over the link error screen, a boot, the whole intro and title, the main menu, its corrupted-save
+message, and Mystery Gift down to Friend with no Wonder Card and with each of the eight card designs.
+
+| cartridge | staged, live and way back | | cartridge | staged |
+|---|---|---|---|---|
+| BPRE | 275 | | BPGE | 306 |
+| BPRF | 315 | | BPGF | 318 |
+| BPRD | 320 | | BPGD | 319 |
+| BPRI | 316 | | BPGI | 312 |
+| BPRS | 318 | | BPGS | 316 |
+
+On an emulated English FireRed whose save holds Emerald's copy, with 3367 of 3645 blocks already Emerald's
+and the host killed, A on the error screen went through the intro to the title and Mystery Gift. The next
+session found the 3367 blocks, wrote the rest and booted; 3645 of 3645 blocks were right, and Emerald
+received a Wonder Card. An emulated French FireRed did the same with 3327. The blocks were put in the copy
+by memory writes, not streamed. Staging the way back also shortens the BPRE stream, from 3,400,779 to
+3,255,228 bytes with the message headers: more of the cartridge is still there to copy from.
 
 The decoder's live table (`asm/rom-lzma.c` `live[336]`) holds one entry per staging block; its state
 ends below `0x02020000`, the end of `gDecompressionBuffer`. The Japanese cartridges are refused.
@@ -478,12 +515,8 @@ Under unicorn, `RtcGetRawInfo` from the built ROM returned the expected date at 
 
 - A retail console has run only the build before [The FireRed copy](#the-firered-copy). On it FireRed's
   copy does not survive an Emerald save.
-- The retail Emerald build's Mystery Gift -> Wonder Cards -> Friend screen goes black before the
-  LinkPlayer block ([Returning to FireRed](#returning-to-firered)); the FinishSave restore has not
-  run on retail.
-- The live blocks of the error path. After a link error 2816 blocks into an emulated stream, A on
-  the error screen gave a black screen: the way back to the title runs from overwritten blocks, so a
-  cut stream restarts from a relaunch.
+- The two save sessions under Emerald on a retail console.
 - What turns a logging stall into a link error. Forced stops of the same length caused none.
-- A console session on a cartridge other than BPRE; their live blocks are carried by code matching.
+- A session on a retail cartridge other than English FireRed and LeafGreen, and on an emulated one other
+  than English and French FireRed; the live blocks of the others are carried by code matching.
 - A build for the Japanese cartridges.

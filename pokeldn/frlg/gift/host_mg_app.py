@@ -546,8 +546,9 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
 
     ACTIVITY_NOUN = "ROM transfer"
 
-    def __init__(self, config, *, image, live, boot=True, base=None, patch_librfu=True, **kwargs):
+    def __init__(self, config, *, image, live, back=None, boot=True, base=None, patch_librfu=True, **kwargs):
         super().__init__(config, **kwargs)
+        self.back = back
         self.image, self.live, self.boot, self.base = image, live, boot, base
         self.patch_librfu = patch_librfu
         self._shown = -1
@@ -565,7 +566,7 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
     def _build_engine(self, link_player, timing):
         from pokeldn.frlg.gift import rom_transfer
         server = rom_transfer.RomTransferServer(
-            self.image, live=self.live, boot=self.boot, base=self.base, patch_librfu=self.patch_librfu,
+            self.image, live=self.live, back=self.back, boot=self.boot, base=self.base, patch_librfu=self.patch_librfu,
             progress=self._progress, log=self.log,
             expect_console=getattr(self.config, "expect_console", None))
         return HostMysteryGiftEngine(server=server, link_player=link_player,
@@ -593,7 +594,9 @@ class RomTransferHostApplication(MysteryGiftHostApplication):
                               "blocks already there, until the game is relaunched.",
                "refused": "Nothing was written: see the log for why."}.get(
             outcome, "The link dropped. Starting again goes on from the blocks already written, "
-                     "until the game is relaunched."))
+                     "until the game is relaunched."
+                     + (" On an error screen, press A to get back to the title."
+                        if getattr(getattr(engine, "server", None), "comes_back", False) else "")))
         return self.delivery_succeeded
 
 
@@ -819,6 +822,7 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
     def __init__(self, config, *, backup=None, restore=None, resume_dir=None, emerald=False, **kwargs):
         super().__init__(config, **kwargs)
         self.emerald = emerald
+        self.under_emerald = config.profile.version == "emerald"
         if (backup is None) == (restore is None):
             raise ValueError("a save session either backs up or restores")
         self.backup_path, self.restore_path, self.resume_dir = backup, restore, resume_dir
@@ -841,7 +845,7 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
     def _build_engine(self, link_player, timing):
         from pokeldn.frlg.gift import save_transfer
         common = dict(expect_console=getattr(self.config, "expect_console", None),
-                      progress=self._progress, log=self.log)
+                      under_emerald=self.under_emerald, progress=self._progress, log=self.log)
         if self.backup_path:
             server = save_transfer.SaveBackupServer(resume_dir=self.resume_dir, **common)
         else:
@@ -859,6 +863,9 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
         elif self.emerald:
             self.info(f"Emerald save: {self.restore_path} goes beside the console's newest save, every "
                       "sector is read back, and the game does not load it.")
+        elif self.under_emerald:
+            self.info(f"FireRed save: {self.restore_path} goes beside Emerald's save, every sector is read "
+                      "back, then the console stores both. Do not save in Emerald afterwards: close the game.")
         else:
             self.info(f"Save restore: {self.restore_path} goes beside the console's newest save, "
                       "every sector is read back, then the game loads it and saves. Until then the "
@@ -881,7 +888,7 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
             from pokeldn.frlg.gift import save_transfer
             save_transfer.write_backup(self.backup_path, server)
             print(f"[save] wrote {self.backup_path}", flush=True)
-        self.delivery_succeeded = outcome in ("backed-up", "restored", "written")
+        self.delivery_succeeded = outcome in ("backed-up", "restored", "written", "put-back")
         if outcome == "backed-up":
             show_done("backup")
             print("Save backed up. The console showed our message and kept its save as it was.")
@@ -892,10 +899,18 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
             print("Save restored. Let the console finish saving; CONTINUE then loads it.")
         elif outcome == "written":
             print("Emerald save written. Run the ROM transfer in this same launch or the next one.")
+        elif outcome == "put-back":
+            show_done("restore")
+            print("The FireRed save is back on the console. Close the game now: FireRed loads it at the next launch.")
+        elif outcome == "not-restored" and self.under_emerald:
+            print("Not written. Do not save in Emerald: run this again, or close the game to keep the saves it had.")
         elif outcome == "not-restored":
             print("Not restored: the console keeps the save it had.")
         elif outcome == "refused":
             print("Nothing was read or written: see the log for why.")
+        elif self.under_emerald and self.restore_path:
+            print("The link dropped before the save was back. Do not save in Emerald: run this again, or close "
+                  "the game to keep the saves it had.")
         elif self.backup_path and self.resume_dir:
             print("The link dropped before the backup was done. Start it again: it goes on from "
                   "where it stopped.")

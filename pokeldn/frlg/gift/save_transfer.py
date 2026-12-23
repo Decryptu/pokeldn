@@ -19,6 +19,7 @@ from pokeldn.frlg.gift.mystery_gift import (
 from pokeldn.frlg.rom import builds
 from pokeldn.frlg.rom.buffer_payloads import PAYLOADS
 from pokeldn.frlg.save import sav
+from pokeldn.rse.constants import SWITCH_EMERALD
 
 C = mg_script
 BACKUP, RESTORE = "save-backup", "save-restore"
@@ -36,10 +37,15 @@ SAVE_STATUS_OK = 1                     # LoadGameSave's SAVE_STATUS_OK [include/
 BACKUP_FIRST, BACKUP_SEND_QUEUE = 0x004, 0x008
 RESTORE_LOAD_GAME_SAVE = 0x008
 RESTORE_SAVE_COUNTER = 0x00C            # asm/save-restore.s 0x00C: &gSaveCounter
+RESTORE_SIZE_FROM_END = 28              # asm/save-restore.s: the `size` word install copies by
+# In LoadGameSave's place under Emerald: swi 0x4C stores the chip; movs r0, #1; bx lr; nop.
+FINISH_SAVE_STUB = bytes.fromhex("4cdf 0120 7047 c046")
 
 BACKED_UP = _encode_message("Your save was copied to\nthe computer.", None)
 RESTORED = _encode_message("The save from the computer\nis in. Saving it now.", None)
 NOT_RESTORED = _encode_message("The save could not be written.\nNothing was saved.", None)
+FIRERED_BACK = _encode_message("Your FireRed save is back.\nClose the game now.", None)
+FIRERED_NOT_BACK = _encode_message("The save could not be written.\nDo not save. Try it again.", None)
 EMERALD_WRITTEN = _encode_message("The Emerald save is written.\nThis game keeps its own.", None)
 REFUSED = _encode_message("This save is for another\ncartridge. Nothing changed.", None)
 
@@ -56,6 +62,19 @@ def restore_code(build):
     code[RESTORE_LOAD_GAME_SAVE:RESTORE_LOAD_GAME_SAVE + 4] = (build.load_game_save | 1).to_bytes(4, "little")
     code[RESTORE_SAVE_COUNTER:RESTORE_SAVE_COUNTER + 4] = build.save_counter.to_bytes(4, "little")
     return bytes(code)
+
+
+def restore_code_under_emerald():
+    """The restore payload for a console running the Emerald Switch build. Emerald's LoadGameSave would
+    take the new copy for no save at all, so the last step stores the chip instead."""
+    code = bytearray(PAYLOADS[RESTORE][0])
+    size, at = len(code), len(code) - RESTORE_SIZE_FROM_END
+    if int.from_bytes(code[at:at + 4], "little") != size:
+        raise MysteryGiftServerError("asm/save-restore.s moved its size word")
+    code[at:at + 4] = (size + len(FINISH_SAVE_STUB)).to_bytes(4, "little")
+    code[RESTORE_LOAD_GAME_SAVE:RESTORE_LOAD_GAME_SAVE + 4] = (RESIDENT + size | 1).to_bytes(4, "little")
+    code[RESTORE_SAVE_COUNTER:RESTORE_SAVE_COUNTER + 4] = SWITCH_EMERALD.save_counter.to_bytes(4, "little")
+    return bytes(code) + FINISH_SAVE_STUB
 
 
 def _branch_word():
@@ -134,7 +153,8 @@ class _Server:
 
     place = None                       # what starts the gift: a thing of places.PLACES, or the gift's person
 
-    def __init__(self, *, expect_console=None, progress=None, log=lambda *a: None):
+    def __init__(self, *, expect_console=None, under_emerald=False, progress=None, log=lambda *a: None):
+        self.under_emerald = under_emerald      # the console runs the Emerald Switch build
         self.expect_console = None if expect_console is None else str(expect_console).lower()
         self.progress = progress or (lambda done, total: None)
         self.log = log
@@ -189,6 +209,13 @@ class _Server:
         elif self.expect_console and self.game_data.version_name.lower() != self.expect_console:
             refusal = f"this run is for {self.expect_console} and the console runs " \
                       f"{self.game_data.version_name}"
+        elif self.under_emerald != self.game_data.is_emerald:
+            refusal = "this run is for " + ("a console running Emerald" if self.under_emerald
+                                            else "FireRed or LeafGreen; for Emerald use --version emerald")
+        elif self.under_emerald:
+            self.build = SWITCH_EMERALD
+            if self.game_data.software_version != SWITCH_EMERALD.software_version:
+                refusal = f"this Emerald is revision {self.game_data.software_version}, not the Switch build"
         else:
             try:
                 self.build = builds.for_game_code(self.game_data.game_code)
@@ -298,7 +325,11 @@ class SaveBackupServer(_Server):
 
 class SaveRestoreServer(_Server):
     """Write `save` beside the chip's newest copy, check each sector, then load it; the success
-    message makes the game save it [docs/frlg_gift.md, Save backup and restore]."""
+    message makes the game save it [docs/frlg_gift.md, Save backup and restore].
+
+    `emerald`: `save` is Emerald's and FireRed runs. `under_emerald`: `save` is FireRed's and Emerald
+    runs; the copy goes beside Emerald's own and the chip is stored with no save by the game
+    [docs/rse_switch_build.md, Returning to FireRed]."""
 
     def __init__(self, save, *, emerald=False, **kwargs):
         self.save = sav.normalize(save)
@@ -324,12 +355,14 @@ class SaveRestoreServer(_Server):
             yield from self._finished()
 
         yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*_reporting(MG_LINKID_RAM_SCRIPT)))
-        yield self.send(MG_LINKID_RAM_SCRIPT, restore_code(build))
+        yield self.send(MG_LINKID_RAM_SCRIPT,
+                        restore_code_under_emerald() if self.under_emerald else restore_code(build))
         footers = yield ("recv", MG_LINKID_RESPONSE)
         newest = sav.chip_newest(footers)
         self.info("The chip's newest copy is " + (f"slot {newest[0]}, counter {newest[1]}"
                                                   if newest else "missing") + ".")
-        plan = sav.sectors_to_write(self.save, footers, first, keep_game_copy=self.emerald)
+        plan = sav.sectors_to_write(self.save, footers, first,
+                                    keep_game_copy=self.emerald or self.under_emerald)
         self.progress(0, len(plan))
         written = 0
         for batch in restore_batches(plan):
@@ -344,9 +377,11 @@ class SaveRestoreServer(_Server):
             if failed:
                 self.failed = failed
                 self.outcome = "not-restored"
-                self.info(f"A sector did not write (fail mask 0x{failed:08X}); the game keeps the save "
-                          "it had.")
-                yield from self._end(NOT_RESTORED, False, SVR_MSG_NOTHING_SENT)
+                self.info(f"A sector did not write (fail mask 0x{failed:08X}); "
+                          + ("the console's storage is unchanged as long as Emerald does not save."
+                             if self.under_emerald else "the game keeps the save it had."))
+                yield from self._end(FIRERED_NOT_BACK if self.under_emerald else NOT_RESTORED,
+                                     False, SVR_MSG_NOTHING_SENT)
                 yield from self._finished()
         if self.emerald:
             # FireRed's load fails on Emerald's checksums and its save would destroy the copy.
@@ -360,7 +395,13 @@ class SaveRestoreServer(_Server):
         status = yield ("recv", MG_LINKID_RESPONSE)
         self.failed = int.from_bytes(status[:4], "little") if len(status) >= 8 else 0xFFFFFFFF
         self.loaded = status[4] if len(status) >= 8 else 0xFF
-        if self.failed == 0 and self.loaded == SAVE_STATUS_OK:
+        if self.under_emerald:
+            stored = self.failed == 0 and self.loaded == SAVE_STATUS_OK
+            self.outcome = "put-back" if stored else "not-restored"
+            self.info(f"All {len(plan)} sectors written, read back and stored; Emerald saved nothing." if stored
+                      else f"The chip was not stored (fail mask 0x{self.failed:08X}).")
+            yield from self._end(FIRERED_BACK if stored else FIRERED_NOT_BACK, False, SVR_MSG_NOTHING_SENT)
+        elif self.failed == 0 and self.loaded == SAVE_STATUS_OK:
             self.outcome = "restored"
             self.info(f"All {len(plan)} sectors written and read back; the game loaded the save.")
             yield from self._end(RESTORED, True, SVR_MSG_GIFT_SENT_1)

@@ -46,6 +46,7 @@ LZ_QUIET_MARGIN = 6
 # asm/rom-lzma.c decodes a symbol only with LOOKAHEAD (20) bytes past its read position, which runs
 # 5 bytes ahead of the encoder's output count.
 LOOKAHEAD = 25
+MAX_STAGED = 336                       # asm/rom-lzma.c live[336]
 FILL_PER_MESSAGE = 8                   # a write and a read-back are about 6000 instructions
 SOUND_INFO_AT = 0x008                  # asm/rom-transfer.s: &gSoundInfo, the engine stopped at install
 MAX_BOOT_BLOCKS = (MG_LINK_BUFFER_SIZE - BOOT_HEADER) // 2
@@ -68,6 +69,13 @@ def live_blocks(path=None):
             text = handle.read()
     return {code: sorted(int(n) for n in blocks) for code, blocks in json.loads(text).items()
             if not code.startswith("_")}
+
+
+def return_blocks():
+    """-> {game code: [block]}: what a cartridge reads from the link error screen back to Mystery Gift
+    [docs/rse_switch_build.md, The way back after a cut stream]."""
+    from importlib import resources
+    return live_blocks(resources.files("pokeldn.frlg").joinpath("data/rom_return_blocks.json"))
 
 
 def code(build=None):
@@ -326,9 +334,11 @@ class RomTransferServer(save_transfer._Server):
     """Write `image` into the ROM copy, then boot it. `live` are the blocks the console's own session
     runs from, or {game code: blocks}, picked once the console names its cartridge; `boot=False`
     stops before the boot op, with everything written and checked. `base` is the console's cartridge,
-    or empty for LZMA with no help from it (1.7 times the bytes); None sends uncompressed tokens."""
+    or empty for LZMA with no help from it (1.7 times the bytes); None sends uncompressed tokens.
+    `back`, {game code: blocks}, join the live ones when they fit: a cut session then leaves a
+    cartridge that comes back to Mystery Gift by itself, and the next one resumes."""
 
-    def __init__(self, image, *, live=(), boot=True, base=None, patch_librfu=True,
+    def __init__(self, image, *, live=(), back=None, boot=True, base=None, patch_librfu=True,
                  encoder_process=True, **kwargs):
         # Every hash is taken here, before the link: the session's loop cannot stop for seconds.
         self.blocks = self._raw = blocks_of(image)
@@ -342,11 +352,25 @@ class RomTransferServer(save_transfer._Server):
             self._pool = encoder(bytes(image), bytes(base), encoder_process)
         self.live_by_code = live if isinstance(live, dict) else None
         self.live = frozenset(() if self.live_by_code is not None else live)
+        self.back = back or {}
+        self.comes_back = False
         self.boot = boot
         self.failed = None
         self.written = 0
         self._tags = itertools.count(1)
         super().__init__(**kwargs)
+
+    def _keep_the_way_back(self, code):
+        """Stage the way back too, when the free tail and the decoder's table hold it."""
+        wider = self.live | frozenset(self.back.get(code, ()))
+        moved = sum(n < len(self.blocks) for n in wider)
+        if wider == self.live or moved > MAX_STAGED:
+            return
+        try:
+            staging_start(moved, len(self.blocks), wider | RESERVED)
+        except ValueError:
+            return
+        self.live, self.comes_back = wider, True
 
     def plan(self, hashes):
         """-> (direct writes, staged writes, staging start) given the console's block hashes."""
@@ -466,6 +490,7 @@ class RomTransferServer(save_transfer._Server):
                 yield from self._end(NOT_WRITTEN, False, SVR_MSG_NOTHING_SENT)
                 yield from self._finished()
             self.live = frozenset(self.live_by_code[build.game_code])
+            self._keep_the_way_back(build.game_code)
         try:
             if self.patch_librfu:
                 self.blocks, self.hashes = self._patched(self._raw, self._raw_hashes, build.game_code)
