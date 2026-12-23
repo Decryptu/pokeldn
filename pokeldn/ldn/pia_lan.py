@@ -69,6 +69,146 @@ def broadcast_address(ip, netmask="255.255.255.0"):
     return socket.inet_ntoa(struct.pack(">I", (a | ~m) & 0xFFFFFFFF))
 
 
+def _prefix_mask(prefix):
+    mask = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF if prefix else 0
+    return socket.inet_ntoa(struct.pack(">I", mask))
+
+
+def _in_subnet(peer_ip, ip, netmask):
+    a = struct.unpack(">I", socket.inet_aton(peer_ip))[0]
+    b = struct.unpack(">I", socket.inet_aton(ip))[0]
+    m = struct.unpack(">I", socket.inet_aton(netmask))[0]
+    return (a & m) == (b & m)
+
+
+def _posix_interfaces():
+    import ctypes
+    import ctypes.util
+    import sys
+
+    class Sockaddr(ctypes.Structure):
+        _fields_ = [("data", ctypes.c_ubyte * 16)]
+
+    class Ifaddrs(ctypes.Structure):
+        pass
+
+    Ifaddrs._fields_ = [
+        ("ifa_next", ctypes.POINTER(Ifaddrs)),
+        ("ifa_name", ctypes.c_char_p),
+        ("ifa_flags", ctypes.c_uint),
+        ("ifa_addr", ctypes.POINTER(Sockaddr)),
+        ("ifa_netmask", ctypes.POINTER(Sockaddr)),
+    ]
+
+    libname = ctypes.util.find_library("c")
+    if not libname:
+        return []
+    libc = ctypes.CDLL(libname)
+    libc.getifaddrs.argtypes = [ctypes.POINTER(ctypes.POINTER(Ifaddrs))]
+    libc.freeifaddrs.argtypes = [ctypes.POINTER(Ifaddrs)]
+    head = ctypes.POINTER(Ifaddrs)()
+    if libc.getifaddrs(ctypes.byref(head)) != 0:
+        return []
+    bsd = sys.platform == "darwin" or "bsd" in sys.platform
+    out = []
+    try:
+        cur = head
+        while cur:
+            ifa = cur.contents
+            if ifa.ifa_addr:
+                raw = bytes(ifa.ifa_addr.contents.data)
+                fam = raw[1] if bsd else struct.unpack_from("=H", raw, 0)[0]
+                if fam == socket.AF_INET:
+                    ip = socket.inet_ntoa(raw[4:8])
+                    mask = (socket.inet_ntoa(bytes(ifa.ifa_netmask.contents.data)[4:8])
+                            if ifa.ifa_netmask else "255.255.255.0")
+                    if ip != "0.0.0.0" and not ip.startswith("127."):
+                        out.append((ip, mask, broadcast_address(ip, mask)))
+            cur = ifa.ifa_next
+    finally:
+        libc.freeifaddrs(head)
+    return out
+
+
+def _windows_interfaces():
+    import ctypes
+    iphlpapi = ctypes.windll.iphlpapi
+    size = ctypes.c_ulong(0)
+    iphlpapi.GetIpAddrTable(None, ctypes.byref(size), False)
+    if not size.value:
+        return []
+    buf = ctypes.create_string_buffer(size.value)
+    if iphlpapi.GetIpAddrTable(buf, ctypes.byref(size), False) != 0:
+        return []
+    raw = buf.raw
+    count = struct.unpack_from("<I", raw, 0)[0]
+    out = []
+    for i in range(count):
+        off = 4 + i * 24
+        if off + 12 > len(raw):
+            break
+        ip = socket.inet_ntoa(raw[off:off + 4])
+        mask = socket.inet_ntoa(raw[off + 8:off + 12])
+        if ip != "0.0.0.0" and not ip.startswith("127."):
+            out.append((ip, mask, broadcast_address(ip, mask)))
+    return out
+
+
+def local_interfaces():
+    """This machine's non-loopback IPv4 interfaces as [(ip, netmask, broadcast)], the default
+    route's first."""
+    found = []
+    try:
+        found = _windows_interfaces() if os.name == "nt" else _posix_interfaces()
+    except Exception:
+        found = []
+    default = local_ip()
+    by_ip = {ip: (ip, mask, bcast) for ip, mask, bcast in found}
+    order = [default]
+    try:
+        order += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        pass
+    order += [ip for ip, _m, _b in found]
+    out = []
+    seen = set()
+    for ip in order:
+        if not ip or ip == "0.0.0.0" or ip.startswith("127.") or ip in seen:
+            continue
+        seen.add(ip)
+        out.append(by_ip.get(ip, (ip, "255.255.255.0", broadcast_address(ip))))
+    return out
+
+
+def local_broadcast(ip):
+    """The broadcast address for `ip` from its local interface's netmask, or its /24 broadcast."""
+    for iface_ip, _mask, bcast in local_interfaces():
+        if iface_ip == ip:
+            return bcast
+    return broadcast_address(ip)
+
+
+def broadcast_candidates(peer_ip, preferred=None):
+    """Broadcast addresses a console at `peer_ip` may have used for its challenge nonce: `preferred`,
+    any matching local interface's broadcast, common IPv4 prefixes from /24 outward, and 255.255.255.255."""
+    out = []
+    seen = set()
+
+    def add(addr):
+        if addr and addr not in seen:
+            seen.add(addr)
+            out.append(addr)
+
+    add(preferred)
+    for iface_ip, mask, bcast in local_interfaces():
+        if _in_subnet(peer_ip, iface_ip, mask):
+            add(bcast)
+    for prefix in (24, 23, 22, 21, 20, 16, 25, 26, 27, 28, 19, 18, 17, 15, 14, 13, 12, 11, 10, 9, 8, 29, 30):
+        add(broadcast_address(peer_ip, _prefix_mask(prefix)))
+    add("255.255.255.255")
+    return out
+
+
 def _hmac16(key, data):
     return hmac.new(bytes(key), bytes(data), hashlib.sha256).digest()[:16]
 
@@ -405,12 +545,7 @@ def build_session_messages(session_info, sequence, nonce=None):
 
 def local_addresses():
     """This machine's IPv4 addresses off loopback, the default route's first."""
-    out = [local_ip()]
-    try:
-        out += socket.gethostbyname_ex(socket.gethostname())[2]
-    except OSError:
-        pass
-    return [ip for i, ip in enumerate(out) if not ip.startswith("127.") and ip not in out[:i]]
+    return [ip for ip, _mask, _bcast in local_interfaces()]
 
 
 def host_address(addresses=None, timeout=None, log=print):
@@ -418,10 +553,14 @@ def host_address(addresses=None, timeout=None, log=print):
     `timeout`. With one local address it is that one; otherwise the console's first browse names
     the subnet (a VPN takes the default route). A searching retail Sword sent its registry browses
     before its trade browse, so the host was up before the browse it answers."""
-    addresses = addresses or local_addresses()
-    if len(addresses) == 1:
-        return addresses[0]
-    log(f"[lan] this computer has {', '.join(addresses)}; waiting for the console's first browse")
+    if addresses is None:
+        ifaces = local_interfaces()
+    else:
+        known = {ip: (ip, mask, bcast) for ip, mask, bcast in local_interfaces()}
+        ifaces = [known.get(ip, (ip, "255.255.255.0", broadcast_address(ip))) for ip in addresses]
+    if len(ifaces) == 1:
+        return ifaces[0][0]
+    log(f"[lan] this computer has {', '.join(ip for ip, _m, _b in ifaces)}; waiting for the console's first browse")
     s = LanHostTransport._bind("", BROWSE_PORT)
     deadline = None if timeout is None else time.time() + timeout
     try:
@@ -432,7 +571,11 @@ def host_address(addresses=None, timeout=None, log=print):
             data, (ip, _port) = s.recvfrom(4096)
             if not data or data[0] != BROWSE_REQUEST:
                 continue
-            ours = [a for a in addresses if a.rsplit(".", 1)[0] == ip.rsplit(".", 1)[0]]
+            ours = [a for a, mask, _b in ifaces if _in_subnet(ip, a, mask)]
+            if not ours:
+                ours = [a for a, _m, _b in ifaces if a.rsplit(".", 1)[0] == ip.rsplit(".", 1)[0]]
+            if not ours:
+                ours = [a for a, _m, _b in ifaces if a.split(".", 2)[:2] == ip.split(".", 2)[:2]]
             if ours:
                 log(f"[lan] a browse from {ip}: hosting on {ours[0]}")
                 return ours[0]
@@ -442,10 +585,15 @@ def host_address(addresses=None, timeout=None, log=print):
 
 
 def browse_any(game_key, criteria, tries=10, wait=1.0, addresses=None):
-    """`browse` on the /24 broadcast of every local address at once -> the first reply, with the
+    """`browse` on the broadcast of every local interface at once -> the first reply, with the
     address it came in on as `our_ip` and that subnet's broadcast as `broadcast`, or None."""
+    if addresses is None:
+        ifaces = local_interfaces()
+    else:
+        known = {ip: (ip, mask, bcast) for ip, mask, bcast in local_interfaces()}
+        ifaces = [known.get(ip, (ip, "255.255.255.0", broadcast_address(ip))) for ip in addresses]
     socks = {}
-    for ip in addresses or local_addresses():
+    for ip, _mask, bcast in ifaces:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         try:
@@ -453,7 +601,7 @@ def browse_any(game_key, criteria, tries=10, wait=1.0, addresses=None):
         except OSError:
             s.close()
             continue
-        socks[s] = (ip, broadcast_address(ip))
+        socks[s] = (ip, bcast)
     try:
         for counter in range(1, tries + 1):
             sent = {}
@@ -514,7 +662,7 @@ class LanHostTransport:
         self.our_mac = station_mac(self.our_ip)
         self.loopback = self.our_ip.startswith("127.")
         self.console_ip = console_ip or (local_ip() if self.loopback else None)
-        self.broadcast = broadcast or broadcast_address(
+        self.broadcast = broadcast or local_broadcast(
             self.console_ip if self.loopback else self.our_ip)
         self.max_participants, self.nickname = max_participants, nickname
         self.app_data = bytes(app_data)
@@ -628,7 +776,19 @@ class LanHostTransport:
         if req["game_mode"] == self.game_mode:
             for k, value in wanted.items():
                 self.attributes[k] = value
-        plain = open_challenge(self.game_key, self.broadcast, req["challenge"])
+        bcast = self.broadcast
+        plain = open_challenge(self.game_key, bcast, req["challenge"])
+        if plain is None:
+            peer = self.console_ip if self.loopback and self.console_ip else addr[0]
+            for cand in broadcast_candidates(peer, preferred=bcast):
+                if cand == bcast:
+                    continue
+                plain = open_challenge(self.game_key, cand, req["challenge"])
+                if plain is not None:
+                    self.log(f"[lan] browse from {addr[0]}:{addr[1]} opened with broadcast {cand} "
+                             f"(was {self.broadcast})")
+                    bcast = self.broadcast = cand
+                    break
         if plain is None:
             self.log(f"[lan] browse from {addr[0]}:{addr[1]} whose challenge does not open with "
                      f"broadcast {self.broadcast}")
@@ -642,7 +802,7 @@ class LanHostTransport:
             self.log(f"[lan] keyed by the first browse, session key {self.session_key.hex()}")
         # Only the session info keeps the first key param; each reply is keyed to its own request.
         reply_key = os.urandom(16)
-        reply = build_response(self.game_key, self.broadcast, c["counter"], plain,
+        reply = build_response(self.game_key, bcast, c["counter"], plain,
                                reply_key + c["key"], challenge_key=reply_key)
         self._browse[0].sendto(build_browse_reply(self.session_info(), reply), addr)
         self._browses += 1
