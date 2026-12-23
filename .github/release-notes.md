@@ -1,18 +1,21 @@
-# pokeldn 0.73.0
+# pokeldn 0.74.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **DOOM in FireRed and LeafGreen**: a new Mystery Gift preset sends playable DOOM (GBADoom with the
-  Squashware E1M1) to the console. The transfer takes well over an hour (98 minutes on a retail Switch);
-  starting again resumes an interrupted one.
-- Once it is sent, save, talk to **Mom** in Pallet Town and answer YES to restart into DOOM. Close the game
-  and open it again to return to Pokemon; DOOM is then gone until you send it again.
-- DOOM never writes to your Pokemon save, so it cannot keep its own saves. The gift itself saves once, as
-  a Wonder Card does.
-- Stop now works when the app was started in the background of a shell.
+- **Kanto 3D in FireRed and LeafGreen**: a new Mystery Gift preset shows any map in 3D, from the game's own
+  graphics. R+B leans the camera back while you keep playing, R+SELECT (or a talk with Mom) goes into first
+  person, where you walk, talk and battle, and R+START flies over the map. The transfer takes about 12 minutes
+  and it stays until you close the game; send it again to have it back. The newest battles and models have run
+  in an emulator only, so save first and tell us what you see.
+- **DOOM is quicker to send**, about 40 minutes instead of 98, and starts from the **game console in your room**
+  in Pallet Town instead of Mom.
+- **A long transfer that is cut can resume more often**: when a ROM such as Emerald is being streamed, the way back to
+  the title stays intact. Press A on the error screen and start again.
+- **Emerald swap plugin**: with version 1.4.0 of the plugin, a console running Emerald can back its save up and
+  get its FireRed or LeafGreen save back, over Emerald's own Mystery Gift.
 
 The radio firmware stays at 1.14.0; the controller firmware stays at 1.3.0.
 

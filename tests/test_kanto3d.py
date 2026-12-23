@@ -22,8 +22,8 @@ def test_kanto3d_gift_preset_and_bundled_payload():
     assert dist.card
     assert dist.ram_script or dist.mevent_payload or dist.client_scripts
     assert len(wce.KANTO3D_GUARD_STUB) == 24
-    preset = next(p for p in builder.UNRELEASED if p.key == "kanto3d")
-    assert preset.args == ("--kanto3d", "default")
+    assert builder.PRESET["kanto3d"].args == ("--kanto3d", "default")      # the app offers it
+    assert "--kanto3d" not in builder.UNRELEASED_FLAGS
 
     data = kanto3d_transfer.bundled_payload("default")
     blocks = kanto3d_transfer.payload_blocks(data)

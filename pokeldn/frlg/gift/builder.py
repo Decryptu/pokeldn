@@ -479,6 +479,16 @@ PRESETS = (
            when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while the 56 KiB payload "
                 "transfers (~8 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
                 "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
+    Preset("kanto3d", "Kanto 3D (tilt, first person, flyover)", BOOSTS,
+           "Three 3D views of any live FireRed/LeafGreen map, from the game's own tiles, palettes and NPCs: "
+           "R+B leans the camera back while you keep playing, R+SELECT swoops into first person, "
+           "R+START flies a drone over the map.",
+           ("--kanto3d", "default"),
+           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~12 min transfer, 75 KiB). Once it "
+                "saves: R+B leans the camera (again: steeper, then flat). R+SELECT or a talk with Mom goes "
+                "first person: D-Pad moves/turns, L/R strafes, B runs, A talks and reads. R+START flies: "
+                "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
+                "returns to 2D. Wild Pokemon and trainers battle in first person, not in flight."),
     Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
            "Real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) when you use the game console "
            "in your room in Pallet Town. DOOM never touches your Pokemon save; closing the game brings FireRed/LeafGreen back.",
@@ -500,16 +510,6 @@ PRESETS = (
 )
 # On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.
 UNRELEASED = (
-    Preset("kanto3d", "Kanto 3D (tilt, first person, flyover)", BOOSTS,
-           "Three 3D views of any live FireRed/LeafGreen map, from the game's own tiles, palettes and NPCs: "
-           "R+B leans the camera back while you keep playing, R+SELECT swoops into first person, "
-           "R+START flies a drone over the map.",
-           ("--kanto3d", "default"),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~9 min transfer, 58 KiB). Once it "
-                "saves: R+B leans the camera (again: steeper, then flat). R+SELECT or a talk with Mom goes "
-                "first person: D-Pad moves/turns, L/R strafes, B runs, A talks and reads. R+START flies: "
-                "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
-                "returns to 2D. Wild Pokemon and trainers battle in first person, not in flight."),
     Preset("roamers", "Roaming Pokemon", BOOSTS,
            "The wild Pokemon of FireRed/LeafGreen walk about in the grass, caves and water where you can see them, "
            "each with the species, level and nature you will battle. Random encounters stop.",
@@ -536,7 +536,7 @@ UNRELEASED = (
                 "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
                 "then gone."),
 )
-UNRELEASED_FLAGS = frozenset({"--kanto3d", "--roamers", "--minecraft", "--linux", "--rom-homebrew", "--trigger"})  # not in the app's All options
+UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--linux", "--rom-homebrew", "--trigger"})  # not in the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},
