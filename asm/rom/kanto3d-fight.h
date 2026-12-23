@@ -69,28 +69,43 @@ __attribute__((minsize, noinline)) static int fight_waits(const u8 *p, u32 most)
     return 0;
 }
 
-/* Of eight ways to look, the one with the most room, the nearest to `angle` among equals. */
+/* How many half tiles are free that way, two tiles wide: up to `most`. With `who`, nobody is there either, nor any
+ * land if the player is on the water. */
+__attribute__((minsize, noinline)) static s32 fight_free(s32 x, s32 y, u32 angle, s32 from, s32 most, int who) {
+    const s32 c = sin14(angle + 0x4000), s = sin14(angle);
+    s32 room = 0;
+    for (s32 z = from; room < most; z++, room++)
+        for (s32 k = -1; k <= 1; k++) {
+            const s32 tx = (x + (c * z - s * k * 2) * 2) >> 16, ty = (y + (s * z + c * k * 2) * 2) >> 16;
+            if ((u32)tx >= (u32)W->w || (u32)ty >= (u32)W->h || *cell(tx, ty) || nothing(tx, ty)
+                || (who && (someone_at(tx, ty) || (W->surfing && !(info_at(tx, ty) & M_WATER))))) return room;
+        }
+    return room;
+}
+
+/* Of eight ways to look, the one with the most room, the nearest to `angle` among equals. A room is small: what is
+ * free behind the player counts, for the picture is taken from there [fight_back]. */
+#define ROOM        10              /* half tiles, from the first */
 __attribute__((minsize, noinline)) static u32 fight_way(s32 x, s32 y, u32 angle) {
     static const s8 TURN[8] = {0, 1, -1, 2, -2, 3, -3, 4};
     u32 best = angle;
     s32 most = -1;
     for (u32 i = 0; i < 8; i++) {
         const u32 a = (angle + (u32)(TURN[i] * 0x2000)) & 0xFFFF;
-        const s32 c = sin14(a + 0x4000), s = sin14(a);
-        s32 room = 0;
-        for (s32 z = 2; z < 12; z++) {                          /* half tiles */
-            u32 hit = 0;
-            for (s32 k = -1; k <= 1; k++) {
-                const s32 tx = (x + (c * z - s * k * 2) * 2) >> 16, ty = (y + (s * z + c * k * 2) * 2) >> 16;
-                hit |= (u32)tx >= (u32)W->w || (u32)ty >= (u32)W->h || *cell(tx, ty) || nothing(tx, ty)
-                       || someone_at(tx, ty);
-            }
-            if (hit) break;
-            room++;
-        }
+        s32 room = fight_free(x, y, a, 2, ROOM, 1);
+        if (W->indoor && room < ROOM) room += fight_free(x, y, a + 0x8000, 1, ROOM - room, 0);
         if (room > most + (i ? 1 : 0)) { most = room; best = a; }
     }
     return best;
+}
+
+/* Away from a wall that is too near, or it would be cleared away and what is behind it seen. */
+__attribute__((minsize, noinline)) static void fight_back(struct Hot *h, u32 angle) {
+    if (!W->indoor) return;
+    const s32 less = ROOM - fight_free(h->px, h->py, angle, 2, ROOM, 0);
+    const s32 back = less > 0 ? fight_free(h->px, h->py, angle + 0x8000, 1, less, 0) : 0;
+    h->px -= sin14(angle + 0x4000) * back * 2;
+    h->py -= sin14(angle) * back * 2;
 }
 
 /* Nothing stands between the viewer and the backdrop, and nobody within eight tiles: they would be right behind a fighter. */
@@ -232,6 +247,7 @@ __attribute__((minsize, noinline)) static int shoot(struct Visit *v, struct Hot 
         SHARED->flip = 1;
         visit_wait();
     }
+    fight_back(h, angle);
     fight_clear(h);
     struct Darkroom *const d = fight_room(v);
     if (!d) return 0;

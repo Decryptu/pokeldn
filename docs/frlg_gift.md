@@ -290,7 +290,7 @@ with the same card held, the trainer alone.
 
 ### Kanto 3D
 
-`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 73 KiB, 19 blocks) to
+`--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 75 KiB, 19 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
 
@@ -336,10 +336,14 @@ first column that is only wall, that column stretched along the side, and the ti
 column is the one whose colours are most common in the tile and change least sideways; green ones do not count, and grass at the foot of that column is painted over with the wall above it. A back has
 its two end tiles, and the west one's column between them, so it has no door and no windows. Hedges and other
 pictures with holes, fences, trees and furniture keep their own picture on every side, and so does the flyover.
-Trees are whole pictures that face the viewer, with their shade on the ground, the yellow ones of Berry Forest too; what
+Trees are whole pictures that face the viewer, with their shade on the ground, the yellow ones of Berry Forest too, and the
+Safari Zone's, whose map shows few of them whole: crown, trunk and bushes come from different ones; what
 is under them is the grass found beside trees, not the pier or the paving next to one; tall grass and flowers stand on
 it, up to four tiles away; open water drifts. People are where the game's own copy of the map's list
 (`SaveBlock1.objectEventTemplates`) has them, with the picture their variable names if they have one.
+
+The Safari Zone's round bushes stand one by one, without the grass in their picture, and so does the fence before a tree. The
+flowers of Viridian Forest and Berry Forest are drawn on a net of leaves in 2D; here they have stalks, and leaves at their foot.
 
 Fronts are flat. An open doorway (behaviour 0x60 under a wall) and the lower ends of a gym's front are cells the game lets
 one walk on, and earlier versions drew them as notches as deep as a tile. The front now goes on there. The doorway is
@@ -381,8 +385,10 @@ not. 3D resumes where it was left.
 and leaves 18 to 19 KB of heap, so nothing can be cast while it runs. The place is drawn once, on the way out of first
 person: 288x112 pixels, one ray a pixel, with the horizon and the eye where the battle's sprites have them. The view
 first turns to the roomiest of eight directions; what stands within 4.5 tiles and who stands within eight are left out,
-since the fighters go there. The picture becomes 504 tiles in three palettes, which is what the battle's scenery on BG3
-has [battle_bg.c, `LoadBattleTerrainGfx`], and the console writes it to ROM blocks `0xF70` to `0xF74` with `swi 0x48`.
+since the fighters go there. In a building the view goes back from a near wall, as far as there is floor behind the player:
+the wall would be left out too, and the black round the room seen. On the water it turns to where there is most water.
+While a wild Pokemon's picture is made the screen flashes, as it does before the game's battles.
+The picture becomes 504 tiles in three palettes, which is what the battle's scenery on BG3 has [battle_bg.c, `LoadBattleTerrainGfx`], and the console writes it to ROM blocks `0xF70` to `0xF74` with `swi 0x48`.
 The menus and some moves wipe or replace the scenery, and the game loads its own again after them: a checksum of the
 tile map (`0x0600D000`) tells whose is there, and the picture goes back over the game's.
 
@@ -413,7 +419,20 @@ The stack must stay above the sound driver: an earlier build with larger stack b
 English cartridges only, whose variables sit `0xB0` higher. Another froze in Pewter City when the compiler gave the
 entry point and first person a frame each; the views are `noinline` now, and a test limits the depth.
 
-Measured 2026-12-22 on this version, in mGBA only, on French FireRed, against the version before:
+Measured 2026-12-23 on this version, in mGBA only, on French FireRed, against the version before:
+
+- First person on 59 places in four directions: 42.7 to 42.95 pages a second, worst 23 both. Only the seven views with
+  forest flowers changed. The gain is `span` and what draws near walls compiled for speed. The Safari
+  Zone is slower, for one sees between its trees: 12 views went from 49.5 to 42 a second, the slowest from 36 to 28.
+- No pixel left unpainted: 236 views, 552 along random walks, 145 along random walks in the Safari Zone.
+- From a wild Pokemon to its battle: the last picture stood still for 42 to 49 frames, then flashed for 32. It flashes from
+  the first frame now, and falls into the dark over 64 frames instead of 48, since the game takes 84 there. The whole is as long.
+- Wild battles on 24 maps, seven on the water, 15 trainers in eight gyms: the picture was taken and shown. In
+  Pewter's gym a black band ran behind the fighters, and one of the seven on the water was fought on a lawn; not any more.
+- The lowest the stack was seen is `0x03007774`, `0x03007768` before.
+- This version has not been on a console.
+
+Measured 2026-12-22 on the version before it, in mGBA only, on French FireRed, against the version before:
 
 - First person on 59 places in four directions: 39.2 to 42.7 pages a second, worst 19 to 23. A page takes 414,000 cycles
   for 456,000. The loop that places the columns of a wall is in assembly now (`place_run`), a texel of a wall is read
@@ -424,9 +443,9 @@ Measured 2026-12-22 on this version, in mGBA only, on French FireRed, against th
   round the harbour of Cinnabar is the map's edge.
 - The flyover's speed is the same, 20.7 pages a second on 30 maps.
 - The lowest the stack was seen is `0x03007768`, `0x0300765C` before.
-- This version has not been on a console.
+- That version has not been on a console.
 
-Measured the same day on the version before it, in mGBA with `swi 0x48` added, with a copy of the save from the console run below:
+Measured the same day on the version before that, in mGBA with `swi 0x48` added, with a copy of the save from the console run below:
 
 - A wild battle on 108 maps of groups 1 to 3, random keys until one starts, then A until it ends: the picture was
   taken and shown, and the player was back in the field, on all of them. On 66 more no battle came in 2500 frames.

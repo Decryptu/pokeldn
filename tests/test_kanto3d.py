@@ -446,6 +446,37 @@ def test_kanto3d_first_person_rock_is_the_same_wall_from_every_side(at, facing):
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_first_person_safari_trees_are_whole_and_seen_through():
+    """Crown, trunk and bushes over each other, from three rows of the map, and none of the ground in their picture."""
+    LEAF, BARK, MINT, BUSH = colours = [r | g << 5 | b << 10 for r, g, b in ((22, 29, 10), (11, 12, 6), (7, 21, 19), (11, 20, 6))]
+    rows = {7: {0x2FD: 1, 0x2FE: 1, 0x2FF: 1}, 8: {0x305: 3, 0x306: 2, 0x307: 3}, 9: {0x30D: 4, 0x30E: 4, 0x30F: 4}}
+    looks = {0x318: 1, 0x319: 1, 0x31A: 1, 0x308: 0, 0x309: 0, 0x30A: 0} | rows[7] | rows[8] | rows[9]
+
+    def town(uc, head):
+        for i, (x, y) in enumerate(((8, 12), (2, 3))):
+            uc.mem_write(head[5] + i * 0x24 + 0x10, struct.pack("<hh", x, y))
+        uc.mem_write(head[5] + 0x18, b"\x22")
+        uc.mem_write(0x02025000, struct.pack("<hh", 1, 5))
+        uc.mem_write(0x02034000, bytes(uc.mem_read(0x02038080, 16 * 3)))
+        uc.mem_write(0x0203804C, struct.pack("<I", 0x02034000))
+        uc.mem_write(0x05000000 + 2 * 0x51, struct.pack("<4H", *colours))
+        for i in range(1, 5):
+            uc.mem_write(0x06000000 + 32 * (8 + i), bytes([0x11 * i]) * 32)
+        for meta, look in looks.items():
+            tile = 8 + look | 5 << 12 if look else 0
+            uc.mem_write(0x02034000 + 16 * (meta - 640), struct.pack("<8H", *[2 | 2 << 12] * 4, *[tile] * 4))
+        for y, row in rows.items():
+            uc.mem_write(0x02031DF8 + 2 * (16 * y + 7), struct.pack("<3H", *(m | 1 << 10 for m in row)))
+    _, _, pages, _ = _engine_field(builds.resolve("BPRF"), lambda n: START if n >= 4 else 0, town=town)
+    _, page, palette = pages[0]
+    middle, beside = ([palette[page[240 * y + x]] for y in range(80)] for x in (120, 144))
+    assert [c for c, _ in itertools.groupby(c for c in middle if c in colours)] == [LEAF, BARK, BUSH]
+    seen = [c for c, _ in itertools.groupby(c if c in colours else 0 for c in beside)]
+    assert seen[seen.index(LEAF):][:3] == [LEAF, 0, BUSH]       # what is behind it, between the crown and the bushes
+    assert MINT not in {palette[c] for c in page}
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
 def test_kanto3d_first_person_stays_off_the_sound_drivers_memory():
     """The stack ends at the sound driver's variables. 0x7A0 bytes, before interrupts, left 0x11C free in mGBA;
     a build that took 0x980 froze the game."""

@@ -100,6 +100,7 @@ struct Shared {
     volatile u32 frames;            /* pages shown */
     volatile s16 pa, pb;            /* HUD map rotation */
     volatile u16 held, fresh;       /* keys now, and those pressed since last asked */
+    volatile u32 flash;             /* frames since a wild Pokemon came, + 1: the screen flashes meanwhile. 0: none did */
 };
 #define SHARED      ((struct Shared *)0x0201FF80)
 #define IN_3D_FLAG  (*(volatile u8 *)0x0203FF7F)
@@ -184,6 +185,8 @@ struct GraphicsInfo {
 #define DESK        3               /* without what is over it, */
 #define ROCK        4               /* or whole, whatever counts as ground here, */
 #define FLANK       5               /* or only for a building's sides, without the grass before it */
+#define BUSH        6               /* the Safari Zone's, without the grass behind it, */
+#define SHRUBS      7               /* or only the upper half of that, on the ground */
 struct Facade { u8 height, kind; u8 capped, repeats; u16 meta[STACK_MAX]; u8 left, right; };  /* a tree's `repeats`: its width << 4 | which column;
                                        left, right: columns at its edges that nothing is drawn in, see mend() */
 
@@ -308,22 +311,39 @@ static int is_green(u32 c) {
     const s32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
     return g > r + 2 && g > b + 1;
 }
+/* The ground in the picture of one of the Safari Zone's trees, whose leaves, trunk and outlines all have less blue. */
+static int is_mint(u32 c) {
+    const s32 g = c >> 5 & 31, b = c >> 10 & 31;
+    return g > 14 && b * 3 > g * 2;
+}
 static int is_bark(u32 c) {
     const s32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
     return c && r >= g && r - g < 6 && b + 3 >= g;
 }
 
 /* A tree's: its picture ends in the shade around the trunk, seen from above. Here the crown is rounded off
- * and the trunk goes down to the ground, TREE_SINK rows higher up. */
+ * and the trunk goes down to the ground, TREE_SINK rows higher up. One of the Safari Zone's (SAFARI) shows its
+ * trunk and the bushes around it as they are; its picture is a few rows higher, and those come from a fourth metatile. */
 #define TREE_SINK   5
+#define SAFARI      3               /* a tree's `capped`: 1, or 2 for the fountain, or this */
 __attribute__((minsize)) static void tree_picture(const struct Facade *f, u32 r, u8 *px) {
     u8 *const raw = W->px + 256;
     u32 have = 99;
-    const s32 strip = f->repeats & 15, wide = f->repeats >> 4;
+    const s32 strip = f->repeats & 15, wide = f->repeats >> 4, safari = f->capped == SAFARI;
     for (s32 y = 0; y < 16; y++) {
-        const s32 t = (s32)(f->height - 1u - r) * 16 + y - TREE_SINK, v = t & 15;
+        const s32 t = (s32)(f->height - 1u - r) * 16 + y - TREE_SINK + safari, v = t & 15;
         u8 *const o = px + y * 16;
         const u32 row = f->height - 1u - (u32)(t >> 4);
+        if (safari) {
+            if (row != have) { have = row; compose(f->meta[row], row == 3 ? COMPOSE_CAP : COMPOSE_FLOOR, raw); }
+            for (s32 x = 0; x < 16; x++) {
+                const u32 c = raw[v * 16 + x];
+                s32 off = strip * 16 + x - 24;
+                if (off < 0) off = -1 - off;
+                o[x] = is_mint(W->was[c]) || (row == 1 && v > 6 && v < 15 && off > 12) ? 0 : (u8)c;     /* bushes farther back */
+            }
+            continue;
+        }
         if (t >= 0 && row != have) { have = row; compose(f->meta[row], COMPOSE_FLOOR, raw); }
         for (s32 x = 0; x < 16; x++) {
             u32 c = t < 0 ? 0 : raw[v * 16 + x];
@@ -601,49 +621,73 @@ static u32 foot_at(s32 x, s32 y) {
 
 /* The game's trees stand on two or three cells by two and are one picture three metatiles high, which the
  * tree in front of it covers in part. Whole, by the numbers of the outdoor tileset: 1C to 1F are the middle
- * of a tree, FA and FB one in water; of Viridian Forest's and the Pattern Bush's, 290 to 292 and 2A0 to 2A2. */
+ * of a tree, FA and FB one in water; of Viridian Forest's and the Pattern Bush's, 290 to 292 and 2A0 to 2A2;
+ * the Safari Zone's, whose middle has one of SAFARI_MIDDLE in each column, over a crown of SAFARI_CROWN. */
+static const u16 SAFARI_MIDDLE[3][5] = {{0x305, 0x30B, 0x2F5, 0x320, 0x320}, {0x306, 0x2F6, 0x321, 0x321, 0x321}, {0x307, 0x30C, 0x2F7, 0x2FC, 0x322}};
+static const u16 SAFARI_CROWN[] = {0x2FD, 0x2FE, 0x2FF, 0x304, 0x318, 0x319, 0x31A, 0x31D, 0x31E, 0x31F, 0x323};
+/* The fence before one has its grass and the top of the tree in its picture: the same fence without. */
+#define FENCE       0xE6
+static u32 fenced(u32 m) { return m - 0x308 < 3 && W->flowers & 16 ? FENCE : m; }
+/* How many columns of such a tree start at (x,y): the map may end in the middle of one. */
+static int safari_tree(s32 x, s32 y) {
+    int n = 0;
+    for (s32 i = 0; i < 3; i++) {
+        const u32 m = meta_at(x + i, y);
+        if (m == NO_META) continue;
+        u32 k = 0;
+        while (k < 5 && SAFARI_MIDDLE[i][k] != m) k++;
+        if (k == 5) return 0;
+        n++;
+    }
+    return n;
+}
 __attribute__((minsize)) static void plant_trees(void) {
-    static const u16 PICTURE[5][3] = {{0x26, 0x1E, 0x0E}, {0x27, 0x1F, 0x0F},
-                                      {0x2A3, 0x2A0, 0x288}, {0x2A4, 0x2A1, 0x299}, {0x2A5, 0x2A2, 0x28A}};
-    u8 first[4] = {0};                                          /* by width: its picture's facade, */
-    u8 parts[4][2] = {{0}};                                     /* and, by depth, its first cell's */
+    static const u16 PICTURE[8][4] = {{0x26, 0x1E, 0x0E}, {0x27, 0x1F, 0x0F},
+                                      {0x2A3, 0x2A0, 0x288}, {0x2A4, 0x2A1, 0x299}, {0x2A5, 0x2A2, 0x28A},
+                                      {0x30D, 0x305, 0x318, 0x308}, {0x30E, 0x306, 0x319, 0x309}, {0x30F, 0x307, 0x31A, 0x30A}};
+    u8 first[5] = {0};                                          /* by kind, its width or 4: its picture's facade, */
+    u8 parts[5][2] = {{0}};                                     /* and, by depth, its first cell's */
     W->yellow = W->shade && !leafy(0x291);
-    const u32 kinds = (leafy(0x1E) && leafy(0x1D) ? 4u : 0) | (leafy(0x291) && leafy(0x2A1) ? 8u : 0);
+    const u32 kinds = (leafy(0x1E) && leafy(0x1D) ? 4u : 0) | (leafy(0x291) && leafy(0x2A1) ? 8u : 0)
+        | (leafy(0x2FE) && leafy(0x319) ? 16u : 0);
     W->flowers = (u8)kinds;
     if (!(kinds & 8)) W->yellow = 0;
     if (!kinds) return;
     for (s32 y = 0; y < W->h; y++)
-        for (s32 x = 0; x + 1 < W->w; x++) {
+        for (s32 x = kinds & 16 ? -2 : 0; x + 1 < W->w; x++) {
             const u32 m = meta_at(x, y), n = meta_at(x + 1, y);
-            u32 wide = 0;
-            if (!collides(x, y) || *cell(x, y)) continue;
+            u32 wide = 0, kind;
+            if (kinds & 16 && safari_tree(x, y)) { wide = 3; kind = 4; goto found; }
+            if (x < 0 || !collides(x, y) || *cell(x, y)) continue;
             const int left = m == 0x1C || m == 0x1E || m == 0xFA, right = n == 0x1D || n == 0x1F || n == 0xFB;
             /* one half may be a metatile of the town's own, over an ordinary foot */
             if ((left && right) || (left && collides(x + 1, y) && foot_at(x + 1, y + 1) == 2)
                 || (right && foot_at(x, y + 1) == 1)) wide = 2;
             else if ((m == 0x290 || m == 0x2A0) && (n == 0x291 || n == 0x2A1) && x + 2 < W->w
                      && (meta_at(x + 2, y) == 0x292 || meta_at(x + 2, y) == 0x2A2)) wide = 3;
+            kind = wide;
             if (!wide || !(kinds >> wide & 1)) continue;
+        found:;
             u32 deep = 2;
-            for (u32 i = 0; i < wide; i++) if (!collides(x + (s32)i, y + 1) || !solid(x + (s32)i, y + 1)) deep = 1;
-            if (!parts[wide][deep - 1]) {
+            for (s32 i = 0; i < (s32)wide; i++) if (meta_at(x + i, y) != NO_META && (!collides(x + i, y + 1) || !solid(x + i, y + 1))) deep = 1;
+            if (!parts[kind][deep - 1]) {
                 if ((u32)W->ids + wide * (deep + 1) > MAX_IDS) continue;
-                if (!first[wide]) {
-                    first[wide] = (u8)(W->ids + 1);
+                if (!first[kind]) {
+                    first[kind] = (u8)(W->ids + 1);
                     for (u32 i = 0; i < wide; i++) {
                         struct Facade *const f = &W->facades[++W->ids];
                         f->height = 3;
                         f->kind = KIND_TREE;
-                        f->capped = 1;
+                        f->capped = kind == 4 ? SAFARI : 1;
                         f->repeats = (u8)(wide << 4 | i);
-                        for (u32 k = 0; k < 3; k++) f->meta[k] = PICTURE[(wide == 3 ? 2 : 0) + i][k];
+                        for (u32 k = 0; k < 4; k++) f->meta[k] = PICTURE[(kind == 4 ? 5 : kind == 3 ? 2 : 0) + i][k];
                     }
                 }
-                parts[wide][deep - 1] = (u8)(W->ids + 1);
+                parts[kind][deep - 1] = (u8)(W->ids + 1);
                 for (u32 j = 0; j < deep; j++) for (u32 i = 0; i < wide; i++) {
-                    W->facades[++W->ids] = W->facades[first[wide]];
+                    W->facades[++W->ids] = W->facades[first[kind]];
                     struct Part *const p = &W->part[W->ids];
-                    p->id = first[wide];
+                    p->id = first[kind];
                     p->wide = (u8)wide;
                     p->ox = (s8)(wide - 1 - 2 * i);
                     p->oy = (s8)(deep - 1 - 2 * j);
@@ -651,13 +695,15 @@ __attribute__((minsize)) static void plant_trees(void) {
                 }
             }
             for (u32 j = 0; j < deep; j++) for (u32 i = 0; i < wide; i++)
-                *cell(x + (s32)i, y + (s32)j) = (u8)(parts[wide][deep - 1] + j * wide + i);
+                if (kind != 4 || meta_at(x + (s32)i, y) != NO_META) *cell(x + (s32)i, y + (s32)j) = (u8)(parts[kind][deep - 1] + j * wide + i);
         }
+    if (kinds & 16) for (u32 i = 0; i < sizeof SAFARI_CROWN / 2; i++) W->odd[SAFARI_CROWN[i]] = ODD_FOUNTAIN_RIM;       /* plain floor under them */
+    if (kinds & 16) for (u32 m = 0x308; m < 0x30B; m++) { W->odd[m] = ODD_LOW; W->meta_info[m] |= M_HOLES; }
     for (s32 y = 1; y < W->h; y++)                              /* where only their tops are */
         for (s32 x = 0; x < W->w; x++) {
             const u32 id = *cell(x, y), m = meta_at(x, y - 1);
             if (!id || id == END_CELL || W->part[id].back >= 1 << W->shift || *cell(x, y - 1)) continue;
-            if (m == 0x288 || m == 0x299 || m == 0x28A) *cell(x, y - 1) = BARE_CELL;
+            if (m == 0x288 || m == 0x299 || m == 0x28A || (kinds & 16 && W->odd[m] == ODD_FOUNTAIN_RIM)) *cell(x, y - 1) = BARE_CELL;
             else if (m != NO_META && layer_type(m) != 1) W->meta_info[m] |= M_TIP;
         }
 }
@@ -706,6 +752,11 @@ __attribute__((minsize)) static void odd_cells(void) {
         for (s32 x = 0; x < W->w; x++) {
             const u32 m = meta_at(x, y), odd = odd_at(x, y);
             u8 *const c = cell(x, y);
+            if (*c) continue;
+            if (W->flowers & 16 && collides(x, y)) {
+                if (m == 0x2F4 || m == 0x29F) *c = odd_facade(1, KIND_BILLBOARD, BUSH, 0x2F4, 0, 0);
+                else if (m - 0x315 < 3) *c = odd_facade(1, KIND_BILLBOARD, SHRUBS, m, 0, 0);
+            }
             if (*c) continue;
             if (y && !is_rock(x, y) && is_rock(x, y - 1)
                 && (behaviour(m) == 0x60 || (W->cave && collides(x, y) && !(W->meta_info[m] & (M_HOLES | M_WATER | M_BLACK)))))
@@ -770,7 +821,7 @@ __attribute__((minsize)) static void build_cells(int trees) {
             struct Facade f = {0};
             s32 run = 1;                                        /* cells this facade covers */
             s32 repeat = 0;
-            f.meta[0] = (u16)meta_at(x, y);
+            f.meta[0] = (u16)fenced(meta_at(x, y));
             const int alone = trees && odd_at(x, y) == ODD_LOW;  /* a fence before a wall is no part of it */
             while (!alone && run < STACK_MAX - 1 && stands(x, y - run) && !(trees && odd_at(x, y - run) == ODD_LOW)) {
                 const u16 m = (u16)meta_at(x, y - run);
@@ -818,13 +869,17 @@ static void picture(const struct Facade *f, u32 r, u8 *px) {
         const u32 m = f->meta[r];
         if (f->repeats == PIPE) { pipe_picture(m, px); return; }
         if (f->repeats == ROCK) { rock_picture(f, r, px); return; }
-        compose(m, f->capped && r == f->height - 1u ? COMPOSE_CAP : W->meta_info[m] & M_TIP ? COMPOSE_BARE : COMPOSE_SOLID, px);
+        compose(m, f->repeats >= BUSH ? COMPOSE_FLOOR : f->capped && r == f->height - 1u ? COMPOSE_CAP : W->meta_info[m] & M_TIP ? COMPOSE_BARE : COMPOSE_SOLID, px);
         if (!r && W->odd && W->odd[m] == ODD_FOOT) foot_picture(px);
         if (f->left | f->right) for (u8 *row = px; row < px + 256; row += 16) {
             for (u32 x = 0; x < f->left; x++) row[x] = row[f->left];
             for (u32 x = 0; x < f->right; x++) row[15 - x] = row[15 - f->right];
         }
         if (f->repeats == DESK) fill32(px, 0, 5 * 16);
+        if (f->repeats >= BUSH) for (s32 i = 255; i >= 0; i--) {
+            const s32 from = f->repeats == BUSH ? i : i - 8 * 16;
+            px[i] = from < 0 || is_mint(W->was[px[from]]) ? 0 : px[from];
+        }
         if (f->repeats == FLANK && !r) for (u32 x = 0; x < 16; x++) {
             u32 y = 0;
             while (y < 15 && is_green(W->was[px[y * 16 + x]])) y++;
@@ -1194,8 +1249,8 @@ __attribute__((minsize)) static void find_lawn(void) {
     for (u32 pass = 0; pass < 3 && W->lawn == NO_META; pass++) {        /* or the commonest at all */
         const u32 any = pass == 2;
         fill32(seen, 0, 2048);
-        for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) {
-            if (meta_at(x, y) == NO_META || *cell(x, y) || info_at(x, y) & (any ? M_GRASS | M_WATER : M_GRASS | M_WATER | M_OVERHEAD) || plant_of(meta_at(x, y))) continue;
+        for (s32 y = 0; y < W->h; y++) for (s32 x = 0; x < W->w; x++) {     /* nor the cells that are only a treetop */
+            if (meta_at(x, y) == NO_META || *cell(x, y) || info_at(x, y) & (any ? M_GRASS | M_WATER : M_GRASS | M_WATER | M_OVERHEAD) || plant_of(meta_at(x, y)) || odd_at(x, y) == ODD_FOUNTAIN_RIM) continue;
             u32 beside = any;
             for (s32 k = 0; k < 4; k++) {
                 const u32 id = *cell(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3));
@@ -1462,10 +1517,16 @@ __attribute__((minsize)) static void plant_picture(struct Decor *d, u32 i) {
         fill32(tex, 0, 32 * TUFT);
         grass_picture(tex);
     } else {
-        compose(m, W->meta_info[m] & M_OVERHEAD ? COMPOSE_BOTTOM : COMPOSE_FLOOR, px);
+        const int net = m == 0x282;                             /* two flowers and two halves on a net of leaves: */
+        compose(m, net ? COMPOSE_CAP : W->meta_info[m] & M_OVERHEAD ? COMPOSE_BOTTOM : COMPOSE_FLOOR, px);
         for (u32 y = 0; y < 16; y++) for (u32 x = 0; x < 16; x++) {
             const u32 c = px[y * 16 + x];
             int out = 0;
+            if (net) {                                          /* its leaves by the ground only, and stalks to there */
+                const int petal = c && !is_green(W->was[c]) && y - 2 < 13 && x < 15;
+                tex[x * 16 + y] = petal ? W->bg_map[c] : (c && y > 10) || (y > 4 && 0x2110u >> x & 1) || (y > 10 && 0x0008u >> x & 1) ? W->bg_map[px[2 * 16 + 6]] : 0;
+                continue;
+            }
             for (u32 k = 0; k < 4; k++) out |= W->was[px[(k & 1) * 15 + (k >> 1) * 240]] == W->was[c];
             tex[x * 16 + y] = out ? 0 : W->bg_map[c];
         }
@@ -1602,9 +1663,16 @@ static void hud_show(int on) {
 
 /* ---- VBlank -------------------------------------------------------------------------------- */
 
+/* Frame `t` of flashes 16 long. */
+static void flash(u32 t) {
+    REG_BLDCNT = 0x00BF;
+    REG_BLDY = (u16)((t & 8 ? 7 - (t & 7) : t & 7) * 2);
+}
+
 static void on_vblank(void) {
     struct Shared *s = SHARED;
     s->ticks++;
+    if (s->flash) flash(s->flash++ - 1);
     if (VIEW->live) ground_dma();                               /* the flip's last picture, fading */
     const u16 keys = (u16)(~(u32)REG_KEYINPUT & 0x3FF);
     s->fresh |= keys & ~s->held;
@@ -1827,7 +1895,7 @@ __attribute__((minsize)) static u8 *take_over(u32 *bytes, u32 *vblank) {
         return 0;
     }
     IN_3D_FLAG = 1;
-    SHARED->ticks = SHARED->frames = 0;
+    SHARED->ticks = SHARED->frames = SHARED->flash = 0;
     SHARED->flip = 0;
     SHARED->held = 0x3FF;                                       /* what is down already is not news */
     *vblank = gmain[3];
@@ -1869,21 +1937,18 @@ __attribute__((minsize)) static void veil_drop(u32 veil, u32 shown) {
     }
     copy32((void *)0x06000000, (void *)TILES_LOW, 0x4000);      /* in this order: the second lands on the first */
     copy32((void *)0x06004000, (void *)TILES_HIGH, 0x4000);
-    v->wait = v->clock = 0;
+    v->wait = 0;
+    v->clock = (u8)(((SHARED->flash - 2) & 15) + 1);            /* on with the flash that shows, if any does */
     v->veil = (u8)veil;
 }
 
-/* Into a battle: two flashes, then the picture turns and falls towards us into the dark. */
+/* Into a battle: the last flash of those since shoot() began, then the picture turns and falls towards us into the dark. */
 static void veil_fall(void) {
     volatile struct View *const v = VIEW;
     const u32 t = v->clock;
     if (t < 255) v->clock = (u8)(t + 1);
-    if (t < 32) {
-        REG_BLDCNT = 0x00BF;
-        REG_BLDY = (u16)((t & 8 ? 7 - (t & 7) : t & 7) * 2);
-        return;
-    }
-    const s32 k = t < 80 ? (s32)t - 32 : 48;
+    if (t < 16) { flash(t); return; }
+    const s32 k = t < 80 ? ((s32)t - 16) * 3 / 4 : 48;          /* the game's own way in takes 84 frames underneath */
     const s32 size = 256 - (k * k * 210 / (48 * 48));           /* of a screen pixel in the picture, 24.8 */
     const u32 turn = (u32)(k * k * 5);
     const s32 c = sin14(turn + 0x4000) * size >> 14, s = sin14(turn) * size >> 14;
@@ -2420,8 +2485,14 @@ __attribute__((minsize, noinline)) static void explore(int resume) {
     }
 
     if (due) {
+        SHARED->flash = due == AUTO_FIGHT;                      /* the picture takes most of a second */
         const int shot = shoot(v, h, decor, row_dist, angle);
         if (due == AUTO_FIGHT && shot) veil = VEIL_FIGHT;
+        else {
+            SHARED->flash = 0;
+            REG_BLDCNT = 0x0440;
+            REG_BLDY = 0;
+        }
         page = 1;
     }
     if (veil) veil_drop(veil, page ^ 1);

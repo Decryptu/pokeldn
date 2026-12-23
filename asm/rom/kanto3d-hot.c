@@ -60,13 +60,13 @@ _Static_assert(ROOF_BYTES + 8 * sizeof(struct Column) + 2 * MAX_FACES * 4 + 5 * 
 typedef char face_size[sizeof(struct Face) == 28 ? 1 : -1];
 
 /* What is in .aside runs from VRAM, at half the speed. */
-__attribute__((section(".aside"), noinline, minsize)) const u8 *hot_texture(const struct Hot *h, const struct FaceLook *l, u32 strip) {
+__attribute__((section(".aside"), noinline)) const u8 *hot_texture(const struct Hot *h, const struct FaceLook *l, u32 strip) {
     const u8 *tex = h->tex[(l->id + strip) * 2 + l->far];
     return tex ? tex : h->bake(l->id + strip, l->far);
 }
 
 /* How long a wall with a SKIN() is, if it is a west or an east side: from its near end, where u is 0, to the other. */
-__attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
+__attribute__((section(".aside"))) void hot_side(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
     l->last = 0xFFF;
     l->other = (l->skin & 255) - l->id;
     l->whole = !l->other || l->skin >> 16 & 15;
@@ -79,7 +79,7 @@ __attribute__((section(".aside"), minsize)) void hot_side(const struct Hot *h, c
     l->width = cells << 12;
 }
 
-__attribute__((section(".aside"), minsize)) void hot_look(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
+__attribute__((section(".aside"))) void hot_look(const struct Hot *h, const struct Face *f, struct FaceLook *l) {
     const u32 id = f->id, shape = h->shape[id];
     l->id = id;
     l->strip = 0xFF;
@@ -121,7 +121,7 @@ __attribute__((section(".roof"), minsize)) void hot_run(struct Face *f, const u8
 }
 
 /* Where the ridge over face `f` is: half its depth farther in, `step` a cell; the other way for want of a width. */
-__attribute__((section(".aside"), minsize)) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
+__attribute__((section(".aside"))) void hot_ridge(const struct Hot *h, struct Face *f, s32 step) {
     const s32 deep = h->deep[f->id];
     s32 in = deep * step >> 1;
     if (in > deep << 16) in = deep << 16;
@@ -149,7 +149,7 @@ static inline void close_column(struct Hot *h, const struct Column *c, u32 col) 
 }
 
 /* A ray from the viewer through the column whose tangent is `cam`, before its first step. */
-__attribute__((section(".aside"), minsize)) void hot_aim(const struct Hot *h, s32 cam, struct Ray *ray) {
+__attribute__((section(".aside"))) void hot_aim(const struct Hot *h, s32 cam, struct Ray *ray) {
     const s32 px = h->px & 0xFFFF, py = h->py & 0xFFFF;
     const s32 rx = h->dx - mul14(h->dy, cam), ry = h->dy + mul14(h->dx, cam);
     const u32 ax = rx < 0 ? -rx : rx, ay = ry < 0 ? -ry : ry;
@@ -277,7 +277,7 @@ __attribute__((minsize)) void cast(struct Hot *h, u32 col, struct Faces *list) {
  * is cast. A tree is wider than the rays are ever apart, so one that both pass beside is not in between either;
  * what is hidden from both has no width. */
 #define FAR_EDGE    (4 << 16)
-__attribute__((minsize)) void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b,
+void span(struct Hot *h, u32 col, u32 bits, const struct Faces *a, const struct Faces *b,
                                            struct Faces *spare) {
     for (;;) {
         const u32 count = 1u << bits;
