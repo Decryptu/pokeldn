@@ -370,14 +370,17 @@ HELLO, since a HELLO would drop them.
 
 Every panel runs the same scenes (`scene.c`), the same timings and the same sound cues; only the
 layout numbers differ. One function draws each scene from a `view_t` that holds the panel's size and
-where the parts go. The 72x40 view is compact: one 12-character title line and half-size sprites. A
+where the parts go. The 72x40 view is compact: one 12-character title line and half-size sprites.
+Greys are a 4x4 ordered dither (`fb_tone`, 17 levels). A sprite hides what is behind it: SPRITE derives
+its body from its lit pixels (every pixel no unlit path reaches from the border, and one more around).
+A text too long for its place slides to its end and back. A
 colour panel (`panel_spi.c`) draws the 128x64 frame at a whole scale, lit pixels `#47AEFA` on
 `#0B0B0D` (`screen.h` `SCREEN_LIT_RGB`, `SCREEN_DARK_RGB`), the same two colours the app's mirror
 uses. `tools/ldn/screen_preview.py OUT.gif [--panel 72x40]` renders a scripted session offline;
 `tests/test_screen_render.py` holds the app's mirror (`pokeldn.app.screen_render`) frame for frame and
 cue for cue to the firmware's code on both views.
 
-A ball rocks three times, left, right, left, in 900 ms, as one being caught: every 3 s while searching,
+A lasting show fades in over 300 ms. A ball rocks three times, left, right, left, in 900 ms, as one being caught: every 3 s while searching,
 every 4 s on the idle scene, and once when the received ball lands, before it opens.
 
 Without host commands the screen shows the radio's state: idle, joining or hosting, and linked, with
@@ -401,12 +404,12 @@ DISPLAY (`0x0E`) carries one op:
 | show | id | drawn |
 |---|---|---|
 | auto | 0 | the radio's state |
-| trade | 1 | slot 0 with "offering" and the line |
-| traded | 2 | slot 0 leaves in its ball (2.1 s), packets cross until the hold, a ball drops in (0.6 s), wobbles (0.4 s) and opens (0.6 s), then slot 1 "received" for 10 s |
+| trade | 1 | slot 0 grows out of a point of light, then "offering" and the line |
+| traded | 2 | slot 0 turns to light, goes into its ball and leaves (2.1 s), packets cross on a turning double strand until the hold, a ball drops in and bounces (0.6 s), wobbles (0.4 s) and opens on slot 1's silhouette (0.6 s), then slot 1 "received!" for 10 s |
 | gift | 3 | a Wonder Card holding slot 2 |
-| gifted | 4 | the card leaves, then "delivered!" |
+| gifted | 4 | the card spins into the console (0.9 s), then a gift box opens under "delivered!" |
 | arrived | 5 | a traded show still waiting brings its ball in now |
-| lobby | LOBBY | slot 0, title, name, stars, "joined/seats" and the code |
+| lobby | LOBBY | slot 0 in a column of light, title, name, stars, a ball per seat taken and a ring per empty one, "joined/seats" and the code |
 
 A show waits for a playing traded or gifted show; shows end when the radio returns to idle.
 
@@ -428,7 +431,8 @@ ball opens with the console's:
 Times were marked by hand (up to 2 s late). The launcher calls `arrived` at the message after the
 animation. Sprites are PokeAPI's FireRed/LeafGreen ones up to
 species 386 and the default after, cropped, scaled to at most 64 (40 on a card) and thresholded to
-one bit with the inner lines kept dark. `tools/ldn/esp32_screen.py --port PORT` plays a trade and a
+one bit with the inner lines kept dark and shaded areas as a checkerboard (under 75 % of the brightest
+pixel within 4, unless that is 45 % of the sprite). `tools/ldn/esp32_screen.py --port PORT` plays a trade and a
 gift on a board; `tools/ldn/screen_preview.py OUT.gif` renders a scripted session offline.
 
 ### Sounds

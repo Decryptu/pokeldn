@@ -27,6 +27,13 @@ def scene(built):
     return s
 
 
+def settled(scene):
+    """The frame once a show's entrance is over, its Pokemon standing still."""
+    scene.frame()
+    scene.advance(2000)
+    return scene.frame()
+
+
 def lit(fb, x, y):
     from screen_preview import pixel
     return pixel(fb, x, y)
@@ -55,7 +62,7 @@ def test_a_sprite_lands_bit_for_bit_where_the_trade_scene_draws_it(scene):
     rows = [[(x * 3 + y * 5) % 7 < 3 for x in range(13)] for y in range(9)]
     assert scene.command(esp32.display_sprite_payload("ours", rows))
     assert scene.command(esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu"))
-    fb = scene.frame()            # now 1000: the bob is at rest
+    fb = settled(scene)           # 2 s into the show: the bob is at rest
     x0, y0 = 96 - 13 // 2, 64 - 9
     assert [[lit(fb, x0 + x, y0 + y) for x in range(13)] for y in range(9)] == rows
     assert not any(lit(fb, x, y) for x in range(x0 - 3, x0 + 16) for y in range(y0 - 3, y0))
@@ -75,7 +82,7 @@ def test_the_72x40_panel_draws_a_sprite_at_half_size_inside_its_window(small):
     rows = [[half[y // 2][x // 2] for x in range(14)] for y in range(10)]
     assert small.command(esp32.display_sprite_payload("ours", rows))
     assert small.command(esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu"))
-    fb = small.frame()            # now 1000: the bob is at rest
+    fb = settled(small)           # 2 s into the show: the bob is at rest
     x0, y0 = 30 + 36 - 7 // 2, 24 + 40 - 5
     assert [[lit(fb, x0 + x, y0 + y) for x in range(7)] for y in range(5)] == half
 
@@ -92,6 +99,30 @@ def test_the_72x40_panel_draws_inside_its_window_whenever_the_full_one_draws(sma
     for fb, whole in zip(frames, full, strict=True):
         assert not any(lit(fb, x, y) for x in range(128) for y in range(64) if (x, y) not in inside)
         assert any(lit(fb, x, y) for x, y in inside) == any(whole)
+
+
+@needs_cc
+def test_a_pokemon_hides_the_light_behind_it(scene):
+    # A lit outline around a dark inside: the raid's light shows around the body, never through it.
+    rows = [[x in (0, 39) or y in (0, 39) for x in range(40)] for y in range(40)]
+    assert scene.command(esp32.display_sprite_payload("ours", rows))
+    assert scene.command(esp32.display_lobby_payload("Max Raid", "Snorlax", 0, 2))
+    fb = settled(scene)
+    assert not any(lit(fb, x, y) for x in range(77, 115) for y in range(25, 63))
+    assert any(lit(fb, x, y) for x in range(80, 112) for y in range(20))
+
+
+@needs_cc
+def test_a_text_too_long_for_its_place_slides_to_its_end(scene):
+    name = "ABCDEFGHIJKLMNOPQRSTU"                       # 21 characters in a column of 10
+    assert scene.command(esp32.display_lobby_payload("", name, 0, 2))
+    column = [[lit(fb, x, y) for y in range(14, 21) for x in range(61)] for fb in (settled(scene),)]
+    scene.advance(1500 + 40 * (6 * 21 - 1 - 61) - 2000 + 100)
+    fb = scene.frame()
+    column.append([lit(fb, x, y) for y in range(14, 21) for x in range(61)])
+    assert column[0] != column[1]
+    # Its last letter now ends at the column's edge: the U's right stroke.
+    assert all(lit(fb, 60, y) for y in range(14, 20))
 
 
 @needs_cc
@@ -128,13 +159,20 @@ def frame_of(built, show_payloads, now):
 def test_a_next_offer_waits_for_the_received_animation(scene, built):
     traded = esp32.display_show_payload("traded", 10, "Sw/Sh", "Mewtwo")    # reveal at 10 s
     trade = esp32.display_show_payload("trade", 0, "Sw/Sh", "Eevee")
+    # frame_of and played reset the one scene there is: each picture is taken on its own.
+    waiting = played(built, [(0, traded), (2000, trade)], 19_000)
+    assert waiting == played(built, [(0, traded)], 19_000)      # the received Pokemon is on screen
+    assert waiting != played(built, [(2000, trade)], 19_000)
+    built.scene_reset()
     scene.command(traded)
     scene.advance(2000)
     scene.command(trade)              # the launcher's next queued offer, sent at once
-    scene.advance(17000)              # the received Pokemon is on screen
-    assert scene.frame() != frame_of(built, [trade], scene.now)
-    scene.advance(3000)               # past the reveal, 1.6 s of ball and 10 s of the Pokemon
-    assert scene.frame() == frame_of(built, [trade], scene.now)
+    scene.advance(20_000)             # past the reveal, 1.6 s of ball and 10 s of the Pokemon
+    after = settled(scene)
+    built.scene_reset()
+    scene.now = 1000 + 22_000
+    scene.command(trade)
+    assert after == settled(scene)
 
 
 def played(built, payloads_at, until):
@@ -262,6 +300,29 @@ def test_a_sprite_is_lit_inside_its_outline_and_dark_on_its_inner_lines(colour):
     assert not any(bits[5])                                            # the inner line is dark
 
 
+def test_a_sprites_shadow_is_a_checkerboard_unless_it_covers_most_of_it():
+    palette = [(0, 0, 0), (16, 16, 16), (240, 240, 240), (175, 175, 175)]    # the shade is no outline's black
+
+    def bits(in_shade):
+        rows = body(20, 24, 2)
+        for y in range(1, 23):
+            for x in range(1, 19):
+                rows[6 + y][6 + x] = 3 if in_shade(y) else 2
+        return screen.to_bits(png(rows, palette))
+    foot = bits(lambda y: y >= 16)
+    assert all(foot[4][1:-1])
+    assert [foot[17][x] for x in range(4, 16)] == [x % 2 == 1 for x in range(4, 16)]
+    dark = bits(lambda y: y % 8 != 4)                    # a dark body with bright stripes, as Umbreon's
+    assert all(all(row[1:-1]) for row in dark[1:-1])
+
+
+def test_the_preview_draws_a_frame_in_the_boards_colours():
+    pytest.importorskip("PIL")
+    from screen_preview import image
+    img = image(bytes([1]) + bytes(1023), 2)
+    assert (img.size, img.getpixel((0, 0)), img.getpixel((4, 4))) == ((256, 128), (0x47, 0xAE, 0xFA), (0x0B, 0x0B, 0x0D))
+
+
 def test_a_large_sprite_is_scaled_to_fit_and_keeps_its_outline():
     palette = [(0, 0, 0), (16, 16, 16), (200, 200, 220)]
     bits = screen.to_bits(png(body(90, 70, 2), palette))
@@ -293,7 +354,7 @@ def test_an_offer_reaches_the_screen_through_the_launchers_radio(monkeypatch, sc
                               esp32.display_show_payload("trade", 0, "Sw/Sh", "Pikachu")]
     for payload in board.displays:
         assert scene.command(payload)
-    fb = scene.frame()
+    fb = settled(scene)
     assert all(lit(fb, 91 + i, 54 + i) for i in range(10)) and not lit(fb, 92, 54)
 
 
@@ -327,7 +388,7 @@ def test_a_hosted_lobby_reaches_the_screen_and_ends_with_the_session(monkeypatch
     try:
         scene.radio.mode = 3                                 # hosting
         assert all(scene.command(p) for p in board.displays[:2])
-        before = scene.frame()
+        before = settled(scene)
         assert scene.command(board.displays[2])
         during = scene.frame()
         x0, y0, w, h = (0, 0, 128, 64) if panel == 0 else (30, 24, 72, 40)

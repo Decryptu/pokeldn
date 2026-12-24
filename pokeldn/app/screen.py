@@ -24,6 +24,8 @@ ARRIVAL_S = {"frlg": 22.7, "lgpe": 15.3, "bdsp": 18.6, "swsh": 15.0, "pla": 28.5
              "za": 26.2}
 REVEAL_LEAD = 2.5
 GIFTED_HOLD_S = 6
+SHADE, SHADE_REACH = 0.75, 4    # a pixel under this share of the brightest within so many pixels is shaded,
+SHADE_MOST = 0.45               # unless that is more than this share of the sprite
 GBA_LAST = 386              # FireRed/LeafGreen draw every species to Deoxys, 64x64
 
 # The GBA sprites suit a one-bit 64-row screen best; later species come from the default set.
@@ -76,8 +78,21 @@ def to_bits(png: bytes, size: int = 64) -> list[list[bool]] | None:
     lumas = sorted(_luma(p) for row in rows for p in row if p[3])
     cut = min(60, max(20, lumas[len(lumas) // 8] + 6))
     bits = [[bool(p[3]) and _luma(p) > cut for p in row] for row in rows]
-    # Inner lines (eyes, mouth, limbs): a lit pixel well darker than its brightest neighbour goes dark.
+    # Shade: a pixel well below the light around it takes a checkerboard, a grey to the eye.
     height, width = len(rows), len(rows[0])
+    light = [[_luma(p) if p[3] else 0 for p in row] for row in rows]
+    across = [[max(row[max(0, x - SHADE_REACH):x + SHADE_REACH + 1]) for x in range(width)] for row in light]
+    shaded = [[bits[y][x] and light[y][x] < SHADE * max(across[j][x] for j in range(max(0, y - SHADE_REACH),
+                                                                                  min(height, y + SHADE_REACH + 1)))
+               for x in range(width)] for y in range(height)]
+    # Only areas: a stray pixel is a detail the lines below draw, and a body dark all over stays lit.
+    if sum(map(sum, shaded)) < SHADE_MOST * sum(map(sum, bits)):
+        for y in range(height):
+            for x in range(width):
+                if (x + y) % 2 and shaded[y][x] and sum(
+                        sum(row[max(0, x - 1):x + 2]) for row in shaded[max(0, y - 1):y + 2]) >= 7:
+                    bits[y][x] = False
+    # Inner lines (eyes, mouth, limbs): a lit pixel well darker than its brightest neighbour goes dark.
     lines = [row[:] for row in bits]
     for y in range(height):
         for x in range(width):

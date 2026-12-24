@@ -97,8 +97,8 @@ def image(fb: bytes, scale: int = 4, panel: str = "128x64"):
     from PIL import Image
     x0, y0, w, h = PANELS[panel][1]
     from pokeldn.app.screen_render import DARK_RGB, LIT_RGB
-    img = Image.new("RGB", (w * scale, h * scale), DARK_RGB.to_bytes(3, "big"))   # the boards' own colours
-    lit = Image.new("RGB", (scale - 1, scale - 1), LIT_RGB.to_bytes(3, "big"))
+    img = Image.new("RGB", (w * scale, h * scale), tuple(DARK_RGB.to_bytes(3, "big")))   # the boards' own colours
+    lit = Image.new("RGB", (scale - 1, scale - 1), tuple(LIT_RGB.to_bytes(3, "big")))
     for y in range(h):
         for x in range(w):
             if pixel(fb, x0 + x, y0 + y):

@@ -91,23 +91,74 @@ void fb_circle(uint8_t *fb, int cx, int cy, int r, bool filled, bool on)
         }
 }
 
-void fb_image(uint8_t *fb, int x, int y, int w, int h, const uint8_t *bits, int scale)
+bool fb_tone(int x, int y, int level)
 {
-    const int stride = (w + 7) / 8;
-    for (int j = 0; j < h; ++j)
-        for (int i = 0; i < w; ++i)
-            if (bits[j * stride + i / 8] >> (7 - i % 8) & 1)
-                fb_fill(fb, x + i * scale, y + j * scale, scale, scale, true);
+    static const uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    return level > BAYER[y & 3][x & 3];
 }
 
-int fb_text(uint8_t *fb, int x, int y, const char *text, int scale)
+void fb_shade(uint8_t *fb, int x, int y, int level)
 {
-    for (; *text; ++text, x += 6 * scale) {
-        const unsigned char c = (unsigned char)*text;
-        const uint8_t *glyph = FONT[c >= 0x20 && c <= 0x7e ? c - 0x20 : '?' - 0x20];
+    if (fb_tone(x, y, level)) fb_pixel(fb, x, y, true);
+}
+
+void fb_fade(uint8_t *fb, int level)
+{
+    if (level >= 16) return;
+    for (int y = 0; y < SCREEN_H; ++y)
+        for (int x = 0; x < SCREEN_W; ++x)
+            if (!fb_tone(x, y, level)) fb_pixel(fb, x, y, false);
+}
+
+int fb_sin(int a)
+{
+    static const uint8_t QUARTER[65] = {
+        0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73,
+        76, 78, 81, 83, 85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116,
+        117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127, 127,
+    };
+    a &= 255;
+    const int half = a & 127, v = QUARTER[half > 64 ? 128 - half : half];
+    return a < 128 ? v : -v;
+}
+
+static const uint8_t *glyph_of(char text)
+{
+    const unsigned char c = (unsigned char)text;
+    return FONT[c >= 0x20 && c <= 0x7e ? c - 0x20 : '?' - 0x20];
+}
+
+int fb_text_clip(uint8_t *fb, int x, int y, const char *text, bool on, int x0, int x1)
+{
+    for (; *text; ++text, x += 6) {
+        const uint8_t *glyph = glyph_of(*text);
         for (int col = 0; col < 5; ++col)
-            for (int row = 0; row < 7; ++row)
-                if (glyph[col] >> row & 1) fb_fill(fb, x + col * scale, y + row * scale, scale, scale, true);
+            for (int row = 0; row < 7 && x + col >= x0 && x + col < x1; ++row)
+                if (glyph[col] >> row & 1) fb_pixel(fb, x + col, y + row, on);
+    }
+    return x;
+}
+
+int fb_text(uint8_t *fb, int x, int y, const char *text)
+{
+    return fb_text_clip(fb, x, y, text, true, 0, SCREEN_W);
+}
+
+int fb_text_big(uint8_t *fb, int x, int y, const char *text, bool on)
+{
+    for (; *text; ++text, x += 12) {
+        const uint8_t *glyph = glyph_of(*text);
+        for (int col = 0; col < 5; ++col)
+            for (int row = 0; row < 7; ++row) {
+                const bool p = glyph[col] >> row & 1;
+                const bool up = row > 0 && glyph[col] >> (row - 1) & 1, down = glyph[col] >> (row + 1) & 1;
+                const bool left = col > 0 && glyph[col - 1] >> row & 1, right = col < 4 && glyph[col + 1] >> row & 1;
+                const int px = x + 2 * col, py = y + 2 * row;
+                if (left == up && left != down && up != right ? up : p) fb_pixel(fb, px, py, on);
+                if (up == right && up != left && right != down ? right : p) fb_pixel(fb, px + 1, py, on);
+                if (down == left && down != right && left != up ? left : p) fb_pixel(fb, px, py + 1, on);
+                if (right == down && right != up && down != left ? down : p) fb_pixel(fb, px + 1, py + 1, on);
+            }
     }
     return x;
 }
@@ -116,9 +167,4 @@ int fb_text_width(const char *text, int scale)
 {
     const int n = (int)strlen(text);
     return n ? (6 * n - 1) * scale : 0;
-}
-
-void fb_text_centered(uint8_t *fb, int y, const char *text, int scale)
-{
-    fb_text(fb, (SCREEN_W - fb_text_width(text, scale)) / 2, y, text, scale);
 }

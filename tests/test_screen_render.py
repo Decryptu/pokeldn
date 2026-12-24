@@ -153,6 +153,35 @@ def test_idle_dims_and_turns_off_like_the_firmware(firmware, panel):
     play(firmware, script, panel=panel, step=1000, until=1500000)
 
 
+@pytest.mark.parametrize("panel", [0, 1])
+def test_random_sessions_match_the_firmware(firmware, panel):
+    """Sprites of any size and texture, texts of any length, shows cut at any moment."""
+    import random
+    r = random.Random(panel)
+
+    def text():
+        return bytes(r.choice(b"abc XYZ 09*%\xe9") for _ in range(r.randrange(26))) + b"\0"
+
+    def command():
+        kind = r.randrange(8)
+        if kind < 3:
+            w, h = r.choice([(0, 0), (0, 7), (5, 0), (1, 1), (64, 64), (r.randrange(65), r.randrange(65))])
+            lit = r.choice([0.2, 0.5, 0.8, 1])
+            rows = bytes(sum((r.random() < lit) << b for b in range(8)) for _ in range((w + 7) // 8 * h))
+            return bytes((1, r.randrange(3), w, h)) + rows
+        if kind < 6:
+            return bytes((0, r.choice([0, 1, 2, 2, 3, 4, 4, 5]), r.choice([0, 3, 6, 12]), 0)) + text() + text()
+        seats = r.randrange(1, 4)
+        return bytes((2, r.randrange(8), r.randrange(seats + 1), seats)) + text() + text() + text()
+    script = {}
+    for at in range(0, 150000, 50):
+        events = [("cmd", command(), True)] if r.random() < 0.02 else []
+        if r.random() < 0.02:
+            events.append(("radio", r.choice(["mode", "stations"]), r.randrange(5)))
+        script[at] = events
+    play(firmware, script, panel=panel, start=0xFFFFFFFF - 60000, until=150000)
+
+
 def test_the_clock_wraps_like_the_firmware(firmware):
     play(firmware, trade_script(), start=0xFFFFFFFF - 7000)
 
