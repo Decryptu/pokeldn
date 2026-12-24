@@ -614,6 +614,15 @@ def chip(label: str, icon: str | None = None, color: str = MUTED) -> ft.Containe
                         bgcolor=ft.Colors.with_opacity(0.06, "#FFFFFF"))
 
 
+def redraw(*controls) -> None:
+    """update() for controls that may not be on the page yet, or no longer."""
+    for control in controls:
+        try:
+            control.update()
+        except RuntimeError:
+            pass
+
+
 def segmented(options: list[tuple[str, str, str]], value: str, on_change, wrap: bool = False,
               track: bool = True) -> ft.Control:
     """The capsule switcher: a group of tabs on one dark track, or bare with `track` off where the glass toolbar

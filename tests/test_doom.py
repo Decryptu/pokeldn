@@ -8,6 +8,7 @@ import struct
 import pytest
 
 from pokeldn.frlg.gift import builder, doom_transfer, mg_script, rom_transfer
+from pokeldn.frlg.mods import library
 from pokeldn.frlg.gift import wonder_card_events as wce
 from pokeldn.frlg.rom import buffer_script as bs, native_script as ns
 from test_save_transfer import drive, session
@@ -41,7 +42,7 @@ def rom_of(client):
 
 
 def test_the_app_offers_doom():
-    assert builder.PRESET["doom-e1m1"].args == ("--doom",)
+    assert library.bundled()["doom"].manifest.program == "doom"
     assert "--doom" not in builder.UNRELEASED_FLAGS
 
 

@@ -1,4 +1,4 @@
-"""A gift tool's one value: a preset, a built gift or an opened file. Each game's builder module
+"""A gift tool's one value: a preset, a built gift, an opened file, a mod or a save. Each game's builder module
 (pokeldn.frlg.gift.builder, pokeldn.swsh.gift_builder) supplies KINDS, PRESETS, blank(), compile()
 and describe(); a built gift reaches the launcher as a .pokegift through --gift-file."""
 
@@ -8,23 +8,85 @@ import os
 from pokeldn import gifts
 from pokeldn.app.paths import SESSION
 
-GAMES = {"frlg-gift": "frlg", "rse-gift": "rse", "swsh-gift": "swsh"}
+GAMES = {"frlg-gift": "frlg", "frlg-mods": "frlg", "frlg-save": "frlg", "rse-gift": "rse", "swsh-gift": "swsh"}
 MODULES = {"frlg": "pokeldn.frlg.gift.builder", "rse": "pokeldn.rse.gift_builder",
            "swsh": "pokeldn.swsh.gift_builder"}
-MODES = (("preset", "Use a preset", "gift"), ("event", "Official events", "book-open"),
-         ("build", "Build your own", "sliders-horizontal"), ("file", "Open a file", "folder"),
-         ("save", "Your save", "save"))
-# The save mode backs the console's save up into the library or restores one from it [docs/frlg_gift.md].
-SAVE_GAMES = ("frlg",)
+MODES = (("preset", "Gifts", "gift"), ("event", "Official events", "book-open"),
+         ("build", "Create", "sliders-horizontal"), ("file", "My gifts", "folder"),
+         ("mod", "Mods", "blocks"), ("save", "Your save", "save"))
+# FireRed and LeafGreen split what one launcher does over three tools: the modes of each, and what a preset is there.
+SECTIONS = {"frlg-gift": ("preset", "build", "file"), "frlg-mods": ("mod", "preset"), "frlg-save": ("save", "preset")}
+PRESET_NAMES = {"frlg-mods": ("Tweaks", "sliders-horizontal"), "frlg-save": ("Read", "eye")}
 SAVE_ACTIONS = ("backup", "restore")
+# Presets that were cards of the Mystery Gift tool -> the mod each is now.
+MOVED = {"doom-e1m1": "doom", "linux": "linux", "kanto3d": "kanto-3d", "bad-apple": "bad-apple"}
 
 
-def modes(game):
-    """The modes a game's tool offers: official events only where the builder ships them, the
-    save only on FireRed and LeafGreen."""
-    return [m for m in MODES if (m[0] != "event" or hasattr(module(game), "OFFICIAL"))
-            and (m[0] != "save" or game in SAVE_GAMES)
-            and (m[0] != "build" or getattr(module(game), "BUILD", True))]
+def modes(game, tool=""):
+    """The modes a tool offers; without one, all of its game's."""
+    builder, offered = module(game), SECTIONS.get(tool)
+    out = []
+    for key, label, icon in MODES:
+        if key == "preset" and tool in PRESET_NAMES:
+            label, icon = PRESET_NAMES[tool]
+        if ((key != "event" or hasattr(builder, "OFFICIAL")) and (key not in ("save", "mod") or game == "frlg")
+                and (key != "build" or getattr(builder, "BUILD", True)) and (not offered or key in offered)):
+            out.append((key, label, icon))
+    return sorted(out, key=lambda m: offered.index(m[0])) if offered else out
+
+
+def section(preset):
+    """The FireRed and LeafGreen tool a preset belongs to."""
+    from pokeldn.frlg.gift import builder
+    return {builder.BOOSTS: "frlg-mods", builder.GAME_CHANGES: "frlg-mods",
+            builder.READOUTS: "frlg-save"}.get(preset.group, "frlg-gift")
+
+
+def presets(tool):
+    """The presets a tool shows."""
+    found = module(GAMES[tool]).PRESETS
+    if tool not in SECTIONS:
+        return list(found)
+    return sorted((p for p in found if section(p) == tool), key=lambda p: not hasattr(p, "members"))   # the boosts first
+
+
+def for_tool(tool, value):
+    """-> `value` as `tool` shows it: a mode or a preset of another of the game's tools goes back to its first."""
+    offered = [m[0] for m in modes(GAMES[tool], tool)]
+    value = normalized(GAMES[tool], value or {"mode": offered[0]})
+    if value["mode"] not in offered:
+        value["mode"] = offered[0]
+    shown = presets(tool)
+    if value["preset"] not in {p.key for p in shown}:
+        value["preset"] = shown[0].key
+    return value
+
+
+def first(tool):
+    """The value of a tool nobody has touched."""
+    return for_tool(tool, None)
+
+
+def migrate(tool_values):
+    """Settings written when the Mystery Gift tool also held the mods and the save: that choice goes to its own tool."""
+    stored = tool_values.get("frlg-gift", {})
+    held = stored.get("values", {}) if isinstance(stored, dict) else {}
+    value = held.get("--gift-file") if isinstance(held, dict) else None
+    if not isinstance(value, dict):
+        return
+    old = value.get("preset")
+    if value.get("mode") == "save":
+        target = "frlg-save"
+    elif value.get("mode", "preset") == "preset" and old in MOVED:
+        target, value = "frlg-mods", {**value, "mode": "mod", "mod": MOVED[old]}
+    elif value.get("mode", "preset") == "preset" and old:
+        target = section(module("frlg").PRESET[normalized("frlg", dict(value))["preset"]])
+    else:
+        return
+    if target != "frlg-gift":
+        others = {k: v for k, v in held.items() if k in ("--version", "--language", "--channel")}
+        tool_values.setdefault(target, {"values": {**others, "--gift-file": value}, "extra": {}})
+        held.pop("--gift-file")
 
 
 def module(game):
@@ -53,6 +115,8 @@ def normalized(game, value):
     if value.get("preset") not in builder.PRESET:
         value["preset"] = builder.PRESETS[0].key
     value.setdefault("file", "")
+    if not isinstance(value.get("mod"), str) or not value["mod"]:
+        value["mod"] = "doom"
     if not isinstance(value.get("save"), dict):
         value["save"] = {}
     value["save"].setdefault("action", "backup")
@@ -77,8 +141,8 @@ def owned_flags(tool) -> frozenset[str]:
     preset's --gift, and the launcher refused both before the radio opened."""
     game = GAMES[tool.key]
     found = {"--gift-file"}
-    if game in SAVE_GAMES:
-        found |= {"--save-backup", "--save-restore", "--save-resume-dir"}
+    if game == "frlg":
+        found |= {"--save-backup", "--save-restore", "--save-resume-dir"} | module(game).MOD_FLAGS
     found |= getattr(module(game), "UNRELEASED_FLAGS", frozenset())
     for preset in module(game).PRESETS:
         variants = [preset.args]
@@ -140,9 +204,12 @@ def save_problem(value):
 
 def args(tool, value):
     game = GAMES[tool.key]
-    value = normalized(game, value)
+    value = normalized(game, value or first(tool.key))
     if value["mode"] == "save":
         return save_args(value)
+    if value["mode"] == "mod":
+        from pokeldn.app import mods
+        return ["--mod", mods.launch_name(value["mod"])]
     if value["mode"] == "file":
         if not value["file"]:
             return []
@@ -154,12 +221,14 @@ def args(tool, value):
 
 def compile(tool, value):
     game = GAMES[tool.key]
-    value = normalized(game, value)
+    value = normalized(game, value or first(tool.key))
     if value["mode"] == "save":
         raise ValueError("A save backup or restore sends no gift.")
+    if value["mode"] == "mod":
+        raise ValueError("A mod is not a gift: export it from its page.")
     if value["mode"] == "file":
         if not value["file"]:
-            raise ValueError("Open a gift file, or choose a preset.")
+            raise ValueError("Add a file or keep a gift first, then pick it here.")
         gift = gifts.load(value["file"], game=game)
         if value.get("icon") is not None:
             gift = gifts.adapter(game).with_icon(gift, value["icon"])
@@ -172,8 +241,8 @@ def compile(tool, value):
 def prepare(tool, value):
     """Write the built gift where args() points the launcher. A preset sent as flags needs nothing."""
     game = GAMES[tool.key]
-    value = normalized(game, value)
-    if value["mode"] == "save":
+    value = normalized(game, value or first(tool.key))
+    if value["mode"] in ("save", "mod"):
         return
     if _built_state(game, value) is None and not (value["mode"] == "file" and value.get("icon") is not None):
         return
@@ -185,9 +254,12 @@ def prepare(tool, value):
 def problem(tool, value) -> str:
     """Why the gift cannot be sent as it stands, or ""."""
     game = GAMES[tool.key]
-    value = normalized(game, value)
+    value = normalized(game, value or first(tool.key))
     if value["mode"] == "save":
         return save_problem(value)
+    if value["mode"] == "mod":
+        from pokeldn.app import mods
+        return "" if mods.get(value["mod"]) else "Choose a mod to send."
     if value["mode"] == "preset" and _built_state(game, value) is None:
         preset = module(game).PRESET[value["preset"]]
         check = getattr(preset, "problem", None)

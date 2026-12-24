@@ -1,0 +1,25 @@
+schema = 1
+id = "doom"
+name = "DOOM"
+version = "1.0"
+author = "GBADoom and Squashware"
+summary = "The first level of DOOM, on your console"
+description = "GBADoom with the Squashware E1M1. The game restarts into DOOM; to go back to Pokemon, close the game and open it again. DOOM keeps no saves of its own and never touches yours."
+icon = "skull"
+color = "red"
+place = "console"
+minutes = 40
+screenshots = ["doom-1.png"]
+controls = [
+    { press = "D-Pad", does = "Move" },
+    { press = "B", does = "Fire" },
+    { press = "A", does = "Open doors, hold to run" },
+    { press = "L / R", does = "Strafe" },
+    { press = "A + L / R", does = "Change weapon" },
+    { press = "SELECT", does = "Map" },
+    { press = "START", does = "Menu" },
+]
+
+[program]
+kind = "builtin"
+file = "doom"

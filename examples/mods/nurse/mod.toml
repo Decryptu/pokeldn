@@ -1,0 +1,17 @@
+schema = 1
+id = "pocket-nurse"
+name = "Pocket Nurse"
+version = "1.0"
+author = "pokeldn"
+summary = "Press L to heal your party anywhere"
+description = "HP, status and PP come back in the middle of a cave or a route, with no Pokemon Center."
+icon = "heart"
+color = "pink"
+license = "MIT"
+screenshots = ["healed.png"]
+controls = [{ press = "L", does = "Heal your party" }]
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"

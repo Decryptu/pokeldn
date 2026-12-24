@@ -10,6 +10,7 @@ import struct
 import pytest
 
 from pokeldn.frlg.gift import builder, gift_registry, kanto3d_transfer, mg_script, rom_transfer
+from pokeldn.frlg.mods import library
 from pokeldn.frlg.gift import wonder_card_events as wce
 from pokeldn.frlg.rom import buffer_script as bs, builds, native_script as ns
 from test_save_transfer import drive, session
@@ -22,7 +23,7 @@ def test_kanto3d_gift_preset_and_bundled_payload():
     assert dist.card
     assert dist.ram_script or dist.mevent_payload or dist.client_scripts
     assert len(wce.KANTO3D_GUARD_STUB) == 24
-    assert builder.PRESET["kanto3d"].args == ("--kanto3d", "default")      # the app offers it
+    assert library.bundled()["kanto-3d"].manifest.program == "kanto3d"     # the app offers it
     assert "--kanto3d" not in builder.UNRELEASED_FLAGS
 
     data = kanto3d_transfer.bundled_payload("default")

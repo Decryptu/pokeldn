@@ -203,6 +203,7 @@ class Boost:
 
 # Several hooks run at once as a chain [buffer_script.CHAIN]; the save keeps one set.
 BOOSTS = "Game boosts"
+READOUTS = "Read the save"
 BOOSTS_INTRO = ("Changes to how your game plays. They start at once and stop when the game restarts. To get "
                 "them back later, save them in the game and send Mom's gift below.")
 GROUP_INTROS = {
@@ -422,9 +423,6 @@ PRESETS = (
     _team("espeon-umbreon", "Espeon or Umbreon", POKEMON_TOOLS, "A friendly Eevee evolves into the one you pick."),
     _team("move-tutor", "Move relearner and deleter", POKEMON_TOOLS,
           "Relearn or forget a move; the move tutors teach again."),
-    _team("speed-2", "Double speed", GAME_CHANGES, "R turns double speed on and off." + STOPS_BOOSTS),
-    _team("speed-3", "Triple speed", GAME_CHANGES, "R turns triple speed on and off." + STOPS_BOOSTS),
-    _team("speed-4", "Quadruple speed", GAME_CHANGES, "R turns x4 speed on and off." + STOPS_BOOSTS),
     _team("speed-0-75", "Slower game", GAME_CHANGES, "R plays a little slower." + STOPS_BOOSTS),
     _team("speed-0-5", "Half speed", GAME_CHANGES, "R plays at half speed." + STOPS_BOOSTS),
     _team("fast-text", "Fast text", GAME_CHANGES, "All text prints at once until the game is reset."
@@ -467,41 +465,6 @@ PRESETS = (
            when="First send boosts saved in your game, using Save boosts for later when available. "
                 "Then send this gift. After each restart, talk to Mom at home in Pallet Town to turn the "
                 "boosts back on. Send this gift again if you receive another Wonder Card."),
-    Preset("bad-apple", "Bad Apple!! (video + 4-ch audio)", BOOSTS,
-           "Plays the full 3m39s Bad Apple!! HQ video with 4-channel GBA chiptune audio as a Pallet Town "
-           "cutout portal when you talk to Mom (SELECT cycles styles; ~20 min transfer, resumable).",
-           ("--bad-apple", "hq"),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while the 248 KiB HQ payload "
-                "transfers (~20 min). Once it saves, talk to Mom in Pallet Town to play Bad Apple!! "
-                "Press SELECT to cycle styles, or B / START to return. Stays loaded until you close the game."),
-    Preset("kanto3d", "Kanto 3D (tilt, first person, flyover)", BOOSTS,
-           "Three 3D views of any live FireRed/LeafGreen map, from the game's own tiles, palettes and NPCs: "
-           "R+B leans the camera back while you keep playing, R+SELECT swoops into first person, "
-           "R+START flies a drone over the map.",
-           ("--kanto3d", "default"),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend (~12 min transfer, 75 KiB). Once it "
-                "saves: R+B leans the camera (again: steeper, then flat). R+SELECT or a talk with Mom goes "
-                "first person: D-Pad moves/turns, L/R strafes, B runs, A talks and reads. R+START flies: "
-                "D-Pad moves/turns, L/R sideways, A up, B down. In both SELECT hides the map and START "
-                "returns to 2D. Wild Pokemon and trainers battle in first person, not in flight."),
-    Preset("doom-e1m1", "DOOM (GBADoom E1M1)", BOOSTS,
-           "Real playable DOOM (GBADoom v3.1 + Squashware E1M1, ~676 KiB LZMA) when you use the game console "
-           "in your room in Pallet Town. DOOM never touches your Pokemon save; closing the game brings FireRed/LeafGreen back.",
-           ("--doom",),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while DOOM streams (about 40 minutes; "
-                "starting again resumes an interrupted transfer). Then keep playing: save, use the game console in your room in "
-                "Pallet Town and answer YES to restart into DOOM. It stays loaded until you close the game or start DOOM; "
-                "to return to Pokemon, close the game and open it again. DOOM cannot keep its own saves. "
-                "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
-    Preset("linux", "Linux", BOOSTS,
-           "Linux 7.4 with a BusyBox shell on the Game Boy Advance inside FireRed/LeafGreen, with an on-screen "
-           "keyboard: ls, vi, ps, dmesg and more. It never touches your Pokemon save.",
-           ("--linux",),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while Linux streams (about 45 minutes; "
-                "starting again resumes an interrupted transfer). Then save, use the PC in your room in Pallet Town and answer "
-                "YES; the shell is there after about 20 seconds. D-Pad and A type, B erases, START is Enter, SELECT hides "
-                "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
-                "then gone."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
           "The ID on your Trainer Card, and the hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
@@ -511,7 +474,8 @@ PRESETS = (
           "Also saves a copy of the read data in Received.",
           "--buffer-script", "save-dump", "--dump-block", "sav1", "--dump-offset", "0x34", "--dump-size", "608"),
 )
-# On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.
+# On the command line but not in the app yet: to ship one, give it a mod.toml in pokeldn/frlg/data/mods, its id in
+# mods/library.py BUNDLED, and take its flags out of UNRELEASED_FLAGS.
 UNRELEASED = (
     Preset("roamers", "Roaming Pokemon", BOOSTS,
            "The wild Pokemon of FireRed/LeafGreen walk about in the grass, caves and water where you can see them, "
@@ -531,11 +495,15 @@ UNRELEASED = (
                 "gone when the game is closed."),
 )
 UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--rom-homebrew", "--trigger"})  # not in the app's All options
+# The programs that run inside the game are mods [pokeldn/frlg/mods], which the Mods page sends with --mod.
+MOD_FLAGS = frozenset({"--mod", "--doom", "--linux", "--kanto3d", "--bad-apple"})
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},
            "save-shiny": ("boosts", {"on": ["hook-shiny"], "keep": True}),
            "save-noclip": ("boosts", {"on": ["hook-noclip"], "keep": True}),
+           # Cards that double what the boost does
+           **{f"speed-{n}": ("boosts", {"on": ["hook-turbo"], "hook-turbo": {"speed": n}}) for n in "234"},
            # GB-Link Team cards the shared event and Pokemon Box presets replace
            "colosseum-pikachu": ("event-colosseum-pikachu", {}), "ageto-celebi": ("event-ageto-celebi", {}),
            "mattle-ho-oh": ("event-mattle-ho-oh", {}), "box-eggs": ("box-swablu", {})}

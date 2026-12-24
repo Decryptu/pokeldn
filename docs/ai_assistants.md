@@ -5,7 +5,7 @@ title: AI assistants
 
 pokeldn can let an AI assistant on your computer (Claude, ChatGPT, Gemini, Cursor, LM Studio...) use the app
 for you: host or join a trade, queue a Mystery Gift, build a Pokemon, start and stop a session, read the log,
-change settings and open a firmware install. It uses the Model Context Protocol (MCP), which most assistants
+write a FireRed/LeafGreen mod, change settings and open a firmware install. It uses the Model Context Protocol (MCP), which most assistants
 support. It is off by default.
 
 ## Turn it on
@@ -40,6 +40,8 @@ if they take MCP servers.
 | `list_raid_events` | Browse downloaded Scarlet/Violet Tera Raid events and Sword/Shield Wild Area News |
 | `list_saves`, `inspect_save` | List FireRed/LeafGreen saves and inspect trainer, party and PC boxes |
 | `gts_status` | Read-only GTS relay status, your listings/offers, and open listings |
+| `list_mods`, `choose_mod`, `check_mod` | See the FireRed/LeafGreen mods, pick the one to send, check a `.pokemod` file. Adding someone else's mod stays with you |
+| `mod_kit`, `create_mod`, `read_mod_project`, `write_mod_file`, `build_mod` | Write a [mod](frlg_mods.md#make-a-mod) in C and build it; only the text files of a mod project can be written |
 | `list_macros` | List saved Switch controller macros |
 | `list_boards`, `install_firmware` | See the boards and open a firmware install, which you confirm in the app |
 | `open_page` | Show a page of the app |
@@ -49,7 +51,7 @@ if they take MCP servers.
 Assistants that support MCP resources can read `pokeldn://status`, `pokeldn://session/log`, `pokeldn://catalog`,
 `pokeldn://settings`, `pokeldn://bank`, and any documentation page at `pokeldn://docs/{name}` (for example
 `pokeldn://docs/gui` or `pokeldn://docs/sv`). Built-in prompts (`host_trade`, `send_mystery_gift`,
-`import_showdown_team`, `diagnose_session`) provide guided workflows for common tasks.
+`import_showdown_team`, `make_a_mod`, `diagnose_session`) provide guided workflows for common tasks.
 
 Starting a session goes through the same checks as pressing Start. The person at the console still follows the
 console steps, and the assistant reads them to you.

@@ -76,6 +76,7 @@ Platform notes: [first launch](docs/gui.md#first-launch), [Windows USB drivers](
 | Bank, Pokémon imports and conversion | [Bank](docs/gui.md#the-bank) |
 | Online trades and GTS | [Online trade](docs/online.md), [GTS](docs/online.md#the-gts) |
 | Building and sharing Mystery Gifts | [Gift files](docs/gifts.md) |
+| FireRed/LeafGreen mods: using and making them | [Mods](docs/frlg_mods.md) |
 | FireRed/LeafGreen save backups and restores | [Save backup and restore](docs/frlg_gift.md#save-backup-and-restore) |
 | Controller and macros | [Controller](docs/gui.md#the-controller) |
 | Installing or writing plugins | [Plugins](docs/plugins.md) |

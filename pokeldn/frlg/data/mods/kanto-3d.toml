@@ -1,0 +1,25 @@
+schema = 1
+id = "kanto-3d"
+name = "Kanto 3D"
+version = "1.0"
+author = "pokeldn"
+summary = "Tilt the map, walk it in first person, or fly over it"
+description = "Drawn from the game's own maps, people and colours while you play. Wild Pokemon and trainers still battle you in first person, not in flight. A talk with Mom also starts first person."
+icon = "eye"
+color = "green"
+minutes = 12
+screenshots = ["kanto-3d-1.png", "kanto-3d-2.png", "kanto-3d-3.png"]
+controls = [
+    { press = "R + B", does = "Lean the camera, again for steeper, then flat" },
+    { press = "R + SELECT", does = "First person" },
+    { press = "R + START", does = "Fly" },
+    { press = "D-Pad", does = "Move and turn" },
+    { press = "L / R", does = "Strafe" },
+    { press = "A / B", does = "Talk and run; when flying, up and down" },
+    { press = "SELECT", does = "Hide the map" },
+    { press = "START", does = "Back to 2D" },
+]
+
+[program]
+kind = "builtin"
+file = "kanto3d"

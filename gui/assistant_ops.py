@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 
 from pokeldn import pokemon
-from pokeldn.app import bank, command, events_gallery, macros, mcp, saves
+from pokeldn.app import bank, command, events_gallery, macros, mcp, mods, saves
 from pokeldn.app.paths import ROOT
 
 STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
@@ -351,3 +351,73 @@ def list_macros() -> list:
                 row["error"] = str(exc)
         out.append(row)
     return out
+
+
+# FireRed and LeafGreen mods (docs/frlg_mods.md)
+
+MOD_FILES = (".c", ".h", ".toml", ".md")
+MAX_MOD_FILE = 256 * 1024
+
+
+def list_mods() -> dict:
+    from pokeldn.frlg.mods import kit, library
+    return {
+        "mods": [{"id": m.id, "name": m.manifest.name, "version": m.manifest.version, "summary": m.manifest.summary,
+                  "comes_with_pokeldn": mods.is_bundled(m.id), "kind": m.manifest.kind, "starts_from": m.manifest.place,
+                  "minutes_to_send": library.minutes(m),
+                  "controls": {c.press: c.does for c in m.manifest.controls}} for m in mods.every()],
+        "projects": [{"project": p.folder.name, "name": p.name, "folder": str(p.folder), "error": p.error} for p in mods.projects()],
+        "unreadable": [{"file": path.name, "why": why} for path, why in mods.broken()],
+        "can_build": not kit.ready(), "to_build": kit.ready()}
+
+
+def mod_kit() -> dict:
+    """What there is to know to write a mod: the header, a mod that works, the looks a mod can have."""
+    from pokeldn.frlg.mods import kit, manifest
+    return {"guide": "pokeldn://docs/frlg_mods", "pokeldn.h": kit.data(kit.HEADER), "example mod.c": kit.data("template.c"),
+            "icons": list(manifest.ICONS), "colors": list(manifest.COLORS), "to_build": kit.ready()}
+
+
+def _project(project: str) -> Path:
+    try:
+        return mods.project(project)
+    except mods.ModError as error:
+        raise mcp.ToolError(str(error)) from None
+
+
+def _mod_file(project: str, file: str) -> Path:
+    from pokeldn.frlg.mods import manifest
+    folder = _project(project)
+    if not manifest.FILE_NAME.fullmatch(file) or not file.lower().endswith(MOD_FILES):
+        raise mcp.ToolError(f"A project's text files are named like mod.c and end in {', '.join(MOD_FILES)}.")
+    path = folder / file
+    if path.is_symlink():
+        raise mcp.ToolError(f"{file} is a link to another file.")
+    return path
+
+
+def read_mod_project(project: str) -> dict:
+    folder, files = _project(project), {}
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and not path.is_symlink() and path.suffix.lower() in MOD_FILES and path.name != "pokeldn.h" \
+                and path.stat().st_size <= MAX_MOD_FILE:
+            files[path.name] = path.read_text(encoding="utf-8", errors="replace")
+    return {"project": folder.name, "folder": str(folder), "files": files}
+
+
+def write_mod_file(project: str, file: str, content: str) -> dict:
+    path = _mod_file(project, file)
+    if len(content.encode()) > MAX_MOD_FILE:
+        raise mcp.ToolError("That file is too long for a mod's source.")
+    path.write_text(content, encoding="utf-8")
+    return {"written": file, "lines": content.count("\n") + 1, "next": "build_mod"}
+
+
+def check_mod(path: str) -> dict:
+    from pokeldn.frlg.mods import kit, package
+    try:
+        mod = package.read(os.path.abspath(os.path.expanduser(path)))
+    except mods.ModError as error:
+        return {"works": False, "why": str(error)}
+    return {"works": True, "report": kit.report(mod), "description": mod.manifest.description,
+            "source": mod.files.get(mod.manifest.source, b"").decode("utf-8", "replace")}

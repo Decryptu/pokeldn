@@ -560,6 +560,8 @@ transfers like any other; starting one from a thing in the house is tested in mG
 
 ### DOOM
 
+In the app: [Mods](frlg_mods.md).
+
 `--doom` writes GBADoom with the Squashware E1M1 to `0x089DA000`, ROM the game leaves unused, as LZMA
 ([The LZMA stream](rse_switch_build.md#the-lzma-stream)), and makes the bedroom's game console start it
 ([The PC, the game console and the TV](#the-pc-the-game-console-and-the-tv)) (`pokeldn/frlg/gift/doom_transfer.py`). The game runs on. A session refuses a console that holds
@@ -696,7 +698,7 @@ A Wonder Cards, Friend session copies the console's whole 128 KiB save chip to t
 `.sav` onto it and makes the game load and save it; no card is sent. `asm/save-backup.s` and
 `asm/save-restore.s` are ported from the GB-Link Team's `cards/savebackup.s` and
 `cards/saverestore.s` (GPL-3.0); the host is `pokeldn.frlg.gift.save_transfer` (`--save-backup FILE`,
-`--save-restore FILE`), and the app's Your save tab ([Your saves](gui.md#your-saves)). Both run on
+`--save-restore FILE`), and the app's Your save page ([Your saves](gui.md#your-saves)). Both run on
 all twelve cartridges ([Save backup and restore](frlg_rom_map.md#save-backup-and-restore)).
 
 ### The token coding

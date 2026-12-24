@@ -813,6 +813,44 @@ class MinecraftHostApplication(Kanto3DHostApplication):
         return minecraft_transfer.MinecraftTransferServer
 
 
+class ModHostApplication(Kanto3DHostApplication):
+    """Send a small mod [pokeldn/frlg/mods], beside those the console already holds."""
+
+    ACTIVITY_NOUN = "mod transfer"
+    TAG = "mod"
+
+    def __init__(self, config, *, mod, **kwargs):
+        super().__init__(config, payload=mod.program, **kwargs)
+        self.mod, self.NAME, self.place = mod, mod.manifest.name, mod.manifest.place
+        self.READY = f"{self.NAME} is on! Talk to MOM in Pallet Town to turn it off or on again."
+
+    def _server_class(self):
+        from pokeldn.frlg.mods import transfer
+        return lambda _, **kwargs: transfer.server(self.mod, **kwargs)
+
+    def _log_identity(self, link_player):
+        self.info(f"{self.NAME} {self.mod.manifest.version}: {len(self.payload)} bytes; trigger: {self.place}.")
+        _log_advertised_activity(self)
+
+
+class RomModHostApplication(DoomHostApplication):
+    """Send a homebrew ROM kept as a mod, as DOOM is sent."""
+
+    ACTIVITY_NOUN = "mod transfer"
+
+    def __init__(self, config, *, mod, **kwargs):
+        super().__init__(config, image=mod.program, **kwargs)
+        self.mod, self.NAME, self.place = mod, mod.manifest.name, mod.manifest.place
+        self.READY = f"{self.NAME} is loaded! Talk to MOM in Pallet Town to start it."
+
+    _server_class = ModHostApplication._server_class
+    _log_identity = ModHostApplication._log_identity
+
+    @property
+    def payload(self):
+        return self.image
+
+
 class SaveTransferHostApplication(MysteryGiftHostApplication):
     """Save backup or restore over Wonder Cards -> Friend [save_transfer.py]: no card is sent and
     none is replaced. `backup` is where the backed-up .sav goes, `restore` the .sav to write."""

@@ -147,7 +147,8 @@ def main(page: ft.Page) -> None:
     def render_rail() -> None:
         fresh = [UPDATE] * bool(app.update and not (ANDROID or IOS))
         if t.compact:
-            tabs.controls = [item(p) for p in (*PAGES, *fresh, PLUGINS, SETTINGS)]
+            # Seven tabs are what a phone fits: Docs opens from the book button of a page and from Settings.
+            tabs.controls = [item(p) for p in (*(p for p in PAGES if p[0] != "docs"), *fresh, PLUGINS, SETTINGS)]
             return
         rail.controls = [item(p) for p in PAGES]
         bottom.controls = [item(p) for p in (*fresh, PLUGINS, SETTINGS)]

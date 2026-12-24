@@ -13,7 +13,7 @@ import flet as ft
 
 from gui import assistant_ops as ops, board, theme as t
 from pokeldn import __version__, plugins, pokemon
-from pokeldn.app import bank, command, mcp
+from pokeldn.app import bank, command, mcp, mods
 from pokeldn.app.i18n import t as tr
 from pokeldn.app.settings import GEN3, TRAINER_LANGUAGES, VERSION_GAME, switch_ids_valid
 
@@ -355,6 +355,16 @@ class Assistant:
                        ),
                        (PA("game", "Game key, e.g. sv, swsh, bdsp.", required=True),
                         PA("paste", "Showdown set or team text.", required=True))),
+            mcp.Prompt("make_a_mod", "Write a mod that runs inside FireRed and LeafGreen, build it and send it.",
+                       lambda idea="": (
+                           f"Help me make a FireRed/LeafGreen mod{f': {idea}' if idea else ''}. "
+                           "1. Call mod_kit and read pokeldn://docs/frlg_mods: use only what they describe. "
+                           "2. create_mod with a short name, an icon and a color that fit. "
+                           "3. Write mod.c and mod.toml with write_mod_file, then build_mod; fix what it names and build again. "
+                           "4. Tell me what it does and its controls, suggest a save backup (tool frlg-save), and when I say so "
+                           "start_session on frlg-mods and give me the console steps."
+                       ),
+                       (PA("idea", "What the mod should do."),)),
             mcp.Prompt("diagnose_session", "Explain why the last or current session failed and how to fix it.",
                        lambda: (
                            "Diagnose my pokeldn session. Call app_status, session_status(lines=100), and list_boards. "
@@ -492,6 +502,28 @@ class Assistant:
               idempotent=True, open_world=True),
             T("list_macros", "List saved Switch controller macros (.pokemacro) in the library.",
               ops.list_macros, idempotent=True),
+            T("list_mods", "FireRed/LeafGreen mods: programs that run inside the game. Those in the app, the person's mod "
+              "projects, and whether this computer can build one.", ops.list_mods, idempotent=True),
+            T("mod_kit", "What is needed to write a mod in C: the header with every game function and address, an example "
+              "that works, and the icon and color names. Read it and pokeldn://docs/frlg_mods before writing one.",
+              ops.mod_kit, idempotent=True),
+            T("create_mod", "Start a mod project from the example that works (press R to heal the party).", self.create_mod,
+              {"name": {**s, "description": "At most 20 letters."}, "author": s,
+               "icon": {**s, "description": "A name from mod_kit's icons."},
+               "color": {**s, "description": "A name from mod_kit's colors."}}, ("name",),
+              action="Start a mod project named {name}", read_only=False),
+            T("read_mod_project", "A mod project's files: mod.toml, mod.c and its notes.", ops.read_mod_project,
+              {"project": {**s, "description": "A project from list_mods."}}, ("project",), idempotent=True),
+            T("write_mod_file", "Write one text file of a mod project, whole: mod.c, mod.toml or a .h or .md.",
+              ops.write_mod_file, {"project": s, "file": s, "content": s}, ("project", "file", "content"),
+              action="Write {file} in the mod project {project}", read_only=False, destructive=True, idempotent=True),
+            T("build_mod", "Compile a mod project, check it, and put the mod in the app. Errors name the line to fix.",
+              self.build_mod, {"project": s}, ("project",), action="Build the mod project {project}", read_only=False),
+            T("check_mod", "Check a .pokemod file on this computer without adding it. Adding someone else's mod is for the "
+              "person, in the app.", ops.check_mod, {"path": s}, ("path",), idempotent=True),
+            T("choose_mod", "Pick the mod the Mods page sends; then start_session with frlg-mods sends it.", self.choose_mod,
+              {"id": {**s, "description": "An id from list_mods."}}, ("id",), action="Choose the mod {id}", read_only=False,
+              idempotent=True),
             T("list_boards", "Boards plugged in: port, firmware, version, and whether an update exists.",
               self.list_boards, idempotent=True),
             T("install_firmware", "Open the board's firmware install in the app: radio (Wireless, for sessions) or "
@@ -741,6 +773,39 @@ class Assistant:
 
     def session_status(self, lines: int = 40) -> dict:
         return self.call_ui(lambda: self.state(lines=max(0, min(int(lines), 300))))
+
+    def create_mod(self, name: str, author: str = "", icon: str = "", color: str = "") -> dict:
+        from pokeldn.frlg.mods import manifest
+        try:
+            project = mods.new_project(name, author, icon or manifest.DEFAULT_ICON, color or manifest.DEFAULT_COLOR)
+        except (mods.ModError, OSError) as error:
+            raise mcp.ToolError(str(error)) from None
+        self._redraw_mods()
+        return ops.read_mod_project(project.folder.name)
+
+    def build_mod(self, project: str) -> dict:
+        from pokeldn.frlg.mods import kit
+        try:
+            mod = mods.build_project(mods.project(project))
+        except (mods.ModError, OSError) as error:
+            raise mcp.ToolError(str(error)) from None
+        return {"built": mod.id, "report": kit.report(mod), **self.choose_mod(mod.id)}
+
+    def choose_mod(self, id: str) -> dict:   # noqa: A002
+        if mods.get(id) is None:
+            raise mcp.ToolError(f"No mod {id!r}; list_mods gives the ids.")
+
+        def put():
+            stored = self.app.settings.tool_values.setdefault("frlg-mods", {"values": {}, "extra": {}})
+            value = stored["values"].get("--gift-file")
+            stored["values"]["--gift-file"] = {**(value if isinstance(value, dict) else {}), "mode": "mod", "mod": id}
+            self.app.settings.save()
+        self.call_ui(put)
+        self._redraw_mods()
+        return {"chosen": id, "send_with": "start_session frlg-mods"}
+
+    def _redraw_mods(self) -> None:
+        self.call_ui(lambda: self.redraw(self.find("frlg-mods")[1]))
 
     def list_received(self, limit: int = 20) -> list:
         return ops.list_received(self.app.settings.received, limit=limit)

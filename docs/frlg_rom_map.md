@@ -1,7 +1,7 @@
 ---
 title: The ROM map
 parent: FireRed and LeafGreen
-nav_order: 4
+nav_order: 5
 ---
 
 # The ROM map

@@ -1,7 +1,7 @@
 ---
 title: The random number generator
 parent: FireRed and LeafGreen
-nav_order: 5
+nav_order: 6
 ---
 
 # gRngValue: reading it, predicting it, and aiming it

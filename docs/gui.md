@@ -16,7 +16,7 @@ radio firmware for ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6. The user su
 Every trade tool's Pokemon to offer may be left empty: Start has PKHeX build a random legal Pokemon
 of that game for your trainer (`command.prepare`), new at each run.
 
-Mystery Gift tools share one builder (preset, build your own, `.pokegift`, `.wc8` on Sword/Shield).
+Mystery Gift tools share one builder (ready gifts, a form, kept `.pokegift`, `.wc3` or `.wc8` files).
 Save gift file exports without a board as `.pokegift`, `.wc3` or `.wc8`
 ([Mystery Gift files](gifts.md#desktop-app)).
 
@@ -95,15 +95,15 @@ live, and back when widened; a desktop window keeps its title bar row above the 
 ## Phones
 
 Below 760 points wide, pages sit in a bottom tab bar and panels show one at a time on a switcher
-(Games, Options, Session). Android and iOS have no Control or Update page. A card with text and
+(Games, Options, Session). Docs has no tab: a page's book button and Documentation in Settings open it. Android and iOS have no Control or Update page. A card with text and
 buttons (`gui/theme.py` `text_row`) puts its buttons under the text, and the Bank's sort and filter
 menus take a row each; a view whose layout depends on the width re-renders in `relayout()` when the
 window crosses 760.
 
 ## The Games page
 
-A game's list shows one row per activity: Trade, Mystery Gift, then each raid kind and the Union
-Circle. The row's ways of running it are buttons above its options, one line per choice:
+A game's list shows one row per activity: Trade, Mystery Gift, [Mods](frlg_mods.md) and Your save on
+FireRed/LeafGreen, then each raid kind and the Union Circle. The row's ways of running it are buttons above its options, one line per choice:
 
 | choice | buttons | shown on |
 |---|---|---|
@@ -264,7 +264,7 @@ stays.
 
 ## Your saves
 
-The FireRed/LeafGreen Mystery Gift tool's Your save tab backs up or restores the console's save
+The FireRed/LeafGreen Your save page backs up or restores the console's save
 ([Save backup and restore](frlg_gift.md#save-backup-and-restore)). Saves live in
 `Documents/pokeldn/Saves` (`pokeldn.app.saves`; inside `POKELDN_DATA` when set), a `.sav` and a
 `.json` each.
@@ -691,7 +691,8 @@ PID the save already holds. A Pokemon from a file is copied byte for byte.
 |---|---|
 | a trade's Pokemon | a Pokemon file or Showdown `.txt`; extras fill the next trades |
 | Add a trade | one trade per file |
-| a Gift card | `.pokegift`, `.wc8`, `.wc3` |
+| the Mystery Gift card | `.pokegift`, `.wc8`, `.wc3`, kept in My gifts |
+| the Mods gallery | `.pokemod` |
 | Board Firmware card | a pokeldn `.bin` |
 | any path field | the file, or its folder |
 

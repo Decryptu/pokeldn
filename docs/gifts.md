@@ -8,11 +8,12 @@ Sword/Shield, or an FRLG ARM console payload, with its target game and native re
 
 ## Desktop app
 
-Use **Use a preset**, **Official events**, **Build your own** or **Open a file** on the
-game's Mystery Gift page. The FireRed/LeafGreen tool also offers game boosts. Sending a
-new set replaces the running set.
+The game's Mystery Gift page has the ready **Gifts** with a search and groups, **Official events** on
+Sword/Shield, **Create** for the form, and **My gifts**. Keep in My gifts, Add a file or a dropped file
+puts a gift in `Documents/pokeldn/Gifts`. Game boosts and changes are on the [Mods](frlg_mods.md) page, under
+Tweaks.
 
-Read the save offers Trainer ID (TID) and Secret ID (SID), trainer details and play time, and the
+Your save, Read offers Trainer ID (TID) and Secret ID (SID), trainer details and play time, and the
 last saved party's natures, IVs and EVs, leaving the save intact
 ([Reading the save](frlg_rom.md#reading-the-save)).
 

@@ -418,7 +418,8 @@ def test_assistant_registers_all_tools_resources_and_prompts():
         "clear_offers", "start_session", "stop_session", "session_status", "list_received",
         "get_settings", "update_settings", "get_trainers", "set_game_trainer",
         "list_raid_events", "list_saves", "inspect_save", "gts_status", "list_macros",
-        "list_boards", "install_firmware", "open_page",
+        "list_boards", "install_firmware", "open_page", "list_mods", "mod_kit", "create_mod", "read_mod_project",
+        "write_mod_file", "build_mod", "check_mod", "choose_mod",
     ):
         assert expected in names
     assert {r.uri for r in a.resources()} >= {"pokeldn://status", "pokeldn://session/log", "pokeldn://catalog"}

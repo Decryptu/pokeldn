@@ -32,6 +32,9 @@ def assemble(source_path):
         obj, binary = tmp / "a.o", tmp / "a.bin"
         subprocess.run([AS, *AS_FLAGS, "-I", str(pathlib.Path(source_path).parent), "-o", str(obj),
                         str(source_path)], check=True)
+        listing = subprocess.run([NM.replace("nm", "objdump"), "-r", str(obj)], check=True, capture_output=True, text=True).stdout
+        if "R_ARM_" in listing:         # nothing links a stub: such a word or call would stay as it is, a loop onto itself
+            raise ValueError(f"{source_path} needs a linker; reach its own labels through local ones (.L):\n{listing}")
         subprocess.run([OBJCOPY, "-O", "binary", str(obj), str(binary)], check=True)
         listing = subprocess.run([NM, "--defined-only", str(obj)],
                                  check=True, capture_output=True, text=True).stdout

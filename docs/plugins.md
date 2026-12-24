@@ -42,7 +42,8 @@ plugins. `Decryptu/pokeldn-decrypt-plugins` is always followed. Removing a sourc
 
 An entry lacking `id`, `version`, an HTTPS `download` or `sha256`, or repeating an id, is left out; a
 `schema` other than 1 is refused; a download whose SHA-256 differs is refused before it is read; a
-package whose id differs from the entry's is refused. The risk screen and signature check still run.
+package whose id differs from the entry's is refused. A `mods` list beside `plugins` offers FireRed/LeafGreen
+mods the same way ([Share through a source](frlg_mods.md#share-through-a-source)). The risk screen and signature check still run.
 Sources are read at start (Settings, Updates on) and on refresh; the last listing is cached in
 `plugins/.source-cache/`, the followed list is `plugins/.sources.json`. A plugin updates from the
 source it came from; one installed from a file, from the first source listing it, else its `updates`.

@@ -1,0 +1,23 @@
+schema = 1
+id = "linux"
+name = "Linux"
+version = "1.0"
+author = "pokeldn"
+summary = "A real Linux shell with an on-screen keyboard"
+description = "Linux 7.4 with BusyBox: ls, vi, ps, dmesg and more. The shell is there after about 20 seconds. Close the game to go back to Pokemon; Linux and its files are then gone. Your save is never touched."
+icon = "terminal"
+color = "yellow"
+place = "pc"
+minutes = 45
+controls = [
+    { press = "D-Pad and A", does = "Type" },
+    { press = "B", does = "Erase" },
+    { press = "START", does = "Enter" },
+    { press = "R", does = "Space" },
+    { press = "L", does = "Shift" },
+    { press = "SELECT", does = "Hide the keyboard" },
+]
+
+[program]
+kind = "builtin"
+file = "linux"

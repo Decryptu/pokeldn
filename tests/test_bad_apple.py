@@ -199,7 +199,7 @@ def test_bad_apple_transfer_writes_tail_binds_mom_and_resumes_cleanly():
 
 
 def test_bundled_payloads_are_valid():
-    from pokeldn.frlg.gift import builder
+    from pokeldn.frlg.mods import library
     compact = bad_apple_transfer.bundled_payload("compact")
     assert compact[:4] == b"BADA"
     assert 1 <= len(bad_apple_transfer.payload_blocks(compact)) <= 20
@@ -207,4 +207,4 @@ def test_bundled_payloads_are_valid():
     assert hq[:4] == b"BADA"
     assert 20 <= len(bad_apple_transfer.payload_blocks(hq)) <= bad_apple_transfer.MAX_BLOCKS
     assert struct.unpack_from("<I", hq, ba.HDR_OFF + 24)[0] == ba.MODE_HQ
-    assert builder.PRESET["bad-apple"].args == ("--bad-apple", "hq")
+    assert library.bundled()["bad-apple"].manifest.program == "bad-apple"

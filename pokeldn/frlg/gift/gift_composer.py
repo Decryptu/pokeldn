@@ -1401,14 +1401,15 @@ def build_ask_script(question, confirmed, after, *, otherwise=None, slug="ask"):
 
 def build_switch_script(question, switch, on, off, gone, *, guard, slug="switch"):
     """A field script that asks `question`, runs the script bytes `switch` with the answer in VAR_RESULT, and says
-    `on` or `off`; only `gone` where the byte at `guard`'s address is not `guard`'s value."""
+    `on` or `off`; only `gone` where a byte is not what `guard` says: (address, value), or a list of them."""
     builder = _FieldScriptBuilder()
     builder.emit(bytes([_OP_SETVADDRESS]) + _RAM_SCRIPT_VIRTUAL_BASE.to_bytes(4, "little"))
     builder.emit(bytes([_OP_LOCK, _OP_FACEPLAYER]))
     for index, message in enumerate((question, on, off, gone)):
         _validate_message(message, f"{slug}.messages[{index}]")
-    builder.emit(bytes([_OP_COMPARE_PTR_TO_VALUE]) + guard[0].to_bytes(4, "little") + bytes([guard[1]]))
-    builder.vgoto_if(_COMPARE_NE, "gone")
+    for address, value in [guard] if isinstance(guard, tuple) else guard:
+        builder.emit(bytes([_OP_COMPARE_PTR_TO_VALUE]) + address.to_bytes(4, "little") + bytes([value]))
+        builder.vgoto_if(_COMPARE_NE, "gone")
     builder.message(question, hold=True)
     builder.emit(bytes([_OP_YESNOBOX, 20, 8, _OP_CLOSEMESSAGE]))
     builder.emit(switch)

@@ -128,6 +128,7 @@ class GamesView:
             stored.get("values", {}).pop(RAID_CATCH, None)
             self.raid_event_open = self.raid_event_open or bool(stored.get("values", {}).get(RAID_EVENT))
         forget_unremembered(app.settings.tool_values, self.catalog)
+        gift_builder.migrate(app.settings.tool_values)
         self.tree = ft.ListView(spacing=2, padding=ft.Padding(8, 8, 8, 8), expand=True)
         self.summary = t.text("", 12, t.MUTED, text_align=ft.TextAlign.CENTER)
         # The choices card hugs its rows, centred as the tabs above it.

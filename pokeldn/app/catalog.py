@@ -122,6 +122,8 @@ AXES = {
 ACTIVITIES = {    # key -> (name, icon)
     "trade": (tr('catalog.activity_trade', 'Trade'), "arrows-horizontal"),
     "gift": (tr('catalog.mystery_gift_68b50f', 'Mystery Gift'), "gift"),
+    "mods": (tr('catalog.activity_mods', 'Mods'), "blocks"),
+    "save": (tr('catalog.activity_save', 'Your save'), "save"),
     "max-raid": (tr('catalog.activity_max_raid', 'Max Raid'), "diamond-gem"),
     "lair": (tr('catalog.activity_lair', 'Dynamax Adventure'), "diamond-gem"),
     "tera-raid": (tr('catalog.activity_tera_raid', 'Tera Raid'), "diamond-gem"),
@@ -266,6 +268,17 @@ def online(host: Tool, steps: tuple[str, ...], code: Field) -> Tool:
 
 
 FRLG_PATH = tr('catalog.pokemon_center_2f_third_attendant_direct_corner_trade_c_2e7181', 'Pokemon Center 2F, third attendant, Direct Corner, Trade Center')
+FRLG_CARDS = tr('catalog.frlg_wonder_cards', 'Title screen: Mystery Gift, Wonder Cards, Friend.')
+BACK_OUT = tr('catalog.back_out_of_the_search_screen_between_two_runs_f0a1d7', 'Back out of the search screen between two runs.')
+FRLG_VERSION = Field(("--version", "--expect-console"), tr('catalog.version_dd1679', 'Version'), "choice", default="firered",
+                     choices=VERSIONS, group=tr('catalog.console_29a408', 'Console'))
+FRLG_LANGUAGE = Field("--language", tr('catalog.cartridge_language', 'Language'), "choice", default=SETTINGS_LANGUAGE[0],
+                      choices=GBA_LANGUAGES, group=tr('catalog.console_29a408', 'Console'),
+                      help=tr('catalog.cartridge_language_help', 'Must be set to Japanese for Japanese cartridges.'))
+FRLG_CHANNEL = Field("--channel", tr('catalog.channel_ce4683', 'Channel'), "choice", default="11", choices=CHANNELS, help=CHANNEL_HELP, hidden=True)
+FRLG_BOARD = Field("--save-to-board", tr('catalog.keep_it_on_the_board_a36969', 'Keep it on the board'), "switch",
+                   help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_1d7482', 'Save to the board to host without a computer.'))
+FRLG_GIFT_ARGS = ("--live", "--ot", "{ot}", "--id", "{tid}:{sid}", "--dump-file", "{received}/frlg-dump-{stamp}.bin")
 
 FRLG = Game("frlg", tr('catalog.firered_leafgreen_2b757f', 'FireRed & LeafGreen'), tr('catalog.frlg_ec6db6', 'FRLG'), "frlg.md", (
     Tool("frlg-trade-host", tr('catalog.trade_host_7198bc', 'Trade (Host)'), "bin/frlg_trade_host.py",
@@ -296,26 +309,35 @@ FRLG = Game("frlg", tr('catalog.firered_leafgreen_2b757f', 'FireRed & LeafGreen'
          doc="frlg_link.md",
          activity="trade", variant=(("role", "join"), ("link", "board"))),
     Tool("frlg-gift", tr('catalog.mystery_gift_68b50f', 'Mystery Gift'), "bin/frlg_mg_host.py",
-         tr('catalog.send_pokemon_items_or_game_boosts_back_up_or_restore_yo_d6ff78', 'Send Pokemon, items or game boosts, back up or restore your save, or read your trainer IDs through Mystery Gift.'),
+         tr('catalog.frlg_gift_summary', 'Send Pokemon, items, events and news through Mystery Gift.'),
          (tr('catalog.title_screen_mystery_gift_wonder_cards_friend_for_news__4fd567', 'Title screen: Mystery Gift, Wonder Cards, Friend. For news: the second entry, Wonder News.'),
           tr('catalog.start_the_host_then_pick_pokeldn_when_it_appears_abee9d', 'Press Start, then pick POKELDN when it appears.'),
           tr('catalog.answer_yes_if_the_console_asks_to_replace_its_card_95ef96', 'Answer Yes if the console asks to replace its card.'),
-          tr('catalog.for_boosts_save_backups_and_restores_readouts_or_your_o_8646b9', 'For boosts, save backups and restores, readouts or your own console code, keep the app running until the Session log shows the result.'),
-          tr('catalog.back_out_of_the_search_screen_between_two_runs_f0a1d7', 'Back out of the search screen between two runs.')),
-         (Field(("--version", "--expect-console"), tr('catalog.version_dd1679', 'Version'), "choice", default="firered",
-                choices=VERSIONS, group=tr('catalog.console_29a408', 'Console')),
-          Field("--gift-file", tr('catalog.gift_1a596a', 'Gift'), "builder"),
-          Field("--language", tr('catalog.cartridge_language', 'Language'), "choice", default=SETTINGS_LANGUAGE[0], choices=GBA_LANGUAGES,
-                group=tr('catalog.console_29a408', 'Console'),
-                help=tr('catalog.cartridge_language_help', 'Must be set to Japanese for Japanese cartridges.')),
-          Field("--channel", tr('catalog.channel_ce4683', 'Channel'), "choice", default="11", choices=CHANNELS, help=CHANNEL_HELP, hidden=True),
-          Field("--save-to-board", tr('catalog.keep_it_on_the_board_a36969', 'Keep it on the board'), "switch",
-                help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_1d7482', 'Save to the board to host without a computer.'))),
-         fixed=("--live", "--ot", "{ot}", "--id", "{tid}:{sid}", "--dump-file",
-                "{received}/frlg-dump-{stamp}.bin"), doc="frlg_gift.md",
-         activity="gift"),
+          BACK_OUT),
+         (FRLG_VERSION, Field("--gift-file", tr('catalog.gift_1a596a', 'Gift'), "builder"), FRLG_LANGUAGE, FRLG_CHANNEL, FRLG_BOARD),
+         fixed=FRLG_GIFT_ARGS, doc="frlg_gift.md", activity="gift"),
+    Tool("frlg-mods", tr('catalog.activity_mods', 'Mods'), "bin/frlg_mg_host.py",
+         tr('catalog.frlg_mods_summary', 'Send programs and tweaks that run inside FireRed and LeafGreen.'),
+         (FRLG_CARDS,
+          tr('catalog.start_the_host_then_pick_pokeldn_when_it_appears_abee9d', 'Press Start, then pick POKELDN when it appears.'),
+          (tr('catalog.mods_keep_running', 'Keep the console on that screen and the app running until the Session log says it is ready. After a cut, starting again goes on from there.'), ("--gift-file", "mod")),
+          (tr('catalog.mods_save', 'Save in the game before you start a mod.'), ("--gift-file", "mod")),
+          (BACK_OUT, ("--gift-file", "preset"))),
+         (FRLG_VERSION, Field("--gift-file", tr('catalog.activity_mods', 'Mods'), "builder"), FRLG_LANGUAGE, FRLG_CHANNEL,
+          FRLG_BOARD),
+         fixed=FRLG_GIFT_ARGS, doc="frlg_mods.md", activity="mods"),
+    Tool("frlg-save", tr('catalog.activity_save', 'Your save'), "bin/frlg_mg_host.py",
+         tr('catalog.frlg_save_summary', 'Back up, restore, edit or read the save of the console.'),
+         (FRLG_CARDS,
+          tr('catalog.start_the_host_then_pick_pokeldn_when_it_appears_abee9d', 'Press Start, then pick POKELDN when it appears.'),
+          tr('catalog.save_keep_running', 'Keep the app running until the Session log shows the result.'),
+          BACK_OUT),
+         (FRLG_VERSION, Field("--gift-file", tr('catalog.activity_save', 'Your save'), "builder"), FRLG_LANGUAGE, FRLG_CHANNEL),
+         fixed=FRLG_GIFT_ARGS, doc="frlg_gift.md", activity="save"),
 ))
 
+# Mods and the save go through addresses only FireRed and LeafGreen have.
+FRLG_ONLY = ("frlg-mods", "frlg-save")
 RSE_VERSIONS = (("emerald", tr('catalog.emerald', 'Emerald')), ("ruby", tr('catalog.ruby', 'Ruby')),
                 ("sapphire", tr('catalog.sapphire', 'Sapphire')))
 
@@ -341,7 +363,7 @@ def rse_tool(tool: Tool) -> Tool:
 
 # Unreleased on the Switch: shown only while pokeldn.app.preview is enabled (docs/rse.md).
 RSE = Game("rse", tr('catalog.rse_name', 'Ruby, Sapphire & Emerald'), tr('catalog.rse_short', 'RSE'), "rse.md",
-           tuple(rse_tool(tool) for tool in FRLG.tools))
+           tuple(rse_tool(tool) for tool in FRLG.tools if tool.key not in FRLG_ONLY))
 
 LGPE_STEPS = tr('catalog.x_communicate_local_communication_trade_enter_the_same__d54e70', 'X, Communicate, Local Communication, Trade, enter the same link code, then search.')
 

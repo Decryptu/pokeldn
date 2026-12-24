@@ -1,5 +1,5 @@
-"""Plugin sources: a JSON listing of plugins a player follows, from which they install, update and
-remove plugins in one press. A listing only names packages; every download still goes through the
+"""Plugin sources: a JSON listing of plugins and mods a player follows, from which they install, update and
+remove them in one press. A listing only names packages; every download still goes through the
 package checks and the risk screen (docs/plugins.md, Sources).
 """
 import hashlib
@@ -46,12 +46,29 @@ class Entry:
     size: int = 0
 
 
+@dataclass(frozen=True)
+class ModEntry:
+    """A FireRed and LeafGreen mod of a listing (docs/frlg_mods.md)."""
+    id: str
+    name: str
+    version: str
+    download: str
+    sha256: str
+    description: str = ""
+    author: str = ""
+    icon: str = ""              # a name of the icon library, and one of the palette
+    color: str = ""
+    homepage: str = ""
+    size: int = 0
+
+
 @dataclass
 class Source:
     url: str
     name: str = ""
     homepage: str = ""
     entries: list = field(default_factory=list)
+    mods: list = field(default_factory=list)
     fetched: float = 0.0        # when the listing was read, 0 when never
     error: str = ""             # why the last read failed; the cached listing still shows
 
@@ -93,12 +110,12 @@ def parse(url: str, data: bytes) -> Source:
         reply = json.loads(data)
     except (ValueError, RecursionError) as error:
         raise SourceError(f"The source is not a plugin listing ({error}).") from None
-    if not isinstance(reply, dict) or not isinstance(reply.get("plugins"), list):
+    if not isinstance(reply, dict) or not (isinstance(reply.get("plugins"), list) or isinstance(reply.get("mods"), list)):
         raise SourceError("The source is not a plugin listing.")
     if reply.get("schema") != SCHEMA:
         raise SourceError("The source is written for another pokeldn. Update pokeldn.")
     entries, seen = [], set()
-    for item in reply["plugins"][:MAX_ENTRIES]:
+    for item in _items(reply, "plugins"):
         if not isinstance(item, dict):
             continue
         plugin_id, version = _text(item.get("id"), 64), _text(item.get("version"), 96)
@@ -115,7 +132,50 @@ def parse(url: str, data: bytes) -> Source:
                              homepage if allowed(homepage) else "",
                              size if isinstance(size, int) and 0 < size <= plugin_store.MAX_BYTES else 0))
     homepage = _text(reply.get("homepage"), 4096)
-    return Source(url, _text(reply.get("name"), 200), homepage if allowed(homepage) else "", entries)
+    return Source(url, _text(reply.get("name"), 200), homepage if allowed(homepage) else "", entries, _mods(reply))
+
+
+def _items(reply: dict, key: str) -> list:
+    found = reply.get(key)
+    return found[:MAX_ENTRIES] if isinstance(found, list) else []
+
+
+def _mods(reply: dict) -> list:
+    from pokeldn.frlg.mods import library, manifest, package
+    out, seen = [], set(library.BUNDLED)
+    for item in _items(reply, "mods"):
+        if not isinstance(item, dict):
+            continue
+        mod_id, version, name = _text(item.get("id"), 64), _text(item.get("version"), 96), _text(item.get("name"), 20)
+        download, sha256 = _text(item.get("download"), 4096), _text(item.get("sha256"), 64).lower()
+        if not manifest.ID.fullmatch(mod_id) or mod_id in seen or not manifest.VERSION.fullmatch(version) \
+                or not allowed(download) or not SHA256.fullmatch(sha256):
+            continue
+        seen.add(mod_id)
+        icon, color, size = item.get("icon"), item.get("color"), item.get("size")
+        homepage = _text(item.get("homepage"), 4096)
+        out.append(ModEntry(mod_id, name or mod_id, version, download, sha256, _text(item.get("description"), 200),
+                            _text(item.get("author"), 60), icon if icon in manifest.ICONS else manifest.DEFAULT_ICON,
+                            color if isinstance(color, str) and color in manifest.COLORS else manifest.DEFAULT_COLOR,
+                            homepage if allowed(homepage) else "",
+                            size if isinstance(size, int) and 0 < size <= package.MAX_BYTES else 0))
+    return out
+
+
+def download_mod(entry: ModEntry, folder: Path) -> Path:
+    """Fetches a listed mod into an emptied `folder`; an OSError when it is not the file the listing names."""
+    import shutil
+    from pokeldn.app import update
+    from pokeldn.frlg.mods import package
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    with update._open(entry.download) as reply:
+        data = update.read_bytes(reply, package.MAX_BYTES, 60)
+    if hashlib.sha256(data).hexdigest() != entry.sha256:
+        raise OSError("the download is not the file its source lists; it was changed or damaged")
+    path = folder / f"{entry.id}.{package.EXTENSION}"
+    path.write_bytes(data)
+    return path
 
 
 # The followed sources and their cached listings live beside the plugins.

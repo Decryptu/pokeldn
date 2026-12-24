@@ -49,11 +49,10 @@ class SavePanel:
 
     def control(self) -> ft.Control:
         action = self.chosen["action"]
-        actions = t.segmented(ACTIONS, action, self._action, wrap=True)
         tools = ft.Row([t.icon_button("plus", self._import, tr('saves.add_a_sav_file_7a1fae', 'Add a .sav file')),
                         t.icon_button("folder", lambda e: open_folder(str(saves.library())), tr('saves.open_the_folder_e241ab', 'Open the folder')),
                         t.icon_button("refresh", lambda e: self.refresh(), tr('saves.refresh_0e9161', 'Refresh'))], spacing=0)
-        body = [actions, t.text(BACKUP_HELP if action == "backup" else RESTORE_HELP, 12, t.MUTED)]
+        body = [t.text(BACKUP_HELP if action == "backup" else RESTORE_HELP, 12, t.MUTED)]
         if action == "backup" and saves.has_partial():
             body.append(t.badge(tr('saves.a_backup_the_link_cut_short_goes_on_from_where_it_stopp_75fbed', 'A backup the link cut short goes on from where it stopped.'), t.BLUE))
         self.refresh(update=False)
@@ -104,10 +103,6 @@ class SavePanel:
             padding=ft.Padding(10, 6, 4, 6), border_radius=10,
             border=ft.Border.all(1, t.BLUE if selected else t.BORDER), bgcolor=t.SELECTED if selected else None,
             on_click=(lambda e, x=entry: self._pick(x)) if restoring and entry.sound else None)
-
-    def _action(self, key) -> None:
-        self.chosen["action"] = key
-        self.builder.commit(rebuild=True)
 
     def _pick(self, entry: saves.Entry) -> None:
         """The selection shows at once; Start's checks run once PKHeX has read the party."""

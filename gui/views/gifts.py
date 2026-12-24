@@ -11,13 +11,14 @@ import threading
 import flet as ft
 
 from gui import drop, theme as t
+from gui.views.mods import ModsPanel
 from gui.views.pokemon import NamePicker, pokemon_header
-from gui.views.saves import SavePanel
+from gui.views.saves import ACTIONS, SavePanel
 from gui.views.sprites import MINI, SIZE, Icon, Sprite
-from gui.views.widgets import PathField, skeleton
+from gui.views.widgets import PathField, open_folder, skeleton
 from gui.localization import SERVICE, error_message, gift_description, translate
 from pokeldn import gifts, pokemon
-from pokeldn.app import command, gift_builder, gift_files, saves
+from pokeldn.app import command, gift_builder, gift_files, my_gifts, saves
 from pokeldn.frlg.gift import builder as frlg
 from pokeldn.frlg.rom import custom_code
 from pokeldn.swsh import gift_builder as swsh, wc8
@@ -71,11 +72,13 @@ class GiftBuilder:
         self.sprites = games.sprite_pool
         self.game = gift_builder.GAMES[self.tool.key]
         self.module = gift_builder.module(self.game)
-        self.value = gift_builder.normalized(self.game, command.value_of(field, games.values))
+        self.value = gift_builder.for_tool(self.tool.key, command.value_of(field, games.values))
         self.when = t.text("", 12, t.MUTED)
         self.effects = ft.Column(spacing=4)
         self.status = t.text("", 12, t.MUTED)
         self.save_button = t.secondary_button(tr('gifts.save_gift_file_982b49', 'Save gift file'), self._save, "download")
+        self.keep_button = t.secondary_button(tr('gifts.keep', 'Keep in My gifts'), self._keep, "plus")
+        self.actions = ft.Row(alignment=ft.MainAxisAlignment.END, wrap=True, run_spacing=8)
         self.previews = []
         self.forms = None
 
@@ -87,7 +90,7 @@ class GiftBuilder:
 
     def commit(self, rebuild=False) -> None:
         self.games.set_value(self.field, self.value, rebuild=rebuild)
-        if not rebuild:
+        if not rebuild and self.value["mode"] != "mod":
             self.show_summary(update=True)
 
     def edit(self, key, value, rebuild=False, target=None) -> None:
@@ -103,23 +106,42 @@ class GiftBuilder:
     def cards(self) -> list[ft.Control]:
         self.previews = []
         self.forms = None
-        mode = self.value["mode"]
-        modes = t.segmented([(key, translate(label), icon) for key, label, icon in gift_builder.modes(self.game)],
-                            mode, self._mode, wrap=True)
+        mode, offered = self.value["mode"], gift_builder.modes(self.game, self.tool.key)
+        tabs = [(key, translate(label), icon) for key, label, icon in offered]
+        if self.tool.key == "frlg-save":        # its two directions and the readouts, on one row
+            tabs = [*ACTIONS, *(x for x in tabs if x[0] != "save")]
+        modes = t.segmented(tabs, self.value["save"]["action"] if mode == "save" else mode, self._mode, wrap=True)
+        if mode == "mod":
+            return ModsPanel(self).cards(modes)
         body = {"preset": self.presets, "event": self.events, "build": self.editor, "file": self.file,
                 "save": lambda: SavePanel(self).control()}[mode]()
         self.show_summary()
-        if mode == "save":
-            summary = ft.Column([self.when, self.effects, self.status], spacing=10)
-            return [t.card(tr('gifts.gift_1a596a', 'Gift'), ft.Column([modes, body], spacing=14)), t.card(tr('gifts.before_you_start_74e492', 'Summary'), summary)]
-        actions = [self.save_button]
+        self.show_actions()
+        summary = ft.Column([self.when, self.effects, self.status, self.actions], spacing=10)
+        first = t.card_box(ft.Column([modes, body], spacing=14))
+        if self.tool.key.endswith("-gift"):
+            first = drop.target(first, self._dropped)
+        return [first, t.card(tr('gifts.before_you_send_c1a8a2', 'Summary'), summary)]
+
+    def show_actions(self) -> None:
+        """Under the summary: what can be done with the gift chosen now. A readout is no gift to keep."""
+        mode, actions = self.value["mode"], []
         if (mode == "preset" and self.module.PRESET[self.value["preset"]].state is not None
-                and any(m[0] == "build" for m in gift_builder.modes(self.game))):
-            actions.insert(0, t.secondary_button(tr('gifts.customize_c5276e', 'Customize'), self._customize, "sliders-horizontal"))
-        summary = ft.Column([self.when, self.effects, self.status,
-                             ft.Row(actions, alignment=ft.MainAxisAlignment.END)], spacing=10)
-        gift = drop.target(t.card(tr('gifts.gift_1a596a', 'Gift'), ft.Column([modes, body], spacing=14)), self._dropped)
-        return [gift, t.card(tr('gifts.before_you_send_c1a8a2', 'Summary'), summary)]
+                and any(m[0] == "build" for m in gift_builder.modes(self.game, self.tool.key))):
+            actions.append(t.secondary_button(tr('gifts.customize_c5276e', 'Customize'), self._customize, "sliders-horizontal"))
+        if mode in ("preset", "event", "build") and self.tool.key != "frlg-save":
+            actions.append(self.save_button)
+            if self.tool.key.endswith("-gift"):
+                actions.append(self.keep_button)
+        self.actions.controls, self.actions.visible = actions, bool(actions)
+
+    def pick(self, key, value, render) -> None:
+        """Another tile of a long list: the list keeps its place, so only what follows the choice is redrawn."""
+        self.value[key] = value
+        render()
+        self.show_actions()
+        t.redraw(self.actions)
+        self.commit()
 
     def exts(self) -> tuple[str, ...]:
         return ("pokegift", "wc8") if self.game == "swsh" else ("pokegift", "wc3")
@@ -128,29 +150,29 @@ class GiftBuilder:
         """A gift file dropped anywhere on the card opens it."""
         path = next((p for p in paths if drop.suffix(p) in self.exts()), "")
         if path:
-            self.value["mode"], self.value["file"] = "file", path
-            self.commit(rebuild=True)
+            self._add_file(path)
 
     def _mode(self, key) -> None:
+        if key in gift_builder.SAVE_ACTIONS:
+            self.value["save"]["action"], key = key, "save"
         self.value["mode"] = key
         self.commit(rebuild=True)
 
     def presets(self) -> ft.Control:
+        shown = gift_builder.presets(self.tool.key)
+        if len({p.group for p in shown}) > 2:
+            return self.gallery(shown)
         groups: dict[str, list] = {}
-        for preset in self.module.PRESETS:
+        for preset in shown:
             groups.setdefault(preset.group, []).append(preset)
-        selected = self.module.PRESET[self.value["preset"]]
         sections = []
         for group, items in groups.items():
             tiles, body = [], []
             for preset in items:
                 if not hasattr(preset, "members"):
-                    tiles.append(self._tile(translate(preset.label), translate(preset.summary), preset is selected,
-                                            lambda e, k=preset.key: self._pick(k),
-                                            species_id=preset.species_id, shiny=getattr(preset, "shiny", False),
-                                            form=preset.state.get("form", 0) if self.game == "swsh" else 0))
+                    tiles.append(self._preset_tile(preset))
                     continue
-                on = preset.settings(self.value["options"].get(preset.key))["on"] if preset is selected else []
+                on = self._ticked(preset)
                 tiles += [self._tile(translate(b.label), translate(b.summary), b.key in on, lambda e, p=preset, k=b.key: self._toggle(p, k),
                                      settings=bool(b.options)) for b in preset.members]
                 if on:
@@ -161,6 +183,54 @@ class GiftBuilder:
                 body.insert(0, t.text(translate(intro), 12, t.MUTED))
             sections.append(t.section(translate(group), ft.Column(body, spacing=10)))
         return ft.Column(sections, spacing=14)
+
+    def _ticked(self, preset) -> list:
+        chosen = self.module.PRESET[self.value["preset"]]
+        return preset.settings(self.value["options"].get(preset.key))["on"] if preset is chosen else []
+
+    def _preset_tile(self, preset, on_pick=None) -> ft.Control:
+        return self._tile(translate(preset.label), translate(preset.summary), preset.key == self.value["preset"],
+                          lambda e, k=preset.key: (on_pick or self._pick)(k), species_id=preset.species_id,
+                          shiny=getattr(preset, "shiny", False),
+                          form=preset.state.get("form", 0) if self.game == "swsh" else 0)
+
+    def gallery(self, shown) -> ft.Control:
+        """Every ready gift in one list, found by a search or a group."""
+        groups = list(dict.fromkeys(p.group for p in shown))
+        opened_on = self.value["preset"]
+        shown = sorted(shown, key=lambda p: p.key != opened_on)     # the gift chosen last time is in sight
+        group = self.value.get("preset_group", "")
+        state = {"group": group if group in groups else ""}
+        # The words the last draw searched live beside the value: a new run starts on the whole list.
+        search = t.search_field(tr('gifts.search_gifts', 'Search gifts'), lambda e: filtered("search", search.value),
+                                value=self.games.gift_search if hasattr(self.games, "gift_search") else "")
+        tiles, count = t.Flow([], 220, 6), t.text("", 12, t.MUTED)
+
+        def render(update=True):
+            words = (search.value or "").casefold().split()
+            found = [p for p in shown if (not state["group"] or p.group == state["group"]) and all(
+                w in f"{p.label} {p.summary} {p.group} {translate(p.label)} {translate(p.summary)}".casefold() for w in words)]
+            tiles.set([self._preset_tile(p, picked) for p in found] or [t.text(tr('gifts.no_gift_found', 'No gift matches.'), 12, t.FAINT)],
+                      single=not found)
+            count.value = tr('gifts.of_gifts', '{value0} of {value1} gifts', value0=len(found), value1=len(shown))
+            if update:
+                t.redraw(tiles.control, count)
+
+        def picked(key):
+            self.pick("preset", key, render)
+
+        def filtered(key, value):
+            if key == "group":
+                state["group"] = self.value["preset_group"] = value
+            else:
+                self.games.gift_search = value
+            render()
+
+        render(update=False)
+        chips = _chips([("", tr('gifts.all_a52ace', 'All'))] + [(g, translate(g)) for g in groups], state["group"],
+                       lambda k: filtered("group", k))
+        listing = ft.Container(t.fade(ft.Column([tiles.control], scroll=ft.ScrollMode.AUTO, expand=True)), height=440)
+        return ft.Column([search, chips, count, listing], spacing=10)
 
     def _tile(self, label, summary, active, on_click, settings=False, warning="", species_id=0,
               shiny=False, form=0) -> ft.Control:
@@ -255,11 +325,15 @@ class GiftBuilder:
             words = translate(search.value).casefold().split()
             shown = [c for c in cards if (not group["value"] or c["group"] == group["value"])
                      and all(w in tr('gifts._8320f6', '{value0} {value1} {value2}', value0=translate(c['label']), value1=translate(c['group']), value2=translate(c['summary'])).casefold() for w in words)]
-            tiles.set([self._event_tile(c) for c in shown])
+            tiles.set([self._event_tile(c, picked) for c in shown])
             count.value = tr('gifts.of_cards_d600f0', '{value0} of {value1} cards', value0=len(shown), value1=len(cards))
             if update:
-                tiles.control.update()
-                count.update()
+                t.redraw(tiles.control, count)
+
+        def picked(key):
+            self.pick("event", key, render)
+            card_id.content = self._event_card_id()
+            t.redraw(card_id)
 
         def filtered(key, value):
             self.value[key] = value
@@ -269,12 +343,13 @@ class GiftBuilder:
 
         search.on_change = lambda e: filtered("event_search", search.value)
         count = t.text("", 12, t.MUTED)
+        card_id = ft.Container(self._event_card_id())
         render(update=False)
         groups = _chips([("", tr('gifts.all_a52ace', 'All'))] + [(g, translate(g)) for g in official.GROUPS], group["value"],
                         lambda k: filtered("event_group", k))
         intro = t.text(tr('gifts.real_event_cards_from_the_projectpokemon_eventsgallery__1172ec', "Real event cards from projectpokemon's EventsGallery. The Pokemon HOME ones are made by the community."), 12, t.MUTED)
-        listing = ft.Container(ft.Column([tiles.control], scroll=ft.ScrollMode.AUTO), height=440)
-        return ft.Column([intro, search, groups, count, listing, self._event_card_id()], spacing=10)
+        listing = ft.Container(t.fade(ft.Column([tiles.control], scroll=ft.ScrollMode.AUTO, expand=True)), height=440)
+        return ft.Column([intro, search, groups, count, listing, card_id], spacing=10)
 
     def _event_card_id(self) -> ft.Control:
         """The chosen card's id: a save takes a once-only card once per id, so cards sharing one need
@@ -293,11 +368,11 @@ class GiftBuilder:
                                            12, t.MUTED), ft.Alignment.CENTER_LEFT, expand=True)], spacing=10,
                       vertical_alignment=ft.CrossAxisAlignment.END)
 
-    def _event_tile(self, card) -> ft.Control:
+    def _event_tile(self, card, on_pick=None) -> ft.Control:
         raw = card["record"]
         mon = wc8.read(raw) if raw[wc8.GIFT_KIND_AT] == wc8.GIFT_KIND_POKEMON else {}
         return self._tile(translate(card["label"]), card["summary"], card["key"] == self.value["event"],
-                          lambda e: self._event(card["key"]),
+                          lambda e: (on_pick or self._event)(card["key"]),
                           warning=pokemon.HOME_TRACKER_WARNINGS["empty"]
                           if self.module.OFFICIAL.from_home(raw) else "",
                           species_id=mon.get("species", 0), shiny=mon.get("shiny_type") in (2, 3),
@@ -312,18 +387,106 @@ class GiftBuilder:
         self.value["mode"] = "build"
         self.commit(rebuild=True)
 
+    # The player's own gifts
+
     def file(self) -> ft.Control:
-        path = PathField(self.app.picker, lambda: os.path.expanduser("~"), self.value["file"], "file",
-                         self.exts(), self._file, single_line=True, droppable=False)
-        controls = [t.text(tr('gifts.a_pokegift_someone_shared_or_a_8f64fa', 'A .pokegift someone shared, or a ') + (tr('gifts.sword_shield_wc8_b6cb88', 'Sword/Shield .wc8') if self.game == "swsh"
-                                                                  else ".wc3") + tr('gifts.wonder_card_c0de36', ' Wonder Card.'), 12, t.MUTED),
-                    path.control]
-        if self.game == "frlg":
+        kept = my_gifts.entries(self.game)
+        path = self.value["file"]
+        rows = [self._kept_row(k) for k in kept]
+        if path and path not in {k.path for k in kept}:         # a file opened before gifts were kept
+            rows.insert(0, self._kept_row(my_gifts.Kept(path, os.path.basename(path)), elsewhere=True))
+        tools = ft.Row([t.icon_button("folder", lambda e: open_folder(str(my_gifts.folder())), tr('gifts.open_folder', 'Open the folder')),
+                        t.secondary_button(tr('gifts.add_file', 'Add a file'), lambda e: self.app.page.run_task(self._choose_file), "plus")],
+                       spacing=6)
+        native = ".wc8" if self.game == "swsh" else ".wc3"
+        about = t.text(tr('gifts.my_gifts_about', 'Gifts you keep, and .pokegift or {value0} files people share.', value0=native), 12, t.MUTED, expand=True)
+        controls = [ft.Row([about, tools], spacing=10)]
+        controls += rows or [t.text(tr('gifts.no_gifts_yet', 'Nothing here yet. Add a file, or press Keep in My gifts under a gift.'), 13, t.FAINT)]
+        if self.game == "frlg" and path:
             icon = NamePicker(self.app, self.game, "species", str(self.value.get("icon") or ""),
                               self._icon, optional=True, names=species_frlg)
             controls.append(t.labeled_control(tr('gifts.card_icon_ff0491', 'Card icon'), icon.control))
             controls.append(t.text(tr('gifts.leave_empty_to_keep_the_file_s_own_icon_ada4a7', "Leave empty to keep the file's own icon."), 12, t.MUTED))
         return ft.Column(controls, spacing=8)
+
+    def _kept_row(self, kept, elsewhere=False) -> ft.Control:
+        active = kept.path == self.value["file"]
+        actions = [] if elsewhere else [
+            t.icon_button("label", lambda e: self._rename_gift(kept), tr('gifts.rename', 'Rename')),
+            t.icon_button("trash", lambda e: self._delete_gift(kept), tr('gifts.delete', 'Delete'))]
+        return ft.Container(ft.Row([
+            t.pixel_icon("checkbox-on" if active else "checkbox", color=t.BLUE if active else t.FAINT),
+            t.text(kept.name, 13, weight=ft.FontWeight.W_600, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            *actions], spacing=10), padding=ft.Padding(10, 4, 4, 4), height=44, border_radius=10,
+            border=ft.Border.all(1, t.BLUE if active else t.BORDER), bgcolor=t.SELECTED if active else None,
+            on_click=lambda e: self._file(kept.path))
+
+    async def _choose_file(self) -> None:
+        files = await self.app.picker.pick_files(dialog_title=tr('gifts.choose_a_gift', 'Choose a gift'), allowed_extensions=list(self.exts()),
+                                                 file_type=ft.FilePickerFileType.CUSTOM)
+        if files and files[0].path:
+            self._add_file(files[0].path)
+
+    def _add_file(self, path) -> None:
+        self.value["mode"] = "file"
+        try:
+            self.value["file"] = my_gifts.add(path, self.game).path
+        except (OSError, ValueError, KeyError, TypeError):
+            self.value["file"] = path           # the summary says what is wrong with it
+        self.commit(rebuild=True)
+
+    def _rename_gift(self, kept) -> None:
+        box, problem = t.field(value=kept.name, expand=True), t.text("", 12, t.RED)
+
+        def done(e):
+            try:
+                path = my_gifts.rename(kept.path, box.value)
+            except (OSError, ValueError) as exc:
+                problem.value = error_message(exc)
+                problem.update()
+                return
+            self.app.page.pop_dialog()
+            if self.value["file"] == kept.path:
+                self.value["file"] = path
+            self.commit(rebuild=True)
+        self.app.page.show_dialog(t.dialog(
+            title=t.text(tr('gifts.rename', 'Rename'), 18), content=ft.Column([ft.Row([box]), problem], tight=True, spacing=8, width=360),
+            actions=[t.button(tr('gifts.cancel_19766e', 'Cancel'), lambda e: self.app.page.pop_dialog(), filled=False),
+                     t.button(tr('gifts.rename', 'Rename'), done)]))
+
+    def _delete_gift(self, kept) -> None:
+        def done(e):
+            self.app.page.pop_dialog()
+            my_gifts.delete(kept.path)
+            if self.value["file"] == kept.path:
+                self.value["file"] = ""
+            self.commit(rebuild=True)
+        self.app.page.show_dialog(t.dialog(
+            title=t.text(tr('gifts.delete_title', 'Delete {value0}?', value0=kept.name), 18),
+            content=t.text(tr('gifts.delete_body', 'Its file is deleted from your Gifts folder.'), 13, t.SOFT, width=360),
+            actions=[t.button(tr('gifts.cancel_19766e', 'Cancel'), lambda e: self.app.page.pop_dialog(), filled=False),
+                     t.button(tr('gifts.delete', 'Delete'), done, "trash", color=t.RED)]))
+
+    def _gift_name(self) -> str:
+        """What a kept gift is called: its preset, its card's title or its first Pokemon."""
+        if self.value["mode"] == "preset":
+            return self.module.PRESET[self.value["preset"]].label
+        if self.value["mode"] == "event":
+            return self.module.OFFICIAL.by_key()[self.value["event"]]["label"]
+        title = (self.state.get("card") or {}).get("title") if self.state.get("kind") == "card" else ""
+        return title or dict((k, label) for k, label, _ in self.module.KINDS).get(self.state.get("kind"), "Gift")
+
+    async def _keep(self, e) -> None:
+        values = {**self.games.values, self.field.key: copy.deepcopy(self.value)}
+        try:
+            gift = await asyncio.to_thread(gift_files.build, self.tool, values, dict(self.games.extra), self.app.settings)
+            kept = my_gifts.keep(gift, self._gift_name())
+        except (OSError, ValueError, pokemon.BuilderError) as exc:
+            self.status.value, self.status.color, self.status.visible = error_message(exc), t.RED, True
+            self.status.update()
+            return
+        self.value["mode"], self.value["file"], self.value["icon"] = "file", kept.path, None
+        self.commit(rebuild=True)
 
     def _icon(self, value) -> None:
         number = _number(value)
@@ -332,7 +495,7 @@ class GiftBuilder:
 
     def _file(self, path) -> None:
         self.value["file"] = path
-        self.commit()
+        self.commit(rebuild=True)
 
     # Build your own
 
@@ -789,7 +952,8 @@ class GiftBuilder:
             when, lines = "", []
         problem = gift_builder.problem(self.tool, self.value)
         if problem:
-            self.status.value, self.status.color = translate(problem), t.RED
+            nothing_yet = mode == "file" and not self.value["file"]
+            self.status.value, self.status.color = translate(problem), t.MUTED if nothing_yet else t.RED
         elif mode == "save":
             pass
         elif mode != "preset" or self.module.PRESET[self.value["preset"]].args == ():

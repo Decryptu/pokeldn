@@ -1,0 +1,19 @@
+schema = 1
+id = "bad-apple"
+name = "Bad Apple!!"
+version = "1.0"
+author = "pokeldn"
+summary = "The whole video, with four-channel sound"
+description = "All 3 minutes and 39 seconds, played inside Pallet Town when you talk to Mom."
+icon = "music"
+color = "silver"
+minutes = 20
+screenshots = ["bad-apple-1.png", "bad-apple-2.png", "bad-apple-3.png"]
+controls = [
+    { press = "SELECT", does = "Change the style" },
+    { press = "B or START", does = "Stop" },
+]
+
+[program]
+kind = "builtin"
+file = "bad-apple"

@@ -1,0 +1,22 @@
+schema = 1
+id = "kanto-night"
+name = "Kanto by Night"
+version = "1.0"
+author = "pokeldn"
+summary = "R brings the night over the map, and the day back"
+description = "The colors of the map and of everyone on it turn to moonlight. Battles and menus stay as they are."
+icon = "cloud-moon"
+color = "purple"
+license = "MIT"
+screenshots = ["night.png", "day.png"]
+controls = [{ press = "R", does = "Night or day" }]
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"
+
+[talk]
+question = "Turn Kanto by Night on?"
+on = "Press R on the map!"
+off = "It will be day for good."

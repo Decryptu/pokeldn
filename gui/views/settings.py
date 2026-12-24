@@ -126,6 +126,8 @@ class SettingsView:
             return entry(title, body[0] if len(body) == 1 else ft.Column(body, spacing=8, tight=True), description, trailing=None if t.compact else row)
 
         def link(label, url):
+            if t.compact and url == LINKS[0][1]:        # a phone's tab bar has no Docs
+                return t.link_button(label, lambda e: self.app.navigate("docs"))
             return t.link_button(label, lambda e: self.app.page.run_task(self.app.open_url, url))
 
         def section(label):

@@ -142,6 +142,58 @@ class Kanto3DTransferServer(save_transfer._Server):
             runs -= count
         return hashes[:total]
 
+    def _install_writer(self):
+        """asm/rom-transfer.s into the buffer script runner."""
+        yield self.send(MG_LINKID_CLIENT_SCRIPT,
+                        C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
+        yield self.send(MG_LINKID_RAM_SCRIPT, rom_transfer.code(None))
+        yield ("recv", MG_LINKID_RESPONSE)
+
+    def _write_blocks(self, writes, already, total):
+        """[(block, bytes)] in order; -> False after ending the session on a block that failed."""
+        self.written = already
+        self.progress(self.written, total)
+        for batch in rom_transfer.batches(rom_transfer.write_messages(writes)):
+            yield self.send(MG_LINKID_CLIENT_SCRIPT, save_transfer.batch_script(len(batch)))
+            for message, done_blocks, *quiet in batch:
+                yield self.send(MG_LINKID_NEWS, message, after=quiet[0] if quiet else 0)
+                if done_blocks:
+                    self.written += done_blocks
+                    self.progress(self.written, total)
+            status = yield ("recv", MG_LINKID_RESPONSE)
+            failed, first, overflowed = (
+                int.from_bytes(status[at:at + 4], "little") for at in (0, 4, 8)
+            )
+            if failed or overflowed:
+                self.failed = first
+                self.outcome = "not-written"
+                self.info(f"{self.NAME}: {failed} blocks read back wrong (first: 0x{first:03X}), "
+                          f"{overflowed} overflowed.")
+                yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
+                return False
+        return True
+
+    def _check_blocks(self):
+        """-> whether every block reads back as sent; the session is ended where one does not."""
+        after = yield from self._survey_tail()
+        mismatch = [self.FIRST_BLOCK + i for i, h in enumerate(self.hashes) if after[i] != h]
+        if mismatch:
+            self.failed = mismatch[0]
+            self.outcome = "not-written"
+            self.info(f"{self.NAME}: {len(mismatch)} blocks failed hash check (first: 0x{mismatch[0]:03X}).")
+            yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
+        return not mismatch
+
+    def _bind(self, build):
+        """Mom, or `place`, starts it; then the session ends well."""
+        if not (yield from places.bind(self, build, self.mom_script())):
+            yield from self._finished()
+        self.info(f"{self.NAME}: all {len(self.blocks)} blocks verified; resident hook installed "
+                  f"(status 0x{self.hook_status:08X}); {places.bound(self)}.")
+        self.outcome = "ready"
+        yield from self._end(places.ready(self), True, SVR_MSG_GIFT_SENT_1)
+        yield from self._finished()
+
     def _script(self):
         build = yield from self._game_data()
         if build is None:
@@ -152,14 +204,9 @@ class Kanto3DTransferServer(save_transfer._Server):
         patched = self.patch_for_build(self._raw_payload, build)
         self.blocks = self.payload_blocks(patched)
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
+        yield from self._install_writer()
 
-        # 1. Install asm/rom-transfer.s into the buffer script runner.
-        yield self.send(MG_LINKID_CLIENT_SCRIPT,
-                        C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
-        yield self.send(MG_LINKID_RAM_SCRIPT, rom_transfer.code(None))
-        yield ("recv", MG_LINKID_RESPONSE)
-
-        # 2. Survey our tail blocks so a resumed session skips blocks already present.
+        # A resumed session skips the blocks already present.
         have = yield from self._survey_tail()
         writes = [(self.FIRST_BLOCK + i, raw) for i, raw in enumerate(self.blocks)
                   if have[i] != self.hashes[i]]
@@ -170,56 +217,17 @@ class Kanto3DTransferServer(save_transfer._Server):
         else:
             self.info(f"{self.NAME}: writing {len(writes)} blocks ({len(writes) * 4} KiB) to 0x{0x08000000 + self.FIRST_BLOCK * BLOCK:08X} "
                       f"for {build.game_code}.")
-
-        # 3. Stream missing blocks.
-        if writes:
-            items = rom_transfer.write_messages(writes)
-            self.written = already
-            self.progress(self.written, len(self.blocks))
-            for batch in rom_transfer.batches(items):
-                yield self.send(MG_LINKID_CLIENT_SCRIPT, save_transfer.batch_script(len(batch)))
-                for message, done_blocks, *quiet in batch:
-                    yield self.send(MG_LINKID_NEWS, message, after=quiet[0] if quiet else 0)
-                    if done_blocks:
-                        self.written += done_blocks
-                        self.progress(self.written, len(self.blocks))
-                status = yield ("recv", MG_LINKID_RESPONSE)
-                failed, first, overflowed = (
-                    int.from_bytes(status[at:at + 4], "little") for at in (0, 4, 8)
-                )
-                if failed or overflowed:
-                    self.failed = first
-                    self.outcome = "not-written"
-                    self.info(f"{self.NAME}: {failed} blocks read back wrong (first: 0x{first:03X}), "
-                              f"{overflowed} overflowed.")
-                    yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
-                    yield from self._finished()
-                    return
-
-        # 4. Verify tail blocks match expected hashes.
-        after = yield from self._survey_tail()
-        mismatch = [self.FIRST_BLOCK + i for i, h in enumerate(self.hashes) if after[i] != h]
-        if mismatch:
-            self.failed = mismatch[0]
-            self.outcome = "not-written"
-            self.info(f"{self.NAME}: {len(mismatch)} blocks failed hash check (first: 0x{mismatch[0]:03X}).")
-            yield from self._end(self.FAILED_MSG, False, SVR_MSG_NOTHING_SENT)
+        if writes and not (yield from self._write_blocks(writes, already, len(self.blocks))):
+            yield from self._finished()
+            return
+        if not (yield from self._check_blocks()):
             yield from self._finished()
             return
 
-        # 5. Install the resident V-blank hook.
         install_hook = bs.build_install_resident(self.HOOK, build=build)
         yield self.send(MG_LINKID_CLIENT_SCRIPT,
                         C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
         yield self.send(MG_LINKID_RAM_SCRIPT, install_hook)
         hook_resp = yield ("recv", MG_LINKID_RESPONSE)
         self.hook_status = int.from_bytes(hook_resp[:4], "little")
-
-        # 6. Bind Mom's RAM script as a backup trigger and save cleanly.
-        if not (yield from places.bind(self, build, self.mom_script())):
-            yield from self._finished()
-        self.info(f"{self.NAME}: all {len(self.blocks)} blocks verified; resident hook installed "
-                  f"(status 0x{self.hook_status:08X}); {places.bound(self)}.")
-        self.outcome = "ready"
-        yield from self._end(places.ready(self), True, SVR_MSG_GIFT_SENT_1)
-        yield from self._finished()
+        yield from self._bind(build)
