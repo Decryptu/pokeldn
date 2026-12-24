@@ -719,11 +719,15 @@ class LanHostTransport:
         return out
 
     def start(self):
-        self._browse = self._binds(BROWSE_PORT)
-        # A joining Sword broadcasts its session request to the station ports 49152..49155.
-        self._station = self._binds(self.our_port)
-        self._station_ports = set(self._station)
-        self._station += self._binds(BROADCAST_PORT)
+        try:
+            self._browse = self._binds(BROWSE_PORT)
+            # A joining Sword broadcasts its session request to the station ports 49152..49155.
+            self._station = self._binds(self.our_port)
+            self._station_ports = set(self._station)
+            self._station += self._binds(BROADCAST_PORT)
+        except OSError:                 # Windows may reserve one of them
+            self.stop()
+            raise
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
         self.log(f"[lan] session {self.network_id:#010x} on {self.our_ip}:{self.our_port}, "
