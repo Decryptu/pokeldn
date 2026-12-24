@@ -32,7 +32,7 @@ from pokeldn.host_support import write_file
 from pokeldn import config, gen8, for_receiver
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
-from pokeldn.ldn import hold_after_trade_over, host4, left_after_trade, mesh_protocol as mesh
+from pokeldn.ldn import hold_after_trade_over, host4, left_after_trade, mesh_protocol as mesh, time_is_up
 from pokeldn.ldn import api as ldn
 from pokeldn.ldn import pia_lan
 from pokeldn.ldn.ldn_mitm_host import IpHostTransport
@@ -692,7 +692,7 @@ def main(argv=None):
         # The file is the offer before any console joins: its snapshot only places it in a slot.
         screen.offer("swsh", offer_record(args, args.offer_file[0], False, None))
     print(f"[sw] up at {transport.our_ip}; waiting for a console")
-    deadline = time.time() + args.seconds
+    started = time.time()
     closing = [None]    # when the session started to close: --hold-after-trade or --seconds
 
     def queue_done():
@@ -710,7 +710,7 @@ def main(argv=None):
     try:
         while True:
             now = time.time()
-            if now >= deadline and closing[0] is None:
+            if closing[0] is None and time_is_up(now - started, args.seconds):
                 if not host.stations:
                     break
                 close(now - host_trade.MIGRATION_DELAY, "--seconds is over")

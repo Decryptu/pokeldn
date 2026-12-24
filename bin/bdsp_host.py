@@ -22,7 +22,7 @@ import pathlib
 
 from pokeldn.host_support import open_output, write_file
 from pokeldn import pokemon as pokemon_service
-from pokeldn.ldn import hold_after_trade_over, left_after_trade
+from pokeldn.ldn import hold_after_trade_over, left_after_trade, time_is_up
 from pokeldn.online import session as online
 from pokeldn import for_receiver, trade_back
 from pokeldn.app import screen
@@ -253,7 +253,7 @@ def main(argv=None):
                 if state["closing"] is not None:
                     if closed(now):
                         break
-                elif now >= args.seconds:
+                elif time_is_up(now, args.seconds):
                     close(f"{args.seconds:.0f}s are up", now)
                 elif (state["traded_at"] is not None and now - state["traded_at"] >= TRADE_SETTLE
                       and hold_after_trade_over(args.hold_after_trade, queue_done())):

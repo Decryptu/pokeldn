@@ -498,6 +498,15 @@ PRESETS = (
                 "Pallet Town and answer YES to restart into DOOM. It stays loaded until you close the game or start DOOM; "
                 "to return to Pokemon, close the game and open it again. DOOM cannot keep its own saves. "
                 "Controls: D-Pad move, B fire, A use/sprint, L/R strafe, A+L/R weapon, SELECT map, START menu."),
+    Preset("linux", "Linux", BOOSTS,
+           "Linux 7.4 with a BusyBox shell on the Game Boy Advance inside FireRed/LeafGreen, with an on-screen "
+           "keyboard: ls, vi, ps, dmesg and more. It never touches your Pokemon save.",
+           ("--linux",),
+           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while Linux streams (about 45 minutes; "
+                "starting again resumes an interrupted transfer). Then save, use the PC in your room in Pallet Town and answer "
+                "YES; the shell is there after about 20 seconds. D-Pad and A type, B erases, START is Enter, SELECT hides "
+                "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
+                "then gone."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
           "Shows both IDs in the Session log: your Trainer Card's ID and the normally hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
@@ -526,17 +535,8 @@ UNRELEASED = (
                 "block, hold A to mine, B places it or lights TNT, START crafts it, SELECT puts the hotbar away. A talk "
                 "with Mom puts everything back or brings it out again. Your save never holds a block, and they are "
                 "gone when the game is closed."),
-    Preset("linux", "Linux", BOOSTS,
-           "Linux 7.4 with a BusyBox shell on the Game Boy Advance inside FireRed/LeafGreen, with an on-screen "
-           "keyboard: ls, vi, ps, dmesg and more. It never touches your Pokemon save.",
-           ("--linux",),
-           when="Keep your console on Mystery Gift -> Wonder Cards -> Friend while Linux streams (about 45 minutes; "
-                "starting again resumes an interrupted transfer). Then save, use the PC in your room in Pallet Town and answer "
-                "YES; the shell is there after about 20 seconds. D-Pad and A type, B erases, START is Enter, SELECT hides "
-                "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
-                "then gone."),
 )
-UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--linux", "--rom-homebrew", "--trigger"})  # not in the app's All options
+UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--rom-homebrew", "--trigger"})  # not in the app's All options
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

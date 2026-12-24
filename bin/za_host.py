@@ -22,6 +22,7 @@ from pokeldn import config, za
 from pokeldn.za import host as za_host
 from pokeldn.online import session as online
 from pokeldn import for_receiver, trade_back
+from pokeldn.ldn import time_is_up
 from pokeldn.ldn.ldn_mitm_host import IpHostTransport
 from pokeldn.ldn.transport import HostTransport, find_ap_phy
 from pokeldn.host_support import resolve_keys, needs_root
@@ -180,7 +181,7 @@ def main(argv=None):
     partner = online.partner("za", args, code=args.code, name=args.trainer_name)
     sessions = {}
     state = {"done_at": None, "back_at": None, "trades": 0, "closing": None}
-    deadline = time.time() + args.seconds
+    started = time.time()
 
     def pump():
         seated = {p[1] for p in list(transport.participants)}
@@ -247,7 +248,7 @@ def main(argv=None):
                 elif state["done_at"] is not None and not sessions:
                     print("[za-host] the console left after the trade; closing")
                     break
-                elif time.time() >= deadline:
+                elif time_is_up(time.time() - started, args.seconds):
                     close(f"{args.seconds:.0f}s are up")
                 # Leaving during the trade animation draws Error 6: count from the console's
                 # first preview after the trade, its cursor back on the box (docs/za.md, Hosting).

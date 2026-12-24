@@ -460,7 +460,11 @@ class ReceiverGift:
         it lacks. A Pokemon the save caught replaces what the session named. When neither names it, this round's
         gift goes with the trainer from Settings, and the next round asks again."""
         if not why:
-            self._named(own_trainer(self.game, f), "pokemon")
+            trainer, version = own_trainer(self.game, f)
+            heard = self.heard or {}
+            if all(heard.get(k) == trainer[k] for k in ("ot", "tid", "sid")):   # a Pokemon made elsewhere in the
+                version = VERSIONS[self.game].get(heard.get("version"), version)    # save's name: the session knows
+            self._named((trainer, version), "pokemon")
             return True
         if self.named_by:
             return True

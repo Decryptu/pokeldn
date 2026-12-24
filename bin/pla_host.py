@@ -21,7 +21,7 @@ from pokeldn.host_support import open_output
 from pokeldn import pokemon as pokemon_service
 from pokeldn import config
 from pokeldn import gen8, pla
-from pokeldn.ldn import hold_after_trade_over, left_after_trade, pia6, pia_connect, reliable5, show_done
+from pokeldn.ldn import hold_after_trade_over, left_after_trade, pia6, pia_connect, reliable5, show_done, time_is_up
 from pokeldn.ldn import channel_table
 from pokeldn import for_receiver, trade_back
 from pokeldn.app import screen
@@ -438,7 +438,7 @@ def main():
     record(rec="host", ssid=transport.ssid.hex(), network_id=keys.network_id,
            our_ip=transport.our_ip, code=args.code, app_data=app_data.hex())
 
-    deadline = time.time() + args.seconds
+    started, stopping = time.time(), False
     seen, authed, failed = 0, 0, 0
     net_seqid, net_sent, answered, seen_ips = 2, {}, set(), set()
     reliable_high = {}
@@ -498,7 +498,7 @@ def main():
 
     gone = False
     try:
-        while time.time() < deadline:
+        while not stopping and not time_is_up(time.time() - started, args.seconds):
             now = time.time()
             if args.leave_after is not None:
                 for ip, ids in list(station_ids.items()):
@@ -841,7 +841,7 @@ def main():
                                               "our phase 3; leaving without phase 6 reply")
                                         leave(src_ip)
                                         if not args.stay_after_leave:
-                                            deadline = time.time()
+                                            stopping = True
                                         break
                                     seq = next_seq(src_ip, msg.port)
                                     body = trade_box.build_phase(

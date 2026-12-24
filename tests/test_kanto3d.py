@@ -238,6 +238,27 @@ def test_kanto3d_engine_draws_walks_and_returns_to_the_field(code):
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+@pytest.mark.parametrize("facing, ahead", [(1, (0, 1)), (2, (0, -1)), (3, (-1, 0)), (4, (1, 0))])
+def test_kanto3d_first_person_map_turns_with_the_player(facing, ahead):
+    """What is ahead is up on the map, and what is to the right is right. East and west were swapped."""
+    matrix = []
+
+    def town(uc, head):
+        uc.mem_write(head[5] + 0x18, bytes([facing * 0x11]))
+        town.uc = uc
+
+    def keys(n):
+        if n:
+            matrix.append(struct.unpack("<h6xh6xh6xh", town.uc.mem_read(0x07000006, 26)))
+        return 0x0008 if n >= 4 else 0
+
+    _engine_field(builds.resolve("BPRF"), keys, town=town)
+    pa, pb, pc, pd = matrix[0]                                  # screen to map, in 1/256
+    assert (-pb, -pd) == pytest.approx([256 * v for v in ahead], abs=2)
+    assert (pa, pc) == pytest.approx([256 * v for v in (-ahead[1], ahead[0])], abs=2)
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
 def test_kanto3d_borrowed_memory_misses_the_stack_and_the_games_variables():
     for build in builds.BUILDS.values():
         head = struct.unpack("<16I", kanto3d_transfer.header(build))

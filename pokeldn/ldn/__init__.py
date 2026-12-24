@@ -56,6 +56,14 @@ def hold_after_trade_over(seconds: float | None, queue_done: bool = True) -> boo
             and _time.monotonic() - _done_at >= seconds)
 
 
+def time_is_up(ran: float, seconds: float) -> bool:
+    """True once a run that has lasted `ran` seconds is past its time limit (--seconds, --hold). The limit counts
+    from the last completed trade, so a long queue is never cut off while it is still trading."""
+    if _done_at is not None and trades_done():
+        ran = min(ran, max(0.0, _time.monotonic() - _done_at))
+    return ran >= seconds
+
+
 def left_after_trade(seated) -> bool:
     """A host's run is over once a trade has completed and no console is seated; a console that
     leaves before any trade may come back (docs/architecture.md, Ending a run)."""

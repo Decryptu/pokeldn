@@ -31,7 +31,7 @@ from pokeldn.ldn.ldn_mitm_host import IpHostTransport
 from pokeldn.ldn.transport import HostTransport, find_ap_phy
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
-from pokeldn.ldn import hold_after_trade_over, left_after_trade, show_done
+from pokeldn.ldn import hold_after_trade_over, left_after_trade, show_done, time_is_up
 from pokeldn.online import session as online
 from pokeldn.app import screen
 
@@ -649,7 +649,7 @@ def main(argv=None):
     record(rec="host", ssid=transport.ssid.hex(), network_id=keys.network_id,
            our_ip=transport.our_ip, comm_id=comm_id, app_data=app_data.hex())
 
-    deadline = time.time() + args.seconds
+    started = time.time()
     seen, authed, failed = 0, 0, 0
     net_seqid, net_sent, seen_ips = 2, {}, set()
     net_prop = {}              # src_ip -> [seqid, when it last went out, acknowledged]
@@ -873,7 +873,7 @@ def main(argv=None):
                      stars=raid_group.raid.stars, code=args.code, form=boss["form"])
 
     try:
-        while time.time() < deadline:
+        while not time_is_up(time.time() - started, args.seconds):
             now = time.time()
             current_ips = set()
             for entry in list(transport.participants):

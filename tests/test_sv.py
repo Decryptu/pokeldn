@@ -393,3 +393,73 @@ def test_the_joiner_stage_mirrors_a_close_of_the_trade_key():
         [(1, trade.table_update(trade.KEY_TRADE, False).hex())]
     assert not stage.opened
     assert [p for _, p, _ in stage.on_message(1, trade.table_update(trade.KEY_TRADE, True))] == [1]
+
+
+def _cancel(step, ours=0):
+    from pokeldn.sv import trade
+    return trade.build(trade.KEY_TRADE, trade.KIND_CANCEL, step, bytes([ours]))
+
+
+class CancellingConsole:
+    """The step counters of Scarlet 4.0.0's trade channel: its cancel (0xa69464) raises both, one it hears (0x1e68678)
+    raises +0xe0 and sets +0xe2, and a confirm or commit below +0xe2 is dropped (0x1e68768, 0x1e68780)."""
+
+    def __init__(self, stage):
+        self.stage, self.e0, self.e2, self.offer, self.confirmed = stage, 0, 0, None, False
+
+    def _give(self, messages):
+        from pokeldn.sv import trade
+        for _, port, payload in messages:
+            _, kind, step, body = trade.parse(payload)
+            if port or kind not in (trade.KIND_OFFER, trade.KIND_CONFIRM):
+                continue
+            if kind == trade.KIND_OFFER:
+                self.offer = body
+            elif step >= self.e2:
+                self.confirmed = True
+
+    def say(self, kind, body=b""):
+        from pokeldn.sv import trade
+        self._give(self.stage.on_message(0, trade.build(trade.KEY_TRADE, kind, self.e0, body)))
+        self._give(self.stage.tick())
+
+    def cancel(self, ours=0):
+        self.e0, self.e2, self.confirmed = self.e0 + 1, self.e2 + 1, False
+        if ours:
+            self.offer = None
+        self._give(self.stage.on_message(0, _cancel(self.e0, ours)))
+
+
+@pytest.mark.parametrize("online", [False, True])
+@pytest.mark.parametrize("ours", [0, 1])
+def test_a_console_that_backs_out_and_offers_again_gets_a_confirm_it_takes(online, ours):
+    """A player's Violet, 2026-12-24: the second trade loaded for ever after a Pokemon was taken back. Our confirm
+    went with step 0, which the console drops, and never again."""
+    from pokeldn import for_receiver
+    from pokeldn.sv import trade
+    mine, first, second = (bytes([n]) * trade.OFFER_SIZE for n in (1, 2, 3))
+    gift = for_receiver.ReceiverGift("sv", [("", mine)], make=None, log=lambda line: None) if online else None
+    console = CancellingConsole(trade.TradeStage(mine, partner=gift))
+    for body in (first, second, second):
+        console.say(trade.KIND_OFFER, body)
+        console.say(trade.KIND_CONFIRM)
+        assert console.offer == mine and console.confirmed
+        if body is first or console.e0 < 2:
+            console.cancel(ours)
+    [(_, _, commit), _] = console.stage.on_message(0, trade.build(trade.KEY_TRADE, trade.KIND_COMMIT, console.e0))
+    assert trade.parse(commit)[2] >= console.e2 == 2
+
+
+def test_the_steps_start_over_with_the_next_trade():
+    """The console's reset after a trade (0x1e67118) clears both counters."""
+    from pokeldn.sv import trade
+    stage = trade.TradeStage([bytes(trade.OFFER_SIZE)] * 2)
+    stage.on_message(0, _cancel(1))
+    stage.on_message(0, trade.build(trade.KEY_TRADE, trade.KIND_OFFER, 1, bytes(trade.OFFER_SIZE)))
+    stage.on_message(0, trade.build(trade.KEY_TRADE, trade.KIND_COMMIT, 1))
+    stage.on_message(1, trade.table_update(trade.KEY_EXCHANGE, True))
+    for step in trade.STEPS:
+        stage.on_message(0, trade.build(trade.KEY_EXCHANGE, trade.KIND_STEP_OPEN, step))
+    assert stage.trades == 1
+    out = stage.on_message(0, trade.build(trade.KEY_TRADE, trade.KIND_OFFER, 0, bytes(trade.OFFER_SIZE)))
+    assert [trade.parse(p)[2] for _, _, p in out] == [0, 0]

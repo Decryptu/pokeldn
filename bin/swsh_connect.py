@@ -41,7 +41,7 @@ from pokeldn.ldn import sync_clock
 from pokeldn import gen8, for_receiver, trade_back
 from pokeldn.swsh import pokemon as swsh_pokemon
 from pokeldn.swsh import trade_payload
-from pokeldn.ldn import hold_after_trade_over, show_done
+from pokeldn.ldn import hold_after_trade_over, show_done, time_is_up
 from pokeldn.app import screen
 
 # Only a matching search's network takes a seat; its Y-Comm beacon (65535) never reached the trade
@@ -2092,10 +2092,10 @@ async def main_async(args):
             await sender()
             # Drop the link on a stall: one held through a stalled ladder becomes a failed trade and
             # an hour's lockout; a dropped link is a plain communication error.
-            hold_until = time.monotonic() + args.hold
+            seated_at = time.monotonic()
             leave = True              # the seat ends with the departure messages
-            while (time.monotonic() < hold_until
-                   or mid_trade() and time.monotonic() < hold_until + args.grace):
+            while not time_is_up(time.monotonic() - seated_at,
+                                 args.hold + (args.grace if mid_trade() else 0)):
                 await trio.sleep(0.25)
                 if st["host_leaving"] is not None:
                     leave = False

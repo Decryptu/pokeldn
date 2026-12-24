@@ -31,7 +31,7 @@ from pokeldn import pokemon as pokemon_service
 from pokeldn import for_receiver, trade_back
 from pokeldn.ldn import pia3, pia4, station9, station4
 from pokeldn.ldn import mesh_protocol as mp
-from pokeldn.ldn import clone, hold_after_trade_over, sync_clock, ldn_mitm
+from pokeldn.ldn import clone, hold_after_trade_over, sync_clock, ldn_mitm, time_is_up
 from pokeldn.ldn import rtt_protocol as rtt
 from pokeldn.ldn import reliable3
 from pokeldn.ldn import local_protocol as lp
@@ -631,10 +631,10 @@ def _run(args, net, keys, facts, opener):
                 """Time is up outside a trade: a seat with a clone leaves through the Leaver, which
                 ends itself (pokeldn.lgpe.leave.LEAVE_UNANSWERED); a trade holds until --grace."""
                 t = time.monotonic() - t0
-                if t < deadline or state.get("leaver") is not None:
+                if not time_is_up(t, deadline) or state.get("leaver") is not None:
                     return False
                 if state.get("mid_trade"):
-                    return t >= deadline + args.grace
+                    return time_is_up(t, deadline + args.grace)
                 if state.get("clone") is None or state.get("host_left"):
                     return True
                 if state.get("leave_at") is None or state["leave_at"] > time.monotonic():

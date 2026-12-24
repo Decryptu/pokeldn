@@ -51,6 +51,9 @@ A host normally stops after the console leaves following a trade. FireRed and Le
 stop if the console leaves before trading. A joiner follows the console's session. Scarlet/Violet,
 Legends Arceus and Legends Z-A can resume searching after a seat with no trade.
 
+The time limit (`--seconds` for a host, `--hold` for a joiner's seat) counts from the last completed
+trade, so it closes an idle session and never a queue that is still trading.
+
 Use `--hold-after-trade N` to leave N seconds after the last queued trade.
 
 ## Verification

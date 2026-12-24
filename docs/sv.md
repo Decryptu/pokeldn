@@ -723,7 +723,7 @@ Port 0 carries the game: a four-byte header and a body.
 | 9.31 | host | the same | |
 | 58.2 | host | `80000200` + 348 bytes | the offered Pokemon |
 | 67.6 | joiner | `80000200` + 348 bytes | |
-| | either | `8000040100` | the cancel (receiver `0x1e68678`): the player backed out of the wait |
+| | either | `80000401` + 1 byte | the cancel: the player backed out of the wait (below) |
 | 112.7 | host | `80000300` | |
 | 116.0 | joiner | `80000300` | |
 | 117.5 | joiner | `80000500` | |
@@ -734,6 +734,19 @@ Port 0 carries the game: a four-byte header and a body.
 | 118.2 | both | `8001010b`, `8001020b` | |
 | 118.9 | both | `8001010e`, `8001020e` | |
 | 119.2 | both | port 1, `b90101b902b90280800100` | the table update that closes it |
+
+**A cancel.** The fourth header byte of an offer, a confirm (kind 3) and a commit (kind 5) is the number of cancels
+so far in this trade, from either side (trade object `+0xe0`). Scarlet 4.0.0:
+
+- The sender (`0xa69464`) puts the new count in the cancel's header and takes its own offer down. Body 0 leaves the
+  peer's offer up, any other value takes it down too.
+- The receiver (`0x1e68678`) counts it, keeps the header's count at `+0xe2` and voids both confirms.
+- A confirm (`0x1e68768`) or commit (`0x1e68780`) below `+0xe2` is dropped without an answer.
+- The end of the trade (`0x1e670b8`) sets both counts to 0.
+
+A host that confirms with 0 after a cancel is therefore never heard, and the console waits for ever: a player's
+Violet on 2026-12-24, whose second trade followed a Pokemon taken back. The corrected steps are checked against
+these counters offline (`tests/test_sv.py`), not on a console.
 
 A host sends its first game message four times over (the two fragments, then again under the next
 two ids, flags `0x1b`, `0x15`, `0x13`, `0x15`), only after the station announces key 0x80. Sent

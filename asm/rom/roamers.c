@@ -34,6 +34,7 @@ typedef signed int s32;
 #define MB_TALL_GRASS   0x02
 #define MB_ROAD_GRASS   0xD1            /* the Cycling Road's */
 #define VRAM_SPRITES    ((volatile u32 *)0x06010000)
+#define OAM             ((volatile u16 *)0x07000000)
 #define NONE            0xFF
 
 enum { LAND = 1, WATER = 2 };           /* TILE_ENCOUNTER_* [include/global.fieldmap.h] */
@@ -267,8 +268,15 @@ static u32 is_taken(s32 x, s32 y) {
     return 0;
 }
 
+/* A tile one of ours has set off for: the game moves its object event a frame later. Or where a shiny one waits. */
+static u32 is_claimed(s32 x, s32 y) {
+    for (u32 i = 0; i < SLOTS; i++)
+        if (S->mon[i].kind && S->mon[i].at.x == x && S->mon[i].at.y == y) return 1;
+    return 0;
+}
+
 static u32 can_stand(u32 kind, s32 x, s32 y) {
-    return kind_at(x, y) == kind && !is_trigger(x, y) && !is_taken(x, y);
+    return kind_at(x, y) == kind && !is_trigger(x, y) && !is_taken(x, y) && !is_claimed(x, y);
 }
 
 /* The ferry, the ship and the meteorite are drawn with the special palette, and reload it when they appear. */
@@ -351,6 +359,22 @@ static void sink(void) {
         if (row < 0) row = 0, mask = 0;
         for (; row <= m->bottom; row++, mask = 0)
             for (u32 x = 0; x < 4; x++) tiles[((row >> 3) * 4 + x) * 8 + (row & 7)] &= mask;
+    }
+}
+
+/* A reflection shares its Pokemon's tiles, and the game gives it palette 11 whichever of the two the Pokemon is on
+ * (gReflectionEffectPaletteMap [src/field_effect_helpers.c]): its own again, in the OAM the game has just copied. */
+static void colour_reflections(void) {
+    for (u32 i = 0; i < SLOTS; i++) {
+        struct Mon *m = &S->mon[i];
+        struct ObjectEvent *o = m->kind ? object_of(i) : 0;
+        if (!o || H->sprites[o->sprite].images != m->frames) continue;
+        u32 attr2 = H->sprites[o->sprite].attr2;
+        if (attr2 >> 12 != PALETTE_SLOTS[1]) continue;
+        for (u32 n = 0; n < 128; n++) {
+            volatile u16 *shown = OAM + n * 4 + 2;
+            if ((*shown & 0x3FF) == (attr2 & 0x3FF)) *shown = (*shown & 0x0FFF) | PALETTE_SLOTS[1] << 12;
+        }
     }
 }
 
@@ -515,6 +539,7 @@ static u32 try_step(struct Mon *m, struct ObjectEvent *o, u32 way, u32 action) {
     s32 x = o->current.x + DX[way], y = o->current.y + DY[way];
     if (!can_stand(m->kind, x, y) || !level_with(o->current.x, o->current.y, x, y)) return 0;
     H->move(o, action + way);
+    m->at.x = x, m->at.y = y;
     return 1;
 }
 
@@ -616,6 +641,7 @@ __attribute__((used)) void roamers_vblank(u32 idle_frame) {
         return;
     }
     sink();
+    colour_reflections();
     if (!idle_frame) return;
     /* The recap after CONTINUE ("Previously on your quest") turns encounters off itself [src/quest_log.c]: not a field to
      * walk in. The flag is only ours while hosting, which ends whenever the overworld does. */

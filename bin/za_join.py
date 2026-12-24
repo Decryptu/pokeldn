@@ -35,7 +35,7 @@ from pokeldn.ldn import crypto, host_pia, ldn_mitm, pia_connect, reliable
 from pokeldn.ldn.transport import board_radio, find_ap_phy, cleanup_stale_vifs as cleanup_stale
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
-from pokeldn.ldn import show_done
+from pokeldn.ldn import show_done, time_is_up
 from pokeldn.app import screen
 
 # Ours until the host names one in the footer of its first mesh-addressed packet.
@@ -553,7 +553,7 @@ async def run_session(args, keys, host_ip, host_mac, our_ip, our_mac, record):
         now = time.monotonic()
         tick = int((now - t0) * 59.727)
         why = None
-        if now - t0 >= args.hold:
+        if time_is_up(now - t0, args.hold):
             why = f"the hold ended after {now - t0:.1f}s"
         elif (args.hold_after_trade is not None and game is not None and game.queue_done
                 and now - t0 >= game.traded_at + args.hold_after_trade):

@@ -35,7 +35,7 @@ from pokeldn import pokemon as pokemon_service
 from pokeldn import gen8, pla, for_receiver, trade_back
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
-from pokeldn.ldn import hold_after_trade_over, ldn_mitm, pia6
+from pokeldn.ldn import hold_after_trade_over, ldn_mitm, pia6, time_is_up
 from pokeldn.ldn.transport import board_radio, find_ap_phy, cleanup_stale_vifs
 from pokeldn.pla import data_exchange, joiner, trade_box
 from pokeldn.pla import pokemon as pla_pokemon
@@ -122,7 +122,7 @@ def make_session(args, keys, our_ip, our_mac, offer, exchange, **kw):
 async def run_session(args, keys, sock, host_ip, our_ip, our_mac, offer, exchange, record):
     """Wait in trio, never in select() (docs/hardware_esp32.md, The userspace stack)."""
     session = make_session(args, keys, our_ip, our_mac, offer, exchange)
-    end = time.monotonic() + args.hold
+    seated_at = time.monotonic()
     seen = authed = written = 0
 
     def send(packets, note=""):
@@ -131,7 +131,7 @@ async def run_session(args, keys, sock, host_ip, our_ip, our_mac, offer, exchang
             record(rec="out", dst=host_ip, hex=pkt.hex(), t=time.time(), note=note)
 
     try:
-        while time.monotonic() < end and not session.host_left:
+        while not time_is_up(time.monotonic() - seated_at, args.hold) and not session.host_left:
             if session.migration_asked is not None and session.traded:
                 print("[pla] the console is leaving after the trade")
                 break

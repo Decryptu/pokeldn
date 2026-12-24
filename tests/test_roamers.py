@@ -159,3 +159,84 @@ def test_transfer_writes_installs_binds_and_resumes():
 @pytest.mark.skipif(not (shutil.which("clang") and shutil.which("arm-none-eabi-ld")), reason="needs clang and binutils")
 def test_bundled_payload_is_the_source_built():
     assert _tool().build_payload() == rt.bundled_payload()
+
+
+OWN = 0xE0                              # LOCAL_ID of asm/rom/roamers.c
+
+
+def _field(code):
+    """-> (uc, words, put): 24x24 tiles of grass with nobody on them, hosted, the overworld running, and every game
+    routine returning 0 but for the repel's yes."""
+    build = builds.resolve(code)
+    uc = _machine(build)
+    uc.mem_map(0x06000000, 0x18000)
+    uc.mem_map(0x07000000, 0x1000)
+    uc.mem_map(0x08200000, 0xD80000)
+    patched = rt.patch_for_build(rt.bundled_payload(), build)
+    uc.mem_write(rt.BASE, patched)
+    words = struct.unpack_from("<50I", patched, 4)
+    put = lambda at, fmt, *values: uc.mem_write(at, struct.pack("<" + fmt, *values))
+    for word in words[25:]:
+        uc.mem_write(word & ~1, bytes.fromhex("00207047"))          # movs r0, #0; bx lr
+    uc.mem_write(words[30] & ~1, bytes.fromhex("01207047"))         # repel_allows
+    put(words[2] + 4, "I", words[20])                               # gMain.callback2
+    tiles, layout, tileset, events, save = (0x02000000 + 0x1000 * i for i in range(5))
+    put(words[3], "iiI", 24, 24, tiles)
+    put(tiles, "576H", *[1] * 576)
+    put(words[4], "II", layout, events)
+    put(layout, "iiIIII", 24, 24, 0, 0, tileset, tileset)
+    put(tileset + 20, "I", tileset + 0x100)
+    put(tileset + 0x104, "I", 1 << 24)                              # TILE_ENCOUNTER_LAND
+    put(words[8], "I", save)
+    put(save + 4, "H", 0x1303)
+    put(words[16] + 0x13, "B", 2)                                   # somebody in the party
+    put(STATE, "IHBBBBBB", 0x4D524B50, 0x1303, 1, 0, 0xFF, 0, 0xFF, 0)
+    return uc, words, put
+
+
+def _stand(put, words, index, local_id, x, y):
+    put(words[5] + index * 0x24, "BBBBBBBBBBBBhhhhhhB", 1, 0, 0, 0, index, 0, 0, 0, local_id, 0, 0, 0, x, y, x, y, x, y, 1)
+
+
+@emulated
+@pytest.mark.parametrize("code", ["BPRF", "BPRE", "BPRJ"])
+def test_a_reflection_keeps_the_colours_of_its_pokemon(code):
+    """The game's gReflectionEffectPaletteMap sends palettes 10 and 11 both to 11: a shiny Pokemon on 10 was mirrored
+    in the colours of another."""
+    uc, words, put = _field(code)
+    for slot, (palette, tile) in enumerate(((11, 0x40), (10, 0x60))):
+        mon, sprite = STATE + 20 + slot * 40, words[7] + (slot + 1) * 0x44
+        put(mon, "BB", 2, slot + 1)
+        _stand(put, words, slot + 1, OWN + slot, 10 + slot, 10)
+        put(sprite + 4, "H", palette << 12 | tile)
+        put(sprite + 12, "I", mon + 24)                             # its images are the slot's own frames
+        put(0x07000000 + slot * 16 + 4, "H", palette << 12 | tile)
+        put(0x07000000 + slot * 16 + 12, "H", 11 << 12 | tile)      # the reflection, as the game copies it
+    put(0x07000024, "H", 11 << 12 | 0x80)                           # somebody else's
+    _call(uc, words[0] & ~1, 0)
+    shown = [struct.unpack("<H", uc.mem_read(0x07000000 + n * 8 + 4, 2))[0] for n in range(5)]
+    assert [(v >> 12, v & 0x3FF) for v in shown] == [(11, 0x40), (11, 0x40), (10, 0x60), (10, 0x60), (11, 0x80)]
+
+
+@emulated
+@pytest.mark.parametrize("code", ["BPRF", "BPRE", "BPRJ"])
+def test_two_never_set_off_for_the_same_tile(code):
+    """The game moves an object event a frame after it is told to, so the tile still looked free to the second."""
+    from unicorn import UC_HOOK_CODE, arm_const as a
+
+    uc, words, put = _field(code)
+    _stand(put, words, 0, 0xFF, 13, 13)                             # the player, whom both chase
+    step = {0x10: (0, 1), 0x11: (0, -1), 0x12: (-1, 0), 0x13: (1, 0)}      # ACT_WALK
+    start = {1: (9, 10), 2: (10, 9)}                                # one goes right to (10, 10), one down to it
+    for slot, (index, (x, y)) in enumerate(start.items()):
+        put(STATE + 20 + slot * 40, "BBBBHBBIhhBB", 1, index, 5, 0, 16, 0, 0, 0, x, y, 1, 0)       # HARDY, has seen them
+        _stand(put, words, index, OWN + slot, x, y)
+    to = []
+
+    def move(uc, *_):
+        index = (uc.reg_read(a.UC_ARM_REG_R0) - words[5]) // 0x24
+        dx, dy = step[uc.reg_read(a.UC_ARM_REG_R1)]
+        to.append((start[index][0] + dx, start[index][1] + dy))
+    uc.hook_add(UC_HOOK_CODE, move, None, words[43] & ~1, words[43] & ~1)
+    _call(uc, words[0] & ~1, 1)
+    assert to[0] == (10, 10) and len(to) == len(set(to)) == 2

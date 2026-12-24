@@ -298,13 +298,12 @@ def pair_offers(tmp_path):
 
 @pytest.mark.parametrize('extra, why, after', [
     (['--hold-after-trade', '2'], 'left_after_trade', 2.0),
-    ([], 'left_at_hold', None),
+    ([], 'left_at_hold', 60.0),
 ])
 def test_the_joiner_leaves_its_trade_seat_with_the_retail_leave(monkeypatch, tmp_path, extra, why, after):
-    """The joiner sends the type-3 leave a retail station sends (`0x6db590`) when --hold ends, or
-    --hold-after-trade seconds after its last queued trade, well inside --hold."""
+    """The joiner sends the type-3 leave a retail station sends (`0x6db590`) --hold seconds after its
+    last trade, or --hold-after-trade seconds after its last queued one."""
     clock = Clock()
-    start = clock.now
     host_offer, _ = pair_offers(tmp_path)
     host = TradingPeer(clock, trade.TradeStage(host_offer), HOST_IP, JOIN_IP, 1, 2)
     host.queue.append(host.packet(pia_connect.build_session_join_response_v11(
@@ -350,8 +349,7 @@ def test_the_joiner_leaves_its_trade_seat_with_the_retail_leave(monkeypatch, tmp
     assert len(traded) == 1 and host.stage.done
     assert left and left[0]['answered'], "the joiner dropped its seat without the leave"
     assert len(host.leaves) == 1
-    sent = host.leaves[0] - (traded[0] if after else start)
-    assert (after or 60) <= sent < (after or 60) + 0.5
+    assert after <= host.leaves[0] - traded[0] < after + 0.5
     assert left[0]['t'] - host.leaves[0] < 0.5
 
 

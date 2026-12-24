@@ -78,6 +78,7 @@ class TradeStage:
         self.step_index = None
         self.sent = None                  # online: the partner record the console was shown
         self.console_confirmed = False
+        self.cancels = 0                  # by either side: the step of every message until the trade is over
 
     @property
     def offer(self):
@@ -89,7 +90,7 @@ class TradeStage:
         if self.offered or self.partner is not None:
             return []
         self.offered = True
-        return [(0.0, 0, build(KEY_TRADE, KIND_OFFER, 0, self.offer))]
+        return [(0.0, 0, build(KEY_TRADE, KIND_OFFER, self.cancels, self.offer))]
 
     def on_message(self, port, payload):
         """-> [(delay, port, payload), ...] to send in answer to what the joiner sent."""
@@ -120,25 +121,30 @@ class TradeStage:
             out = []
             if not self.offered:
                 self.offered = True
-                out.append((0.0, 0, build(KEY_TRADE, KIND_OFFER, 0, self.offer)))
+                out.append((0.0, 0, build(KEY_TRADE, KIND_OFFER, self.cancels, self.offer)))
             if not self.confirmed:
                 self.confirmed = True
-                out.append((self.confirm_delay, 0, build(KEY_TRADE, KIND_CONFIRM)))
+                out.append((self.confirm_delay, 0, build(KEY_TRADE, KIND_CONFIRM, self.cancels)))
             return out
         if key == KEY_TRADE and kind == KIND_CONFIRM:
             if self.partner is not None and self.joiner_offer is not None:
                 self.console_confirmed = True
                 self.partner.accept()
             return []
-        if key == KEY_TRADE and kind == KIND_CANCEL and self.partner is not None and not self.committed:
-            # 8000040100: the player backed out of the wait (docs/sv.md, The trade).
-            self.partner.withdraw()
-            self.joiner_offer, self.console_confirmed = None, False
+        if key == KEY_TRADE and kind == KIND_CANCEL and not self.committed:
+            # 8000040100: the player backed out. Our confirm is void, and the console drops one whose step is
+            # below the cancels so far (docs/sv.md, A cancel). A body of 0 leaves our offer up.
+            self.cancels += 1
+            self.joiner_offer, self.confirmed, self.console_confirmed = None, False, False
+            if body[:1] not in (b"", b"\0"):
+                self.offered, self.sent = False, None
+            if self.partner is not None:
+                self.partner.withdraw()
             return []
         if key == KEY_TRADE and kind == KIND_COMMIT and not self.committed:
             self.committed = True
             # Sent at once, the commit answer is acknowledged by the transport and never dispatched.
-            return [(0.09, 0, build(KEY_TRADE, KIND_COMMIT)),
+            return [(0.09, 0, build(KEY_TRADE, KIND_COMMIT, self.cancels)),
                     (0.19, 1, table_update(KEY_EXCHANGE, True))]
         if (key == KEY_EXCHANGE and kind == KIND_STEP_OPEN and self.step_index is not None
                 and step == STEPS[self.step_index]):
@@ -171,16 +177,17 @@ class TradeStage:
         out = []
         if self.offered and theirs.offer != self.sent and not self.confirmed:
             # A host-sent cancel is unmeasured on a console (docs/online.md, Unresolved).
-            out.append((0.0, 0, build(KEY_TRADE, KIND_CANCEL, 1, b"\x00")))
+            self.cancels += 1
+            out.append((0.0, 0, build(KEY_TRADE, KIND_CANCEL, self.cancels, b"\x00")))
             self.offered, self.sent = False, None
         # Only once the console's own offer is up: one sent before its trade screen opens is lost.
         if not self.offered and theirs.offer is not None and self.joiner_offer is not None:
             self.offered, self.sent = True, theirs.offer
-            out.append((0.0, 0, build(KEY_TRADE, KIND_OFFER, 0, theirs.offer)))
+            out.append((0.0, 0, build(KEY_TRADE, KIND_OFFER, self.cancels, theirs.offer)))
         if (self.offered and not self.confirmed and self.console_confirmed and theirs.accepted
                 and self.joiner_offer is not None):
             self.confirmed = True
-            out.append((0.0, 0, build(KEY_TRADE, KIND_CONFIRM)))
+            out.append((0.0, 0, build(KEY_TRADE, KIND_CONFIRM, self.cancels)))
         return out
 
 

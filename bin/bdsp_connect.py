@@ -1163,6 +1163,8 @@ async def main_async(args):
                         pathlib.Path(out).write_bytes(st["their_raw"])
                         print(f"[cx]   saved their Pokemon -> {out}")
                     show_done()
+                    if st["hold_scope"] is not None:        # --hold counts from the last trade
+                        st["hold_scope"].deadline = trio.current_time() + args.hold
                     record(rec="security_phase_end", t=now)
                     screen.received("bdsp", st["their_raw"])
                     if rounds:

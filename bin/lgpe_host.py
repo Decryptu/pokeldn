@@ -44,7 +44,7 @@ from pokeldn.lgpe import (APPLICATION_VERSION, COMM_ID_PIKACHU, MAX_PARTICIPANTS
 from pokeldn.lgpe.session import SEARCH_CHANNELS
 from pokeldn.lgpe import local_host, mesh_host
 from pokeldn.lgpe.leave import HostLeaver
-from pokeldn.ldn import hold_after_trade_over, left_after_trade, show_done
+from pokeldn.ldn import hold_after_trade_over, left_after_trade, show_done, time_is_up
 
 HOST_INDEX = 0
 JOINER_INDEX = 1
@@ -307,10 +307,10 @@ def main(argv=None):
                     # Stopping between offer and result makes the console refuse the next trade
                     # for 600 s of play: hold until the exchange is settled or the console has
                     # left. This session's own flag: TRADE_IN_PROGRESS is the process's.
-                    elif time.monotonic() - t0 >= args.seconds and settled:
+                    elif settled and time_is_up(time.monotonic() - t0, args.seconds):
                         if close(f"{args.seconds:.0f}s are up"):
                             break
-                    elif time.monotonic() - t0 >= args.seconds + args.grace:
+                    elif time_is_up(time.monotonic() - t0, args.seconds + args.grace):
                         break
                 if left_after_trade(host.participants):
                     print("[lgh] the console left after the trade; closing")

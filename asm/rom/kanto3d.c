@@ -2105,9 +2105,8 @@ static void visit_screen(struct Visit *v) {
 
 /* Hand a finished page over. */
 static void visit_show(u32 page, u32 rows, u32 angle) {
-    const u32 turn = angle + 0x4000;
-    SHARED->pa = (s16)(sin14(turn + 0x4000) >> 6);
-    SHARED->pb = (s16)(sin14(turn) >> 6);
+    SHARED->pa = (s16)-(sin14(angle) >> 6);                     /* screen to map: up is (cos, sin), right (-sin, cos) */
+    SHARED->pb = (s16)-(sin14(angle + 0x4000) >> 6);
     SHARED->rows = (u8)rows;
     SHARED->dispcnt = (u16)(0x1444 | page << 4);
     SHARED->flip = 1;

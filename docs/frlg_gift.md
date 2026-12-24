@@ -547,7 +547,7 @@ Measured 2026-12-21 on the version before that:
 
 ### Roaming Pokemon
 
-`--roamers` writes `asm/rom/roamers.c` (6.6 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
+`--roamers` writes `asm/rom/roamers.c` (6.8 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
 `asm/resident/roamers-hook.s` and binds Mom's RAM script. Up to six wild Pokemon of the map walk about in its
 grass, caves and water, and random encounters stop. It is gone when the game is closed. One resident hook is
 installed at a time: it replaces Kanto 3D's or the follower's.
@@ -571,6 +571,11 @@ installed at a time: it replaces Kanto 3D's or the follower's.
   keeps them in.
 - The icons have no shiny palette. Each icon colour moves by what the nearest colour of the species' battle palette
   becomes in its shiny one; dark outlines stay.
+- The game draws a reflection with OBJ palette 11 for a sprite on 10 or 11 (`gReflectionEffectPaletteMap`
+  [field_effect_helpers.c]). One on 10 gets its own palette back in OAM each V-blank, or a shiny one is mirrored in the
+  colours of the other.
+- The game moves an object event a frame after it is told to. A tile one has set off for is taken until then: two
+  could choose the same one.
 - In water and tall grass the lowest rows of the sprite are cleared from its tiles, 7 and 5 pixels and never more
   than a third of it. Cave floors hide nothing. They come up and go down the same way.
 - State is at `0x0203FD00` (`struct State`). `tools/frlg/roamers.py` builds the payload; `--addresses` finds each
@@ -587,6 +592,11 @@ Measured 2026-12-22, in mGBA only:
 - Standing still for 150 seconds: 18 others came, staying 36 to 59 seconds, and the shiny one stayed.
 - A SAVE from the menu: the save holds the map's three object events and none of these.
 - Cycling was not tried.
+
+Measured 2026-12-24, in mGBA only, French FireRed, every 8th one made shiny, against the version before:
+
+- Route 1, 40,000 frames, each made to act every few frames: two on one tile 10 times before, never now.
+- Viridian City's pond, 12,000 frames: a reflection in the wrong colours on 9461 frames before, on none now.
 
 On a console, 2026-12-22: retail Switch, French FireRed, classic ESP32 (radio 1.14.0), channel 11, `--roamers`. Both
 blocks verified, hook status 0, Mom bound, 100 s from hosting to that point and 110 s to the close. Played
@@ -734,8 +744,7 @@ except Mom's RAM script (`0x361C` in SaveBlock1), and the older slot and the res
 `--linux` writes Linux 7.4 and a BusyBox 1.38.0 shell to `0x08800000` as `--doom` does, and makes the
 bedroom's PC start it (`pokeldn/frlg/gift/linux_transfer.py`). It asks "Start Linux?"; on YES the script jumps to the program
 there, which never returns. It copies nothing over the game first and needs no soft reset. FireRed or LeafGreen is
-back once the game is closed and opened again; Linux and its files are then gone. In the app it is not offered yet
-(`UNRELEASED`).
+back once the game is closed and opened again; Linux and its files are then gone.
 
 The kernel is built for RISC-V without an MMU (RV32IMA). A program for the Game Boy Advance (`asm/rom/linux`)
 is that processor and its machine:

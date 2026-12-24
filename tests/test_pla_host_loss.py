@@ -280,6 +280,17 @@ def test_each_trade_in_the_session_offers_the_next_record(monkeypatch, capsys, t
     assert f"trade {len(names)} complete, the phase key closed" in run.log
 
 
+class ManyTrades(TwoTrades):
+    count = 30
+
+
+def test_a_long_queue_outlasts_the_time_limit(monkeypatch, capsys):
+    """--seconds counts from the last trade: a player's session closed after about 20, its queue unfinished."""
+    run = run_host(monkeypatch, capsys, ManyTrades, lambda c: len(c.trades) == ManyTrades.count)
+    assert len(run.console.trades) == ManyTrades.count
+    assert run.done_at > SECONDS                    # the trades alone took longer than the limit
+
+
 class BrowsesThenTwoTrades(TwoTrades):
     """Before each offer the player's cursor rests on another Pokemon: a showing (selector 2)."""
 

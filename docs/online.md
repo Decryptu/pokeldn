@@ -122,7 +122,7 @@ afterwards. A fair exchange with no trusted third party is impossible (Pagnia an
 
 - How long a relay keeps an event beyond 24 hours, or one with no expiration.
 - How a console answers a host taking its offer back while it holds it: Sword box command 2 (a
-  hosting Sword on the confirmation screen began leaving 4 s after command 1 then 2), Scarlet kind 4,
-  Z-A `0103`, Brilliant Diamond 0x45 after the console's pick. Let's Go and Legends Arceus hold.
+  hosting Sword on the confirmation screen began leaving 4 s after command 1 then 2), Scarlet kind 4
+  ([its counters](sv.md#the-trade) are read, not measured), Z-A `0103`, Brilliant Diamond 0x45 after the console's pick. Let's Go and Legends Arceus hold.
 - Whether a Z-A takes a pick with no preview, and whether a Legends Arceus takes a second selector 4.
 - How long a retail console waits at the box for the partner, beyond a minute.

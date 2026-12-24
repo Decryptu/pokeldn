@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from pokeldn import pla
+from pokeldn import ldn, pla
 from pokeldn.ldn import pia6, reliable5
 from pokeldn.pla import channel_table, data_exchange, game_channel, joiner, trade_box
 
@@ -135,6 +135,8 @@ def run(monkeypatch, capsys, drop_host=None, drop_joiner=None):
 
     monkeypatch.setattr(pla_host, "IpHostTransport", Loopback)
     monkeypatch.setattr(pla_host, "time", types.SimpleNamespace(time=clock, monotonic=clock))
+    monkeypatch.setattr(ldn, "_time", types.SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(ldn, "_done_at", None)
     monkeypatch.setattr(sys, "argv", [
         "pla_host.py", "--ip-host", "--our-ip", HOST_IP, "--seconds", str(SECONDS), "--print-packets",
         "--session-update", "--sustain", "--clock", "--data-exchange", "--game-channel",

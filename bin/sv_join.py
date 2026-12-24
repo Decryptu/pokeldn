@@ -41,7 +41,7 @@ from pokeldn.ldn import channel_table, game_channel
 from pokeldn.ldn.transport import board_radio, find_ap_phy, cleanup_stale_vifs as cleanup_stale
 from pokeldn.host_support import resolve_keys, needs_root
 from pokeldn import launcher
-from pokeldn.ldn import hold_after_trade_over, show_done, trades_done
+from pokeldn.ldn import hold_after_trade_over, show_done, time_is_up, trades_done
 from pokeldn.app import screen
 
 PROTO_NET = 0x2C
@@ -1022,7 +1022,7 @@ async def run_session(args, keys, host_ip, host_mac, our_ip, our_mac, record):
     while True:
         now = time.time()
         why = None
-        if time.monotonic() - t0 >= args.hold:
+        if time_is_up(time.monotonic() - t0, args.hold):
             why = "hold"
         elif stage is not None and hold_after_trade_over(args.hold_after_trade, stage.done):
             why = "trade"
