@@ -7,6 +7,8 @@
     pad.py hold:B:2               hold B for 2 s
     pad.py stick:L:-1:0:0.5       left stick fully left for 0.5 s
     pad.py --play FILE.pokemacro  load a macro onto the board and start it
+    pad.py --play FILE.json       the same with a Pokemon Automation recording or table
+    pad.py --automation           let Pokemon Automation's Computer Control use the board
     pad.py --stop                 stop the board's macro
     pad.py --status               mounted, macro progress, firmware version
     pad.py --download             reboot the board into the ROM loader to flash it
@@ -31,6 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from pokeldn.app import macros  # noqa: E402
 from pokeldn.pad import macro, service  # noqa: E402
 
 
@@ -89,7 +92,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("steps", nargs="*")
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--play", metavar="FILE", help="load a .pokemacro onto the board and start it")
+    ap.add_argument("--play", metavar="FILE", help="load a .pokemacro or a Pokemon Automation file onto the board and start it")
+    ap.add_argument("--automation", action="store_true",
+                    help="serve Pokemon Automation's Computer Control until Ctrl+C")
     ap.add_argument("--stop", action="store_true", help="stop the board's macro")
     ap.add_argument("--download", action="store_true", help="reboot the board into the ROM loader")
     ap.add_argument("--scan", action="store_true", help="list the Bluetooth LE advertisers in range")
@@ -98,9 +103,14 @@ def main():
     plan = [item for step in args.steps for item in parse(step)]
     if args.make_app:
         return make_app(args.make_app)
-    text = pathlib.Path(args.play).read_text() if args.play else None
-    if text:
-        macro.compile_macro(macro.loads(text))
+    text = None
+    if args.play:
+        try:
+            loaded = macros.read(args.play)
+            macro.compile_macro(loaded)
+        except (OSError, UnicodeDecodeError, macro.MacroError) as e:
+            raise SystemExit(f"{args.play}: {e}")
+        text = loaded.dumps()
     c = client()
     try:
         if args.scan:
@@ -121,7 +131,16 @@ def main():
             time.sleep(secs)
         if plan:
             c.call("send", report=macro.NEUTRAL.hex())
-        if args.status or not (plan or text or args.stop or args.scan):
+        if args.automation:
+            c.call("connect")
+            address = c.call("automation", on=True)["automation"]["address"]
+            print(f"in Computer Control choose TCP: sys-botbase and enter {address}; Ctrl+C stops")
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                c.call("automation", on=False)
+        if args.status or not (plan or text or args.stop or args.scan or args.automation):
             c.call("connect")
             s = c.call("status")["status"]
             print(f"mounted {'yes' if s['mounted'] else 'no'}, writes {s['writes']}, "

@@ -346,7 +346,7 @@ def list_macros() -> list:
         else:
             try:
                 loaded = macros.load(e.path)
-                row["steps"] = len(loaded.steps)
+                row["steps"] = len(loaded.setup) + len(loaded.loop)
             except Exception as exc:  # noqa: BLE001
                 row["error"] = str(exc)
         out.append(row)

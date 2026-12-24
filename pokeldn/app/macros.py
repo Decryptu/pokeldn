@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokeldn.app.paths import MACROS
+from pokeldn.pad import computer_control
 from pokeldn.pad.macro import EXTENSION, Macro, MacroError, loads
 
 
@@ -52,10 +53,15 @@ def load(path: Path) -> Macro:
     return loads(Path(path).read_text(encoding="utf-8"))
 
 
+def read(source) -> Macro:
+    """A `.pokemacro` file or a Pokemon Automation controller file (pokeldn.pad.computer_control)."""
+    text = Path(source).read_text(encoding="utf-8-sig")
+    return computer_control.loads(text, Path(source).stem) or loads(text)
+
+
 def import_file(source: str) -> Path:
     """Copies a shared macro into the library under a free name; refuses a file that does not load."""
-    macro = loads(Path(source).read_text(encoding="utf-8"))
-    return save(macro)
+    return save(read(source))
 
 
 def remove(path: Path) -> None:

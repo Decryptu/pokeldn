@@ -31,6 +31,7 @@ STICK_DIRECTIONS = [("", tr('controller.centre_45c193', 'Centre'), (0.0, 0.0)), 
                     ('RIGHT', tr('controller.right_883361', 'Right'), (1.0, 0.0)), ('DOWNRIGHT', tr('controller.down_right_2ba044', 'Down-right'), (0.71, -0.71)),
                     ('DOWN', tr('controller.down_b86d11', 'Down'), (0.0, -1.0)), ('DOWNLEFT', tr('controller.down_left_92b2bc', 'Down-left'), (-0.71, -0.71)),
                     ('LEFT', tr('controller.left_58eb90', 'Left'), (-1.0, 0.0)), ('UPLEFT', tr('controller.up_left_0e99ce', 'Up-left'), (-0.71, 0.71))]
+EDITOR_ROWS = 200     # steps of one list the editor draws; an imported recording holds thousands
 BLUETOOTH_REFUSED = (tr('controller.macos_refused_bluetooth_to_this_program_the_packaged_ap_130da9', 'macOS refused Bluetooth to this program. The packaged app asks for it; from a source checkout, allow Bluetooth for the terminal in System Settings, Privacy & Security.'))
 
 
@@ -112,7 +113,7 @@ class ControllerView:
             (tr('controller.pane_macros', 'Macros'), "bulletlist", t.panel(ft.Column([
                 t.panel_header(tr('controller.macros_866dcd', 'Macros'),
                                t.icon_button("plus", lambda e: self.new(), tr('controller.new_macro_b9a983', 'New macro')),
-                               t.icon_button("upload", self._import, tr('controller.import_a_pokemacro_file_13a934', 'Import a .pokemacro file')),
+                               t.icon_button("upload", self._import, tr('controller.import_a_pokemacro_file_13a934', 'Import a .pokemacro file, or a Pokémon Automation recording or table (.json)')),
                                t.icon_button("folder", lambda e: open_folder(str(macros.library())),
                                              tr('controller.open_the_macros_folder_10afa1', 'Open the macros folder'))),
                 t.fade(self.list),
@@ -163,7 +164,7 @@ class ControllerView:
                     time.sleep(1)
             self.client.call("connect")
             reply = self.client.call("status")
-            self.board = {**reply.get("status", {}), "link": reply.get("link", "")}
+            self.board = board_of(reply)
             self.state = tr('controller.connected_229655', 'Connected')
         except (OSError, service.ServiceError) as error:
             self._drop()
@@ -229,8 +230,7 @@ class ControllerView:
                 if reply is not None and not reply.get("connected"):
                     self._reconnect()
                 elif reply is not None:
-                    board = ({**reply.get("status", {}), "link": reply.get("link", "")}
-                             if reply.get("connected") else {})
+                    board = board_of(reply)
                     if board != self.board:
                         if self.board.get("playing") and not board.get("playing"):
                             self.note.value = ""
@@ -335,7 +335,7 @@ class ControllerView:
             self.path = macros.save(self.macro, self.path)
 
     async def _import(self, e) -> None:
-        files = await self.app.picker.pick_files(allowed_extensions=[m.EXTENSION[1:]],
+        files = await self.app.picker.pick_files(allowed_extensions=[m.EXTENSION[1:], "json"],
                                                  file_type=ft.FilePickerFileType.CUSTOM, allow_multiple=True)
         last = None
         for f in files or []:
@@ -435,6 +435,8 @@ class ControllerView:
             body.append(t.text(self.error, 12, t.RED))
         if not connected and not lost:
             body += self.guidance()
+        if connected:
+            body.append(self.automation(board.get("automation") or {}))
         if board.get("playing"):
             body.append(ft.Row([
                 t.badge(tr('controller.macro_running_loop_step_of_ad7131', 'Macro running: loop {value0}, step {value1} of {value2}', value0=board.get('loops_done', 0) + 1, value1=board.get('index', 0) + 1, value2=board.get('count', 0)), t.BLUE, "play"),
@@ -448,6 +450,30 @@ class ControllerView:
                 self.footer.update()
             except RuntimeError:
                 pass
+
+    def automation(self, state: dict) -> ft.Control:
+        """Pokémon Automation's Computer Control pressing the board's buttons (pokeldn.pad.sysbot)."""
+        on = bool(state.get("on"))
+        rows = [ft.Row([t.switch(on, self._automation),
+                        t.text(tr('controller.automation_switch', 'Let Pokémon Automation use the board'), 13, t.SOFT)],
+                       spacing=6, tight=True)]
+        if on:
+            rows.append(t.text(
+                tr('controller.automation_connected', 'Computer Control is connected.') if state.get("client") else
+                tr('controller.automation_address', 'In Computer Control, choose the controller "TCP: sys-botbase" and enter {value0}', value0=state.get("address", "")),
+                12, t.MUTED, selectable=True))
+        return ft.Column(rows, spacing=4, tight=True)
+
+    def _automation(self, e) -> None:
+        on = e.control.value
+
+        def run():
+            reply = self._call("automation", on=on)
+            if reply:
+                self.error = ""
+                self.board = {**self.board, "automation": reply["automation"]}
+            self.app.ui(self.render_status)
+        threading.Thread(target=run, daemon=True).start()
 
     def where(self, board: dict) -> ft.Control:
         """Where the board is plugged in. `mounted` says only that some USB host configured it: this
@@ -627,7 +653,13 @@ class ControllerView:
 
     def _steps(self, steps: list, depth: int) -> list[ft.Control]:
         rows = []
+        hidden = range(EDITOR_ROWS // 2, len(steps) - EDITOR_ROWS // 2) if len(steps) > EDITOR_ROWS else range(0)
         for i, step in enumerate(steps):
+            if i in hidden:
+                if i == hidden.start:
+                    rows.append(ft.Container(t.text(tr('controller.steps_hidden', '{value0} more steps', value0=len(hidden)), 12, t.FAINT),
+                                             padding=ft.Padding(8 + 14 * depth, 2, 0, 2)))
+                continue
             icon = "clock" if "wait" in step else "repeat" if "repeat" in step else "gamepad"
             label = describe(step, self.macro)
             if step.get("note"):
@@ -783,6 +815,13 @@ class ControllerView:
             self.note.update()
         except RuntimeError:
             pass
+
+
+def board_of(reply: dict) -> dict:
+    """What the page shows of a status reply; empty without a board."""
+    if not reply.get("connected"):
+        return {}
+    return {**reply.get("status", {}), "link": reply.get("link", ""), "automation": reply.get("automation", {})}
 
 
 def direction_of_key(key: str) -> tuple:

@@ -479,6 +479,8 @@ answers or Stop looking.
 | Record into the macro | each press becomes a step with hold time and pause |
 | macro editor | buttons, sticks, waits, nested repeats; Run once and Loop parts |
 | Play on the board | the board plays the macro on its own clock |
+| Let Pokémon Automation use the board | Computer Control's programs press the board's buttons ([Pokemon Automation](hardware_pad.md#pokemon-automation)) |
+| Import | `.pokemacro` files, and Pokémon Automation recordings and tables (`.json`) |
 
 Macros are `.pokemacro` files in `Documents/pokeldn/Macros`
 ([Controller board, Macros](hardware_pad.md#macros)). The page talks to `pokeldn.pad.service` on

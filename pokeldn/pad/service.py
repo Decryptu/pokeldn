@@ -3,7 +3,7 @@
 process that opens Bluetooth without NSBluetoothAlwaysUsageDescription, and only this one dies.
 
 One JSON object per line each way. Requests: status, connect, send {report}, tap {report, ms},
-play {macro}, stop, download, scan, disconnect, quit.
+play {macro}, stop, automation {on}, download, scan, disconnect, quit.
 """
 import argparse
 import asyncio
@@ -14,7 +14,7 @@ import socket
 import sys
 import threading
 
-from pokeldn.pad import macro
+from pokeldn.pad import macro, sysbot
 from pokeldn.pad.link import Pad
 from pokeldn.pad.serial_link import SerialPad, candidates
 
@@ -24,6 +24,7 @@ PORT = 47800
 SECONDS = {"status": 5, "play": 120, "scan": 20, "tap": 40}
 SECONDS_DEFAULT = 40
 REPLY_SECONDS = 150    # the app's wait, longer than any request above
+MAX_REQUEST = 16 << 20  # one JSON line; asyncio's 64 KiB default ended the link on a long macro's play
 
 
 def _code() -> str:
@@ -33,7 +34,7 @@ def _code() -> str:
         return hashlib.sha256(__version__.encode()).hexdigest()[:16]
     from pokeldn.pad import link, serial_link
     digest = hashlib.sha256()
-    for module in (link, serial_link, macro):
+    for module in (link, serial_link, macro, sysbot):
         with open(module.__file__, "rb") as f:
             digest.update(f.read())
     with open(__file__, "rb") as f:
@@ -62,6 +63,25 @@ class Service:
         self.pad = None
         self.lock = asyncio.Lock()
         self.taps = 0
+        self.automation = sysbot.Server(self._automation_ready, self._automation_send,
+                                        self._automation_takeover, self.drop)
+
+    async def _automation_ready(self):
+        async with asyncio.timeout(SECONDS_DEFAULT), self.lock:
+            await self.ensure()
+
+    def _linked(self):
+        # Never reconnects: the presses in between are lost, and the program sending them must stop.
+        if self.pad is None or not self.pad.connected:
+            raise ConnectionError("the controller board was lost")
+        return self.pad
+
+    async def _automation_send(self, report: bytes):
+        self.taps += 1      # a pending tap must not release this report
+        await self._linked().send(report)
+
+    async def _automation_takeover(self):
+        await self._linked().stop()
 
     async def ensure(self):
         if self.pad is None or not self.pad.connected:
@@ -77,7 +97,8 @@ class Service:
         mine = self.taps
         try:
             async with asyncio.timeout(SECONDS["tap"]):
-                pad = await self.ensure()
+                async with self.lock:     # two taps with no link opened two
+                    pad = await self.ensure()
                 await pad.send(report)
                 await asyncio.sleep(ms / 1000)
                 if mine == self.taps:    # a later tap took over the report; it releases it
@@ -95,9 +116,21 @@ class Service:
         op = req.get("op")
         if op == "status":
             if self.pad is None or not self.pad.connected:
-                return {"ok": True, "connected": False, "code": CODE}
+                return {"ok": True, "connected": False, "code": CODE, "automation": self.automation.state()}
             s = await self.pad.status()
-            return {"ok": True, "connected": True, "status": s.__dict__, "link": self.link(), "code": CODE}
+            return {"ok": True, "connected": True, "status": s.__dict__, "link": self.link(), "code": CODE,
+                    "automation": self.automation.state()}
+        if op == "automation":
+            if not req.get("on"):
+                await self.automation.stop()
+            else:
+                try:
+                    await self.automation.start(int(req.get("port", sysbot.PORT)))
+                except OSError as error:
+                    return {"ok": False, "error": f"the Pokémon Automation port is not free: {error}"}
+            return {"ok": True, "automation": self.automation.state()}
+        if op in ("quit", "disconnect", "download"):
+            await self.automation.stop()
         if op == "quit":
             if self.pad is not None:
                 await self.pad.close()
@@ -126,6 +159,9 @@ class Service:
                 await pad.send(bytes.fromhex(req["report"]))
             elif op == "play":
                 program = macro.compile_macro(macro.loads(req["macro"]))
+                if self.automation.busy:
+                    return {"ok": False, "error": "a Pokémon Automation program is using the board; stop it first"}
+                self.automation.owned = False
                 await pad.load(program)
                 await pad.play()
                 return {"ok": True, "entries": len(program.entries), "setup_ms": program.setup_ms,
@@ -174,7 +210,7 @@ async def serve(port: int = PORT, serial_port: str = ""):
     from pokeldn.app import runner
     runner.at_app_close(lambda: os._exit(0))
     service = Service(serial_port)
-    server = await asyncio.start_server(service.client, "127.0.0.1", port)
+    server = await asyncio.start_server(service.client, "127.0.0.1", port, limit=MAX_REQUEST)
     print(f"[pad] listening on 127.0.0.1:{port}", flush=True)
     async with server:
         await server.serve_forever()

@@ -121,6 +121,36 @@ The compiler expands repeats, joins neighbouring entries that hold the same repo
 over 65535 ms. A macro that expands past 8192 entries is refused. `after: 0` between two equal presses
 holds them as one. A file whose `version` is newer than the reader's is refused.
 
+## Pokemon Automation
+
+[Pokémon Automation](https://github.com/PokemonAutomation)'s Computer Control watches a capture card and
+presses buttons. The controller board serves it in two ways.
+
+**Its programs on the board.** `pokeldn.pad.sysbot` answers as a sys-botbase 3 controller on
+`127.0.0.1:6000`. The Control page's "Let Pokémon Automation use the board" or `pad.py --automation` starts
+it; in Computer Control, choose the controller `TCP: sys-botbase` and enter that address. It listens on
+this computer only and takes one connection at a time.
+
+| line, ended by CR LF | what the board does |
+|---|---|
+| `getVersion` | answers a version starting `3.`, which Computer Control requires |
+| `ping N` | answers `ping N` |
+| `cqControllerState HEX` | queues a state: sequence number, milliseconds and libnx button bits (u64 each), then left x, y, right x, y (s16, up positive), little-endian |
+| `cqCancel`, `detachController` | empties the queue and releases every button |
+| `cqReplaceOnNext` | the next state replaces the queue with no release in between |
+| any other | ignored; no console memory is read, so a program that needs it does not work |
+
+A state is held for its time and answered with `cqCommandFinished N` once the next one is sent. The host
+keeps the schedule, not the board: a press starts when its report arrives, up to one Bluetooth interval
+(15 to 30 ms) off. Computer Control assumes 0 ms for this controller; its "Wired Controller Timing
+Variation" setting widens the presses. The first command stops a macro the board plays, and a macro is
+refused while commands are queued. When the board is lost the connection closes, so the program stops.
+
+**Its files as macros.** `pokeldn.pad.computer_control` imports a recording ("Record Keyboard
+Controller"), a saved controller table and a saved turbo macro table, all `.json`, for the controller
+`NS1: Pro Controller`. Neighbouring rows stay joined, so the timing is the file's. Joy-Con files, and the
+buttons `GL`, `GR`, `C`, `SL` and `SR`, are refused.
+
 ## The host side
 
 On macOS, when the board loses power with a link open (unplugged from the Switch), CoreBluetooth
@@ -133,6 +163,7 @@ waiting after 150 s.
     ./.venv/bin/python tools/switch/pad.py HOME wait:1 'RIGHT*3' A
     ./.venv/bin/python tools/switch/pad.py hold:B:2 stick:L:-1:0:0.5
     ./.venv/bin/python tools/switch/pad.py --play soft_reset.pokemacro
+    ./.venv/bin/python tools/switch/pad.py --automation
     ./.venv/bin/python tools/switch/pad.py --stop --status
 
 macOS aborts a process that opens Bluetooth when its responsible app declares no
