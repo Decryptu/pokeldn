@@ -1103,12 +1103,14 @@ condition is `0x69 (c, 0)`, `0x30 (c, 0, value, A)`; one with an item behind it 
 
 - Sleep and freeze are asked before a flinch, then come Truant, Taunt and its kin, confusion, attraction and
   paralysis. A sleeping battler that was made to flinch only says that it is asleep.
-- A protection's run is `0x35`'s count, and a protection done or stopped leaves a mark that the last move was one. One held
-  back by Taunt and its kin leaves none, and another move that is stopped does not clear the mark.
-  A stopped protection shows `0x35 (A, 3, 0)` before its `0x52`, or after it for a flinch. A battler stopped on its
-  way to any other move shows it after the `0x52` when the count is not 0, the boss only when the mark is up too. A
-  player's other move that goes through opens with it when the count is not 0; the boss's needs the mark as well.
-  Quick Guard and Wide Guard go on counting and never open it; a Quick Guard already up is no protection done.
+- A protection's run is `0x35`'s count, and a mark says that the last move was one. Protect and its kin open with
+  `0x35 (A, 3, 0)` when the mark is not up. A stopped protection shows it before its `0x52`, or after it for a flinch.
+  Another move that is stopped shows it after the `0x52` when a player's count is not 0; the boss's shows nothing.
+  A player's other move that goes through opens with it when the count is not 0; the boss's needs the mark as well.
+  A stop leaves a player's mark as it was and puts the boss's up. A battler that knocks itself out shows none of this.
+- Quick Guard and Wide Guard go on counting, put the mark up even when the guard is up already, and never open the run, but
+  one that fails as the round's last action shows `0x35 (A, 3, 0)` when the mark is not up or the count is 0. The boss's
+  shows nothing when it is stopped.
 - Encore ends at the turn's end when its move has no PP left (`0x15`, message 187). A move asked for while the
   encored move has no PP fails with 567, or 578 when it has none itself.
 - Quick Claw's 20% is rolled once, kept through the round's sorts and cleared at the round's last event.
@@ -1116,6 +1118,18 @@ condition is `0x69 (c, 0)`, `0x30 (c, 0, value, A)`; one with an item behind it 
 - Sketch copies a move its target was stopped from using.
 - Topsy-Turvy: `0x0e (T, each stage + 6, 0)` and message 370. Throat Chop's message comes ahead of Taunt's.
 - A spread status move that Magic Bounce returns runs its copy after the move's own `0x5b`s, before its `0x1e`.
+- An ally hidden by Fly, Dig and kin: Howl, Life Dew, Jungle Healing and Magnetic Flux say message 73 about it ahead of
+  everything and pass it by; Coaching passes it by without a word; Helping Hand reaches it. Guard Split and Power Split are
+  refused before the hidden target is looked at.
+- A charged move that an ability refuses (Storm Drain, Earth Eater, Sap Sipper) ends its charge first: `0x15 (A, 27)`, and
+  `0x1f` when it hid, ahead of the zero groups; `0x8c (A, 0)` stays ahead of the two `0x5b`.
+- A move that does not run shows, in `0x1d`, the type its user's ability gives it, a status move too.
+- A drain (`0xa7 (b, 51)`, `0x03`, `0x9a`, message 290) comes after what keeps its target standing: Endure, Sturdy, a Focus
+  Sash or a Focus Band.
+- Rattled answers after the stats the hit lowers, and not at all when the hit knocks its holder out.
+- A Thunder Wave that Magic Bounce sends back at an Electric type keeps its `0x52 (T, 3)` ahead of `0x5c`.
+- Foul Play leaves out the Attack stages of a target with Unaware.
+- Seed Sower's `0xc8` comes ahead of what the new terrain ends or starts: Quark Drive, then the seeds.
 - Yawn fails like a sleep would: Sweet Veil 373, Flower Veil 371, a sleep-proof ability, Leaf Guard in the sun or Minior's
   Meteor form 72, each in the holder's activation.
 - No Guard, on either side, reaches a target hidden by Fly, Dig and kin.
@@ -1266,7 +1280,8 @@ Booster Energy at the battle's start waits for every switch-in ability, so its s
 change of weather sets off Protosynthesis's inside that weather's own activation. Several go in speed order, tied ones
 by id with no draw. A faint ends the boost; a raid action that suppresses the players' abilities only stills it until the
 turn's end, with nothing shown either way. Imposter and Transform copy their target's gender with the rest. The first of the start's
-speed sorts takes a Slow Start holder at its full Speed. Imposter copying Unnerve announces it.
+speed sorts takes a Slow Start holder at its full Speed. Imposter copying Unnerve announces it. A holder of
+Imposter or Trace that a move gives another ability shows that ability's entry and not its first one again.
 
 Black Sludge heals after Leftovers in the same pass; the orbs act after every other turn-end effect (messages 81 and 87).
 
@@ -1417,7 +1432,7 @@ events, then ends with `0x2b (0)`:
 | Frisk (119) | the activation around `0xcb (0, 146, id, target, item)` per foe holding an item |
 | Unnerve (127) | `0x25 (id)`, `0xc7 (id, 127)`, `0xca (id, 679, side, 0xffff0000)`, `0xc8 (id)`, before every other event; `side` is 1 for a player's Unnerve, 0 for the boss's |
 | Anticipation (107) | the activation around `0xcb (id, 145, id)` when a foe knows a damaging move super effective on it or a one-hit KO move |
-| Trace (36) | `0x25 (id)`, `0xc7 (id, A)`, `0x89 (id, 36, A)`, `0xcb (id, 128, S, A)`, `0x5f (id)`, `0x24 (id, A)`, `0x5e (id, A)`, `0xc8 (id)` twice, copying ability A from S: a player's Trace copies the boss, the boss's copies the player that `below(n)` picks among those with an ability it can take. With nothing to take it shows nothing and waits: it copies right after the `0xc8` of the Imposter or Trace that gives a foe one. A Trace that Imposter copied copies in turn |
+| Trace (36) | `0x25 (id)`, `0xc7 (id, A)`, `0x89 (id, 36, A)`, `0xcb (id, 128, S, A)`, `0x5f (id)`, `0x24 (id, A)`, `0x5e (id, A)`, `0xc8 (id)` twice, copying ability A from S: a player's Trace copies the boss, the boss's copies the player that `below(n)` picks among those with an ability it can take. With nothing to take it shows nothing and waits: it copies right after the `0xc8` of the Imposter or Trace that gives a foe one. A Trace that Imposter copied copies in turn. Several waiting ones go in Speed order as it stands then, tied ones in the order of their arrival Speed, then id; behind a foe's Imposter, those at least as fast as the foe's new Speed copy before its ability acts and the others after. Under its holder's Ability Shield it draws as usual and shows `0x25 (id)`, `0xc7 (id, A)`, message 1015 and `0xc8 (id)`, and shows them again for each foe that gets an ability; one that Imposter copied shows them once more when the foe's Trace is done |
 | Shields Down (197) | none for Minior in a Meteor form (forms 0 to 6) above half HP; a Core form (7 to 13) shows `0x25`, `0xc7`, `0x57 (id, form − 7, 0)`, `0xac (id)`, `0xca (id, 842)`, `0xc8` |
 | Air Balloon (541) held | `0xcb (id, 137, id)`, after the battler's ability |
 
