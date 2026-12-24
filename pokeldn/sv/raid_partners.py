@@ -224,7 +224,7 @@ def seed_for(stage, wanted=(), entropy=os.urandom):
             return seed
 
 
-# The species' own Tera type where an entry leaves it to the per-species table 0xe78418 reads
+# The species' own Tera type where an entry leaves it to the species
 # (docs/sv_raid.md, Partners): Dragon for Haxorus, Ground for Clodsire.
 DEFAULT_TERA = {612: 15, 980: 4}
 

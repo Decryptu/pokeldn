@@ -603,10 +603,11 @@ class RaidGuestConsole:
             return
         if raid.state_of(body) == raid.STATE_START and self.once("start"):
             self.send_data(0.4, 0x80, 0, raid.state(4, raid.STATE_STARTED), compressed=True)
-        if rm["flags"] == raid.FRAGMENT_END_ZLIB and self.once("load"):
+        if rm["flags"] == raid.FRAGMENT_END_ZLIB and self.once("load"):          # the bootstrap's second half
             self.send_data(1.0, 0x80, 0, raid.message(raid.KEY_LOAD, 0x6E, 0, 5, bytes(4)))
             self.send_data(3.0, 0x80, 0, raid.message(raid.KEY_LOAD, 0x73, 0, 6, bytes(4)))
         if body[:4] == raid.BATTLE and self.once("battle"):
+            self.battle_up = self.clock.now + 2.0
             self.send_data(2.0, 0x80, 0, raid.message(raid.KEY_BATTLE, 0x93, 1, 7, bytes(4)))
 
     def tick(self):
@@ -1087,15 +1088,23 @@ class ServedBattleConsole(RaidGuestConsole):
     def __init__(self, clock, boot):
         super().__init__(clock)
         self.battle = []                        # (x, message) received in the battle
+        self.whole = b""
         self.boot = boot
 
     def answer_data(self, protocol, port, rm, body):
         super().answer_data(protocol, port, rm, body)
         if (protocol, port) != (0x80, 0):
             return
-        framed = raid_battle.unframe(body)
+        assert len(body) <= raid.FRAGMENT                # a console never takes a longer one
+        if rm["flags"] & raid.FRAGMENT_START == raid.FRAGMENT_START:
+            self.whole = b""
+        self.whole += body
+        if not rm["flags"] & raid.reliable5.FLAG_MESSAGE_END:
+            return
+        framed = raid_battle.unframe(self.whole)
         if framed is None:
             return
+        assert self.clock.now >= self.battle_up         # a console still loading drops a battle frame
         x, _, msg = framed
         self.battle.append((x, msg))
         if x != raid_battle.SERVER:
@@ -1122,8 +1131,9 @@ class ScriptedServer:
         self.t, self.queued, self.got = 0.0, {s: [] for s in range(5)}, {}
 
     def _send(self, kind):
+        body = bytes(range(256)) * 80 if kind == 0x25 else b""          # as long as a round's
         for slot in range(5):
-            self.queued[slot].append(bytes([kind]) + bytes(0x17) + bytes([5, slot]) + bytes(6))
+            self.queued[slot].append(bytes([kind]) + bytes(0x17) + bytes([5, slot]) + bytes(6) + body)
 
     def start(self, now):
         self.t = now
@@ -1159,8 +1169,36 @@ def test_a_console_fights_the_battle_we_serve(monkeypatch, tmp_path, capsys):
     finally:
         plugins._battle_servers.clear()
     console = made[0]
+    assert [len(m) for x, m in console.battle if x == raid_battle.SERVER and m[0] == 0x25] == [32 + 256 * 80]
     kinds = [m[0] for x, m in console.battle if x == raid_battle.SERVER]
     assert kinds == [0x01, 0x05, *ScriptedServer.END]
     assert not [r for r in console.seen if r["protocol"] == 0x98 and r["data"][0] == 7]   # no handover
     out = capsys.readouterr().out
     assert "serving the raid battle with scripted" in out and "the served battle is over" in out
+
+
+def test_a_raid_host_needs_no_station_flags():
+    """`--raid-seed` alone hosts what a console's raid search finds, as the app's preset does; a flag given wins."""
+    ap = sv_host.build_parser()
+    alone = ap.parse_args([*raid.HOST_FLAGS, "--raid-seed", "1"])
+    assert (alone.scene_id, alone.max_participants, alone.code, alone.net_stations) == (7, 4, "4970", 4)
+    assert ap.parse_args([*raid.HOST_FLAGS, "--code", "1234"]).code == "1234"
+
+
+def test_a_resend_waits_for_the_consoles_window():
+    """With 39 missing a console takes 40 to 134: nothing past them is sent again until 39 is acknowledged."""
+    window = raid.reliable5.SendWindow(0.5, raid.RECEIVE_SLOTS)
+    for seq in range(39, 200):
+        window.sent("a", seq, None, 0.0)
+    assert [seq for _, seq, _ in window.due(1.0)] == list(range(39, 135))
+    window.acked("a", 100)
+    assert [seq for _, seq, _ in window.due(2.0)] == list(range(100, 196))
+
+
+def test_a_message_is_split_by_its_own_length():
+    raw = bytes(1395) + bytes(range(256)) * 5 + bytes(1395)
+    parts = raid.fragments(raw)
+    plain = [streams.decompress(p) if f & raid.reliable5.FLAG_ZLIB else p for f, p in parts]
+    assert b"".join(plain) == raw and max(map(len, plain)) == raid.FRAGMENT
+    assert [f & 6 for f, _ in parts] == [2, 0, 4]
+    assert raid.fragments(b"abc") == [(raid.COMPLETE, b"abc")]

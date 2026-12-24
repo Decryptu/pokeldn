@@ -47,7 +47,8 @@ COMPLETE_ZLIB = COMPLETE | reliable5.FLAG_ZLIB
 FIRST = COMPLETE_ZLIB | reliable5.FLAG_IS_INITIALIZED
 FRAGMENT_START = reliable5.FLAG_APPLICATION_DATA | reliable5.FLAG_MESSAGE_START
 FRAGMENT_END_ZLIB = reliable5.FLAG_APPLICATION_DATA | reliable5.FLAG_MESSAGE_END | reliable5.FLAG_ZLIB
-BOOTSTRAP_FRAGMENT = 1395         # where a retail host split its 0x012f message
+FRAGMENT = 1395                   # where a retail host split its 0x012f message
+RECEIVE_SLOTS = 96                # Scarlet 4.0.0 with 39 missing took 40 to 134 and refused 135 on
 
 # The battle bootstrap: four participants, the boss, the RaidPoint [0xe327fc].
 PARTICIPANTS = 4
@@ -57,6 +58,13 @@ POINT_SIZE = 0x3E8
 POINT_NAME = "RaidPoint_POKELDN_0"
 POINT_REWARDS = 0x0E4             # rows of item, quantity, rare, subject
 POINT_SUMMARY = 0x3B8
+# What a raid host's station needs beside the raid itself: a console's search finds nothing without the
+# scene, the four seats and the Link Code (docs/sv_raid.md, Joining).
+HOST_FLAGS = ("--scene-id", "7", "--max-participants", "4", "--code", "4970",
+              "--scarlet-response", "--session-flags", "0", "--session-packet-id", "1",
+              "--no-session-ack", "--join-seq", "0", "--update-seq", "0", "--update-delay", "0.02",
+              "--rtt-probe", "--clock", "--net-stations", "4", "--record-delay", "0.1",
+              "--record-spacing", "0.003", "--host-player-id", "00000000000000010000000000000000")
 REWARD_ROWS = (POINT_SUMMARY - POINT_REWARDS) // 16           # 45
 SUBJECT_ALL = 0                   # the table's SubjectType: 0 everyone, 1 host, 2 guests, 3 once
 POINT_PARTNERS = 0x3D8            # the partner seed, u64, then the host's unlock stage, u32
@@ -216,6 +224,20 @@ def bootstrap_message(plain, counter=FIRST_COUNTER + 10):
         raise ValueError(f"a bootstrap is {BOOTSTRAP_SIZE} bytes, not {len(plain)}")
     return message(KEY_LOBBY, KIND_BOOTSTRAP, 1, counter, lz4.compress(plain),
                    compression=COMPRESSION_LZ4, size=len(plain))
+
+
+def fragments(raw):
+    """-> [(flags, payload)] a message's reliable bodies: 1395 of its own bytes each, deflated alone where that
+    is shorter. A console discards a body inflating to more, without a word (docs/sv_raid.md, Serving the battle)."""
+    pieces = [raw[i:i + FRAGMENT] for i in range(0, len(raw), FRAGMENT)] or [raw]
+    out = []
+    for i, piece in enumerate(pieces):
+        packed = streams.compress(piece)
+        flags = reliable5.FLAG_APPLICATION_DATA
+        flags |= reliable5.FLAG_MESSAGE_START if i == 0 else 0
+        flags |= reliable5.FLAG_MESSAGE_END if i == len(pieces) - 1 else 0
+        out.append((flags | reliable5.FLAG_ZLIB, packed) if len(packed) < len(piece) else (flags, piece))
+    return out
 
 
 class RaidGroup:
@@ -466,14 +488,8 @@ class RaidHost:
             self.left = True                    # the battle is over; the consoles need no host
         out = []
         for raw in frames:
-            packed = streams.compress(raw)
-            if len(packed) <= BOOTSTRAP_FRAGMENT:
-                parts = [(COMPLETE_ZLIB, packed)]
-            else:
-                parts = [(FRAGMENT_START, raw[:BOOTSTRAP_FRAGMENT]),
-                         (FRAGMENT_END_ZLIB, streams.compress(raw[BOOTSTRAP_FRAGMENT:]))]
             first = None
-            for flags, payload in parts:
+            for flags, payload in fragments(raw):
                 seq = len(self.sent) + 1
                 first = first or seq
                 out.append(("app", seq, flags, first, payload))
@@ -536,10 +552,10 @@ class RaidHost:
                 return None
             self.whole = bootstrap_message(self.group.bootstrap(), self._count())
             self.group.prepare_battle()
-            cut = min(BOOTSTRAP_FRAGMENT, len(self.whole) - 1)
+            cut = min(FRAGMENT, len(self.whole) - 1)
             return "boot1", FRAGMENT_START, self.whole[:cut], None
         if "boot2" not in self.steps:
-            cut = min(BOOTSTRAP_FRAGMENT, len(self.whole) - 1)
+            cut = min(FRAGMENT, len(self.whole) - 1)
             return "boot2", FRAGMENT_END_ZLIB, streams.compress(self.whole[cut:]), self.steps["boot1"]
         if "loaded" not in self.steps:
             if not self._passed("loading", "loaded", now=now):
@@ -570,7 +586,8 @@ class RaidHost:
         if self.gone_at is not None:
             return []
         if self.group.serving and "battle" in self.steps:
-            return self._serve(now)
+            # A console still loading its battle drops the frames (docs/sv_raid.md, Serving the battle).
+            return self._serve(now) if self._passed("battle", now=now) else []
         if self.group.serve is not None and "battle" in self.steps and self.done_at is None:
             self.done_at = now                  # a failed served battle: hand the network over
         if "start" in self.steps and self.group.due(now):

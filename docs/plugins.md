@@ -310,6 +310,7 @@ bootstrap bytes and the two partners' 0x158-byte records.
 | `t` | the server clock, seconds |
 | `receive(slot, message)` | a 32-byte header plus body from `slot` |
 | `sent(slot)` | messages queued for `slot` since the last call |
+| `choose(slot)` | optional (1.15): `(move, position, boss_move, boss_position)` for a player slot the host plays; without it, that Pokemon and the boss use their first moves on each other |
 
 Slots: 0 the program's Pokemon, 1 the boss, 2 the console, 3 and 4 the partners. An exception stops
 serving and the console fights its own battle.
@@ -471,6 +472,7 @@ major still served is listed in `DEPRECATED` with its last release; one dropped 
 | 1.12 | a `Tool`'s `activity` and `variant` ([A tool's row](#a-tools-row-112)) |
 | 1.13 | `run_launcher`, `pokeldn.switch.cartridge.read`, the ROM flags of `bin/frlg_mg_host.py` ([Running a launcher](#running-a-launcher-113)) |
 | 1.14 | `add_firmware` ([A board firmware](#a-board-firmware-114)) |
+| 1.15 | a battle server's `choose` ([A battle server](#a-battle-server)) |
 
 ## The API, version 1
 

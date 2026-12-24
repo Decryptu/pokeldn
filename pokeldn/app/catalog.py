@@ -7,7 +7,7 @@ from pokeldn.app.i18n import t as tr
 from dataclasses import dataclass, replace
 
 from pokeldn.sv.circle import BP_MAX
-from pokeldn.sv.raid import REWARD_ROWS
+from pokeldn.sv.raid import HOST_FLAGS as SV_RAID_FLAGS, REWARD_ROWS
 from pokeldn.swsh.raid import REWARD_SLOTS as SWSH_REWARD_ROWS
 from pokeldn.swsh import lair as swsh_lair
 
@@ -675,11 +675,7 @@ SV = Game("sv", tr('catalog.scarlet_violet_504657', 'Scarlet & Violet'), tr('cat
                 requires="--raid-event",
                 help=tr('catalog.offer_a_boss_the_event_lets_a_save_catch_once_as_a_norm_0ebdc3', 'Offer a boss the event lets a save catch once as a normal catch, under a record number no save has caught. The Raid event card sets it.')),
           host_seconds("600")),
-         fixed=("--channel", "1", "--scene-id", "7", "--max-participants", "4", "--code", "4970",
-                "--scarlet-response", "--session-flags", "0", "--session-packet-id", "1",
-                "--no-session-ack", "--join-seq", "0", "--update-seq", "0", "--update-delay", "0.02",
-                "--rtt-probe", "--clock", "--net-stations", "4", "--record-delay", "0.1",
-                "--record-spacing", "0.003", "--host-player-id", "00000000000000010000000000000000",
+         fixed=("--channel", "1", *SV_RAID_FLAGS,
                 "--host-player-name", "{ot}", "--trainer-name", "{ot}"),
          doc="sv_raid.md",
          activity="tera-raid", variant=(("role", "host"),)),

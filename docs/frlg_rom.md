@@ -252,8 +252,7 @@ map change, a battle and a PC box, and a soft reset (A+B+START+SELECT) clears it
 
 `ReloadSave` (`0x0807D3CC` on the French FireRed) clears EWRAM without a boot: `RegisterRamReset(RESET_EWRAM)`, then
 the save is loaded and the game goes on. `RfuReloadSave` and `ReloadSave` run after a link that failed. `gIntrTable` is
-in IWRAM and stays, so a V-blank hook in EWRAM is then a jump into zeros and the game freezes. Hooks ran from
-0x0203FC00 up to 0.73.0; every one of them froze in mGBA, warping into the Union Room (0.4) with no link. They now live in
+in IWRAM and stays, so a V-blank hook in EWRAM is then a jump into zeros and the game freezes, as when warping into the Union Room (0.4) with no link. Hooks live in
 
     0x03002B00 .. 0x03002F00    1024 bytes, native_script.RESIDENT_BASE..RESIDENT_END
 
@@ -263,11 +262,8 @@ it and nothing uses the rest: no code literal of the 12 cartridges points there,
 after 500 random key presses on each, and after a failed link on French FireRed. It holds ROM bytes after a boot, not
 zeros, so only code goes there; a hook's data stays in EWRAM and starts again from zero after a failed link.
 
-Seen in mGBA after the change, same warp: each hook of `RESIDENT_HOOKS`, `turbo-lite+noclip+noencounter`, and the 14 hook
-cards of the GB-Link Team go on at the save's position on French FireRed, and `noencounter` on the 12 cartridges. Turbo
-still speeds the game up, the follower still walks, no encounters stay off. Kanto 3D still opens and the roaming Pokemon still come out.
-mGBA, which has no wireless adapter, runs the main loop at about a ninth of its speed after this warp, hook or not. A hook card with a menu is off until Mom
-turns it on again. Not run on a console. A boost saved by 0.73.0 or older keeps its old address until it is sent again.
+Every hook of `RESIDENT_HOOKS`, and the 14 hook cards of the GB-Link Team, goes on working after this warp (in mGBA). mGBA, which has no wireless adapter, runs the main loop at about a ninth of its speed after this warp, hook or not. A hook card with a menu is off until Mom
+turns it on again. A boost saved by 0.73.0 or older keeps its old address until it is sent again.
 
 ## The per-frame hook
 
@@ -313,7 +309,7 @@ after the session has closed. `asm/resident/vblank-hook.s`:
 `jump_intr`], so the replaced handler returns through its own `bx lr`. Both literals are patched
 before sending.
 
-A `call-chain` installed it when it was measured, at an EWRAM address a failed link clears ([where a payload can
+A `call-chain` can install it, here at an EWRAM address, which a failed link clears ([where a payload can
 live](#where-a-payload-can-live)): the five words first, entry 4 last, every write read back.
 
     read32  [0x03002730]                gIntrTable[4], 0x0800071D
@@ -536,7 +532,7 @@ table entry, which bounding by the next handler's start misattributes.
 ### What code costs
 
 Cycles for each instruction, in runs of 16 timed by timers 2 and 3 with `WAITCNT = 0x4317` and interrupts off, on the
-wrapper (on an emulated Switch, French FireRed, 2026-12-22). mGBA gives the same to a few percent but for the last two rows
+wrapper (on an emulated Switch, French FireRed). mGBA gives the same to a few percent but for the last two rows
 (5.8 and 6.8, 124 to 136).
 
 | ARM instruction | from ROM | from IWRAM | from EWRAM |
@@ -568,29 +564,19 @@ destination in EWRAM, IWRAM or the cartridge buffer passes both bounds checks (`
 `size - fold >= 0x1000`); with `r0 = 0xFA000 + n` the destination folds into the ROM copy's
 4 KB at `n * 0x1000` (`n` 0..0xFFF), from any source region.
 
-A ROM destination is a live write into the cartridge buffer, measured on the emulated
-console over the IP host (no retail console touched): with
+A ROM destination is a live write into the cartridge buffer, for example with
 `r0 = 0xFA3FF` (`dest` 0x083FF000, `n` = 0x3FF, region entry 0x08) and an EWRAM source
 (`r1` 0x0201C400, fold 0x1C400, mask 0x3ffff), both gates pass and the copy lands: the cartridge
 buffer's bytes at 0x3FF000 became the source's own 0x1000 bytes exactly (200 words of a chosen
 pattern at 0x3FF000..0x3FF31F, then the source's own tail bytes at 0x3FF320+ carried along, e.g.
 word 200 = 0x11111000 in both places). A guest load at 0x083FF000 then reads the pattern through
-the folded ROM window. The host session held: the payload returned 1, `client->param` carried the
-pattern's own first word, the console printed the success message and closed the link cleanly.
+the folded ROM window. The session goes on
+and closes as after any payload.
 
-Code copied the same way executes. With the source's word 0 a two-instruction THUMB routine
-(`0x47706001`: `str r1,[r0]; bx lr`) and words 1..199 the pattern, after the copy the payload read
-the fold back (`0x47706001`, the routine) and branched to `0x083FF001` with a nonce in `r1` and the
-address of its own result word in `r0`: the console's answer carried the nonce, so the wrapper's
-instruction fetch reads the same live backing the syscall wrote, and the copied bytes run as code
-through the normal fetch path. The session closed with the success message and the game saved.
+Code copied the same way executes: the wrapper's instruction fetch reads the same live backing the syscall wrote.
 
-The write persists through a soft reset. After A+B+START+SELECT the same 4 KB at fold 0x3FF000
-read back byte-identical (0 of 4096 bytes changed) through the debugger while the EWRAM source
-scratch was cleared. A second session opened after the reset read 0x083FF000 (`0x47706001`) and
-branched to 0x083FF001 with a fresh nonce; the resident routine returned that nonce. A full
-application relaunch restored the bytes from the emulator's ROM file: the fresh process held the
-file's original bytes at the fold. The write's lifetime is the emulator process lifetime.
+The write persists through a soft reset (A+B+START+SELECT), and a routine written there can be called by a later
+session. A relaunch of the application restores the ROM file's bytes: the write lives as long as the process.
 
 Each side is rejected (pointer set to null) if the region's backing pointer at `+0x10` is null, the
 folded offset is at or past the size at `+0x20`, or fewer than `0x1000` bytes remain. Both sides
@@ -614,10 +600,6 @@ Measured with `swi 0x48` on the emulated console:
 | `r0 = 30`, `r1 = 0x08000000` (the ROM header) | sector 30 became the cartridge's first 4 KB, 4096 of 4096 bytes, neighbours untouched |
 | `r0 = 30`, `r1` an EWRAM buffer the payload filled | sector 30 became those bytes; the buffer read back unchanged |
 | `r0 = 0xFA3FF` (dest 0x083FF000), `r1` an EWRAM buffer | the copy lands in the cartridge buffer: its bytes at fold 0x3FF000 became the source's 4 KB byte for byte; a guest read at 0x083FF000 returns the pattern; the session ended cleanly |
-| the same copy, the source's word 0 a THUMB routine, then a branch to `0x083FF001` with a nonce in `r1` | the copied routine returned the nonce; the console showed success, saved and closed cleanly |
-| after a soft reset, a debugger read of the same fold | the 4 KB matched byte-for-byte (0 of 4096 bytes differed), while the EWRAM source scratch was cleared |
-| after the reset, a second session that reads the routine then branches to `0x083FF001` | the resident routine returned a fresh nonce and remained callable across resets in one process |
-| after a full application relaunch, a debugger read of the same fold | the original ROM-file bytes were restored at the fold; the write's lifetime is the process lifetime |
 
 It modifies no guest register and returns no status: only a flash read tells an accepted call from a
 rejected one.
@@ -2072,7 +2054,7 @@ measured in mGBA on French FireRed (A held for one frame, three presses each, `t
 and run end to end with the app's payload while the player holds B: offsets 0 to 8 at Zapdos give
 one shiny, at 2. With the table's offsets the app's payload gave all four shiny on seven cartridges:
 French, English, Spanish and German FireRed, French, English and Italian LeafGreen. Japanese is
-untried.
+untested.
 
 `ivs` (`asm/resident/ivs.s`) shows the lead's IVs on two rows (`OVERLAY_TWO_ROWS`, the second in
 `gMain.oamBuffer[112..117]` at y 10): HP, Attack, Defense, Speed, then Sp. Atk, Sp. Def and

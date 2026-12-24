@@ -90,12 +90,11 @@ position in BattleStart (`0x1025120`). The collecting station publishes the slot
 framework objects 0 to 7.
 
 A retail Sword files a ServerVersion message in the slot of its sender's Pia station index, so the
-session host's lands in slot 0, and framework object k in slot k; the later write wins. With the
-console's record published as object 0, our ServerVersion overwrote it: in 20 of 20 hosted raids the
-console then published our `0x6d` record as object 0, sent EmptyCommand, never published object 8
-and stayed on a black screen with its music playing. The host publishes its own record as object 0
-and console k's as object k + 1, the slots the ServerVersion messages fill, so the order the two
-ports arrive in no longer matters.
+session host's lands in slot 0, and framework object k in slot k; the later write wins. The host
+publishes its own record as object 0 and console k's as object k + 1, the slots the ServerVersion messages
+fill, so the order the two ports arrive in does not matter. With the console's record published as object 0,
+the host's ServerVersion overwrites it: the console publishes the host's record as object 0, sends EmptyCommand,
+never publishes object 8 and stays on a black screen with its music playing.
 
 ### The action
 
@@ -227,14 +226,13 @@ hosted den slot (`raid.hosted_row`, the one `den_advert` names) accepts an item,
 den holds the boss (`pokeldn/swsh/data/nest_ranks.json`, from PKHeX's den encounters through
 `scripts/swsh_nest_ranks`). Picking one fills the boss and puts the item in the rewards.
 
-A retail Sword served a whole raid this way, won it and received the host's Rewards, then sent the
+A retail Sword serves a whole raid this way, receives the host's Rewards when it wins, then sends the
 mesh leave request.
 
 Our own record goes out at version `0x6d`, one below the console's `0x6e`, so the console's record is
 the only one of the highest version whatever slot each lands in. Over LAN mode a retail Sword files
-the session host's record in slot 0 (the host's Pia station index), so at equal versions it chose our
-host, published our record as object 0, sent EmptyCommand and waited on a black screen for a server
-that never started; at `0x6d` it served and the battle loaded.
+the session host's record in slot 0 (the host's Pia station index), so at equal versions it chooses
+our host and waits on a black screen for a server that never starts; at `0x6d` it serves and the battle loads.
 
 ### Several consoles
 

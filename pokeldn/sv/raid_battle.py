@@ -29,10 +29,11 @@ POSITION = {0: 0, 2: 1, 3: 2, 4: 3}     # a player slot's battle position; the b
 BATTLER = {0: 1, 2: 3, 3: 4, 4: 5}      # a player slot's battler id; the boss is 2
 BOSS_POSITION, BOSS_BATTLER = 4, 2
 COMMAND = 0xC8                          # a type-6 command's body (docs/sv_raid.md, Actions)
-REQUEST, NOTICE = 0x05, 0x46
+REQUEST, COMMAND_TYPE, NOTICE = 0x05, 0x06, 0x46
 FADE_END = 0x37                         # the fade-out's last message; answering it re-runs the time-up
 ROUTE = (1, 2, 3, 4, 0)                 # a retail host's stations answered message 1 in this order
 ANSWER_DELAY = 0.05                     # a local station answers this long after a message reaches it
+THINK = 10.0                            # a slot the server chooses for acts this long after its request at the latest
 END_WAIT = 5.0                          # after 0x37, how long the consoles' answers are waited for
 
 
@@ -57,16 +58,17 @@ def answer(message, slot):
     return bytes([message[0] + 1]) + bytes(7) + message[8:0x18] + bytes([EVERY, slot]) + bytes(6)
 
 
-def command(request, slot, move, boss_move):
-    """-> a station's type-6 command for `request`: the slot's battler uses `move` on the boss, and the
-    boss answers with `boss_move` on the slot's position (docs/sv_raid.md, Actions)."""
+def command(request, slot, move, boss_move, position=BOSS_POSITION, boss_position=None):
+    """-> a station's type-6 command for `request`: the slot's battler uses `move` at `position`, the boss's by
+    default, and the boss answers with `boss_move`, by default on the slot's position (docs/sv_raid.md, Actions)."""
     body = bytearray(COMMAND)
-    words = [(1 | BOSS_POSITION << 4 | move << 8, BATTLER[slot]),
-             (1 | POSITION[slot] << 4 | boss_move << 8, BOSS_BATTLER)]
+    boss_position = POSITION[slot] if boss_position is None else boss_position
+    words = [(1 | position << 4 | move << 8, BATTLER[slot]),
+             (1 | boss_position << 4 | boss_move << 8, BOSS_BATTLER)]
     body[0] = len(words)
     for i, (word, actor) in enumerate(words):
         struct.pack_into("<QQ", body, 8 + 16 * i, word, actor)
-    return bytes([6]) + bytes(7) + request[8:0x18] + bytes([EVERY, slot]) + bytes(6) + bytes(body)
+    return bytes([COMMAND_TYPE]) + bytes(7) + request[8:0x18] + bytes([EVERY, slot]) + bytes(6) + bytes(body)
 
 
 def first_move(record):
@@ -87,8 +89,8 @@ def generated_partners(bootstrap, count=raid_partners.HOSTED):
 class RaidBattle:
     """The battle server `factory(bootstrap, partners)` builds and the host's own stations for one
     bootstrap. `consoles` are the player slots a console holds (one console, at slot 2); every other slot, the boss
-    included, is answered here: each odd step with its answer, a request (5) with a command in which
-    the slot's Pokemon uses its first move on the boss and the boss its first move on that Pokemon.
+    included, is answered here: each odd step with its answer, a request (5) with the command the server
+    chooses, or one in which the slot's Pokemon and the boss use their first moves on each other.
     Every message the server reads, the consoles' own included, is relayed to each console (x 3, as
     a console host relays them), and each server frame that moved the battle sends, after that frame's
     messages, a notice 0x46 from slot 0. `over` is set once every console answered 0x37 or END_WAIT passed after it."""
@@ -103,9 +105,13 @@ class RaidBattle:
         records = {0: bootstrap[:PARTY_RECORD], 3: partners[0], 4: partners[1]}
         boss = first_move(bootstrap[4 * PARTY_RECORD:5 * PARTY_RECORD])
         self.moves = {s: (first_move(r), boss) for s, r in records.items()}
+        self.given = set(moves or {})   # the slots whose moves the caller set
         self.moves.update(moves or {})
         self.local = [s for s in range(5) if s not in self.consoles]
         self.queue = []                 # (time, order, slot, message) the local stations will send
+        self.asked = {}                 # slot -> (its request, when), a command the server has yet to choose
+        self.turns = {}                 # slot -> the consoles' commands read when it last acted
+        self.commands = 0
         self.order = 0
         self.out = []                   # (console slot, frame)
         self.ended_at = None
@@ -122,6 +128,7 @@ class RaidBattle:
     def receive(self, slot, message, now):
         """A console's battle message (32-byte header and body) from the console at `slot`."""
         message = bytes(message)
+        self.commands += message[0] == COMMAND_TYPE
         if self.ended_at is not None:
             if message[0] == FADE_END + 1:
                 self.answered_end.add(slot)
@@ -141,8 +148,21 @@ class RaidBattle:
 
     # --- the stations ------------------------------------------------------------------------------
 
+    def _choose(self, now):
+        """One action of each local Pokemon per command of the consoles, chosen as it leaves; without one, as while the
+        console's own waits to come back, after THINK."""
+        for slot, (request, since) in sorted(self.asked.items()):
+            if self.commands > self.turns.get(slot, -1) or now >= since + THINK:
+                del self.asked[slot]
+                self.turns[slot] = self.commands
+                move, position, boss_move, boss_position = self.server.choose(slot)
+                reply = command(request, slot, move, boss_move, position, boss_position)
+                heapq.heappush(self.queue, (max(self.server.t, since + ANSWER_DELAY), self.order, slot, reply))
+                self.order += 1
+
     def _advance(self, now):
         """Server frames up to `now`, with each local answer read at its own time."""
+        self._choose(now)
         while self.queue and self.queue[0][0] <= now and self.ended_at is None:
             t, _, slot, message = heapq.heappop(self.queue)
             if t > self.server.t:
@@ -183,6 +203,9 @@ class RaidBattle:
     def _reply(self, slot, message):
         kind = message[0]
         if kind == REQUEST and slot in self.moves:
+            if slot not in self.given and hasattr(self.server, "choose"):
+                self.asked[slot] = (message, self.server.t)
+                return None
             return command(message, slot, *self.moves[slot])
         if kind & 1 and kind not in (REQUEST, FADE_END):
             return answer(message, slot)

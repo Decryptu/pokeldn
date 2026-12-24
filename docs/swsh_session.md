@@ -49,7 +49,7 @@ it, 5.27's LDN family (same key, IV, framing plus one field). `pokeldn/ldn/pia4.
     IV            = crc32(application_data[0:4] || the sender's MAC)[0:3] || source id || nonce
     tag           = sixteen bytes, checked in full
 
-484 of 484 retail packets authenticated, source id 0 on each. A second path, `0x0179bff0` ->
+The source id is 0 on a retail console's packets. A second path, `0x0179bff0` ->
 `0x01774f40`, seeds AES-GCM over the session's two 64-bit values; a local trade needs only the
 advertisement.
 
@@ -87,7 +87,7 @@ The 384 bytes of application data:
 `Connect failed with status code 1` is a refused association; the next attempt on the same search
 can associate. A searching Sword advertises two networks under one comm id: its Y-Comm beacon at
 scene 65535 and, past the second message, its matching network at scene 60001. A station on the
-beacon reached the trade box in 0 of 16 joins; `bin/swsh_connect.py` joins scene 60001 only and
+beacon does not reach the trade box; `bin/swsh_connect.py` joins scene 60001 only and
 rescans until it appears. After association the console broadcasts Pia to `169.254.x.255:12345`
 (about ten packets a second). What ends a console's advertisement after a joined station leaves is
 unread.

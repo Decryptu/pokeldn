@@ -171,8 +171,8 @@ receive check calls `LinkRfu_FatalError` [mystery_gift_link.c:104,109,141,199], 
 ## The advertised rate set
 
 An association response without 6, 9 and 12 Mbit/s makes the console leave LDN 2.9 to 3.9 s after
-associating, once the Pia session has finalized: 42 of 76 such associations left, 0 of 284 with those
-rates. Neither the beacon's nor the console's request rate set matters. Which of the rates the
+associating, once the Pia session has finalized, in about half
+of the sessions; with those rates it stays. Neither the beacon's nor the console's request rate set matters. Which of the rates the
 console needs is unknown. The ESP32 softAP carries all twelve ([hardware_esp32.md](hardware_esp32.md)).
 
 The host advertises the Switch rate set (1B 2B 5.5B 11B 6 9 12 18, extended 24 36 48 54). The

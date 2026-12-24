@@ -169,7 +169,7 @@ def partner(row, trainer, rules):
         "species": gen9.national(poke["devId"]), "form": poke["formId"], "level": poke["level"],
         "ability_number": {2: 1, 3: 2, 4: 4}[poke["tokusei"]],
         "moves": [poke[f"waza{k}"]["wazaId"] for k in range(1, 5) if poke[f"waza{k}"]["wazaId"]],
-        # gemType: 0 the species' default (0xe78418), 1 random, 2 + n Tera type n
+        # gemType: 0 the species' default, 1 random, 2 + n Tera type n
         "tera": poke["gemType"] - 2 if poke["gemType"] >= 2 else None,
         "gender": sex - 1 if sex else gender(rules[(poke["devId"], poke["formId"])]),
         "nature": poke["seikaku"] - 1, "ball": poke["ballId"], "held_item": poke["item"],

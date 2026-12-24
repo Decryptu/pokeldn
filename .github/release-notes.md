@@ -1,19 +1,16 @@
-# pokeldn 0.76.0
+# pokeldn 0.77.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Linux in FireRed and LeafGreen**: the app now offers Linux 7.4 with a BusyBox shell and an on-screen
-  keyboard as a Mystery Gift. The transfer takes about 45 minutes and resumes if interrupted; then use the
-  PC in your room in Pallet Town. It never touches your Pokemon save, and is gone when the game is closed.
-- **Long trade queues are no longer cut off**: a session closed a fixed time after Start, 15 minutes for
-  most games, which is about 20 trades. The limit now starts over with every completed trade.
-- **Scarlet/Violet trade that loads forever**: after a Pokemon was offered and taken back, the console
-  ignored the app's next confirmation and waited without end. The app now counts cancelled offers as
-  the game does.
-- **Kanto 3D minimap**: the round map in first person was turned the wrong way when facing east or west.
+- **Scarlet/Violet Tera Raids, served battle**: with the Tera Raid battle server plugin 1.0.0 (Plugins, Browse), the app
+  hosts the whole raid. The console, your Pokemon and two trainers fight one battle, with the same boss and
+  the same HP, through the shield, revives and cheers to the capture and its rewards. Host it from the tool "Tera
+  Raid (served battle)". One console at a time can play.
+- **For plugin authors**: plugin API 1.15. A battle server can choose the moves of the Pokemon the app plays.
+- **Documentation**: the protocol pages describe how Tera Raid battles work in full, and state facts only.
 
 The radio firmware stays at 1.15.0 and the controller firmware at 1.3.0.
 

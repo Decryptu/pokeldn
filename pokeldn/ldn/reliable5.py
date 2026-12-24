@@ -225,8 +225,9 @@ class SendWindow:
     again every `interval` seconds until then. The release rule is the console's (`0x74f0ec`):
     below the ack id, or above it with its mask bit set. Trap: a resend keeps its sequence id."""
 
-    def __init__(self, interval):
+    def __init__(self, interval, slots=None):
         self.interval, self.pending = interval, {}     # (stream, seq) -> [item, last sent]
+        self.slots = slots                             # how many the peer takes from the lowest one on
 
     def sent(self, stream, seq, item, now):
         self.pending[(stream, seq)] = [item, now]
@@ -248,10 +249,12 @@ class SendWindow:
         return min((seq for s, seq in self.pending if s == stream), default=default)
 
     def due(self, now):
-        """-> [(stream, seq, item)] unacknowledged for `interval`, in order; each is due again."""
-        out = []
+        """-> [(stream, seq, item)] unacknowledged for `interval`, in order; each is due again. Those
+        past the peer's `slots` wait until it can take them."""
+        out, base = [], {}
         for (stream, seq), entry in sorted(self.pending.items(), key=lambda kv: kv[0]):
-            if now - entry[1] >= self.interval:
+            if now - entry[1] >= self.interval and (
+                    self.slots is None or seq < base.setdefault(stream, seq) + self.slots):
                 entry[1] = now
                 out.append((stream, seq, entry[0]))
         return out

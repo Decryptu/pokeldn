@@ -2,18 +2,14 @@
 
 The Android app runs the desktop app's own interface on a phone, with an ESP32-S3, C3 or C6 radio
 board on its native USB port, or a classic ESP32 on a CP210x bridge (`10c4:ea60`), on the phone's USB
-port. Every page, game and tool is the code in `gui/` and `pokeldn/`; only the shell in this folder is Android's. A OnePlus CPH2621 running Android 16 completed a
-smooth retail FireRed trade with a XIAO ESP32C6 through the earlier diagnostic frontend
-(`MainActivity`, below). The full app on the same phone and board completes FireRed host trades at the
-diagnostic frontend's speed. It had been slow (a median 36 link slots per second against 51, and as
-low as 9): the session log auto-scrolls, each scroll event reached `theme.fade`'s handler, and Flet's
-automatic update after the handler re-diffed the whole page (72 to 85 ms, up to 350 times a run) on the
-interpreter the run shares. The handler now turns that automatic update off.
+port. Every page, game and tool is the code in `gui/` and `pokeldn/`; only the shell in this folder is Android's. It completes
+retail FireRed host trades on a OnePlus CPH2621 (Android 16) with a XIAO ESP32C6, at 51 link slots per second.
+
+The interface shares the run's interpreter. The session log auto-scrolls, and each scroll event reaches `theme.fade`'s
+handler, which turns Flet's automatic update off: that update re-diffs the whole page (72 to 85 ms) and slows the run.
 
 `UsbStream.java` drives the CP210x with its vendor requests (UART enable, 8N1, baud rate, DTR and RTS)
-and the same bulk reader and writer as native USB. A classic ESP32 on a CP210x completed retail
-FireRed/LeafGreen trades on a contributor's phone through an earlier version that used the
-usb-serial-for-android library. CH34x and FTDI bridges are not driven.
+and the same bulk reader and writer as native USB. CH34x and FTDI bridges are not driven.
 
 `touch files/data/ui_trace.on` (with `adb shell run-as org.pokeldn.usbprobe`) makes the app write
 `files/data/ui_trace.txt` (`pokeldn.app.sampler.trace_updates`): every Flet patch by control type and
@@ -42,13 +38,12 @@ Below 760 points wide the interface shows a bottom tab bar and one panel at a ti
 
 Android WebView sets its text zoom to the system font size. With text zoom above 100%, Flutter's web
 engine draws every text so large that it is clipped away: the screens show icons and empty panels,
-and dialogs and the tab bar stretch to the full height (measured at font scale 1.3 and 2.0 on the
-emulator, and reported from Galaxy phones). `PokeldnActivity` sets text zoom to 100%.
+and dialogs and the tab bar stretch to the full height (at font scale 1.3 and up). `PokeldnActivity` sets text zoom to 100%.
 
 `PokeldnActivity` clears the WebView's HTTP cache at every start. An update that changes Flet keeps
 the last version's `main.dart.mjs` in that cache beside the new `main.dart.wasm`; the page then logs
 `WebAssembly.instantiate(): Import #0 "_": module is not an object or function` and never draws its
-first frame (measured on the emulator, 0.64.0 updated to 0.69.4; a fresh install draws).
+first frame (a fresh install draws).
 
 The interface needs Android System WebView 119 or later with WebGL. Flutter's web engine draws with
 skwasm only when WebAssembly GC (Chrome 119) and WebGL are present, and otherwise falls back to

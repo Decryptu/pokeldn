@@ -487,7 +487,10 @@ def prepare_raid(ap, args):
 
 def main(argv=None):
     ap = build_parser()
+    argv = sys.argv[1:] if argv is None else list(argv)
     args = ap.parse_args(argv)
+    if args.raid_seed is not None:
+        args = ap.parse_args([*raid.HOST_FLAGS, *argv])         # a flag given by hand comes later and wins
     trade_back.check(ap, args, "--trade-offer", "--online", "--for-receiver", "--raid-seed")
     raiding = args.raid_seed is not None
     raid_group = prepare_raid(ap, args) if raiding else None
@@ -663,7 +666,7 @@ def main(argv=None):
     # A raid host keeps its port-2, 0x7C and 0x81 port 5 openings until acknowledged, and its raid
     # messages on 0x80 port 0 (docs/sv_raid.md, Hosting).
     channel_window = reliable5.SendWindow(0.25)
-    raid_window = reliable5.SendWindow(0.5)
+    raid_window = reliable5.SendWindow(0.5, raid.RECEIVE_SLOTS)
     raid_hosts = {}             # src_ip -> raid.RaidHost, from the port-2 answer on
     raid_seating = set()        # src_ip whose station list is not yet acknowledged
     list_waiting = {}           # src_ip -> the station-list sequence it has yet to acknowledge

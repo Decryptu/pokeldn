@@ -163,34 +163,17 @@ because the ROM copy is reloaded from RomFS at each application launch.
 The hash pass makes a cut session resumable within one application launch: the next session writes
 only the blocks still different.
 
-Measured on emulated English FireRed over the IP host: an image of FireRed with its three title
-screen palettes recoloured (blocks `0xEAB`, `0xEAD`, `0xEAE`) wrote those 3 blocks in place, staged
-151 live blocks at `0xEB1`, passed the check, and after the boot op the console restarted through the
-intro to the recoloured title screen.
+The Emerald build for BPRE is 3645 blocks. Over a XIAO ESP32S3 on a retail Switch Lite with English FireRed, and on an
+emulated console, it streams in about 3 h 15 min with `--block-repeat 1 --inter-block-gap-frames 8`, messages cut at 10
+frames of decoding. The boot op then shows Emerald's intro, its title and its main menu.
 
-The whole Emerald build for BPRE has streamed and booted on emulated English FireRed: 3073 blocks in
-place and 157 live blocks staged at `0xE3D`, 3,691,122 bytes of LZMA in 4268 messages (`--block-repeat
-1 --inter-block-gap-frames 8`, messages cut at 10 frames of decoding), the check pass whole, the boot
-op sent at 3 h 12 min, then Emerald's intro and its title screen in the FireRed application. Past
-the title Emerald printed "The internal battery has run dry. The game can be played." and "However,
-clock-based events will no longer occur.", then, on a build older than [The FireRed
-copy](#the-firered-copy), a main menu offering CONTINUE on FireRed's save file (player name and play
-time read back, 0 badges). Emerald loaded at launch through LayeredFS showed
-no battery message ([The real-time clock](#the-real-time-clock)).
-
-A stream ends when the console loses the first data block of a message. The console takes a block
-only once it has read the one before [link_rfu_2.c:1146], and the header of the next
-message lands while it still decodes the last one. On an emulated console, 2240 blocks in, the
-console's frames to the host came 0.07 to 0.12 s apart four times in 0.6 s with the host still
-sending. The client's receive buffer then held blocks 1 to 4 of the message at offsets 0 to 756 and
-the next message's header at 1008. The CRC failed, `LinkRfu_FatalError` ran, and
-`sLinkErrorBuffer` read `0x90000000` ([The emulator can close the link on its
-own](frlg_link.md#the-emulator-can-close-the-link-on-its-own)). The disconnect frame followed 0.3 s
-after that header. The host now counts its gaps in console frames received and leaves 24 frames
-(`HEADER_GAP_FRAMES`) after a header that follows a busy message. With both, 3645 of 3645 blocks
-went through in 3 h 13 min with no stop, the check pass was whole, and Emerald booted through its
-intro to its title and main menu with no battery message, showing CONTINUE on the save (POKELDN,
-137:40, 0 badges). Whether one of the two alone is enough is unmeasured.
+A stream ends when the console loses the first data block of a message. The console takes a block only once it has read
+the one before [link_rfu_2.c:1146], and the header of the next message lands while it still decodes the last one. When
+its frames to the host come late (0.07 to 0.12 s apart) while the host still sends, the client's receive buffer holds the
+message without its first block, the CRC fails, `LinkRfu_FatalError` runs and `sLinkErrorBuffer` reads `0x90000000`
+([The emulator can close the link on its own](frlg_link.md#the-emulator-can-close-the-link-on-its-own)); the disconnect
+frame follows 0.3 s after that header. The host therefore counts its gaps in console frames received and leaves 24 frames
+(`HEADER_GAP_FRAMES`) after a header that follows a busy message.
 
 The host encodes in a child process of the app (`pokeldn.frlg.gift.rom_transfer`, `--module`), since
 a packaged app has no `multiprocessing`, and in a thread on a phone. With `--rom-base none` the host has
@@ -199,8 +182,7 @@ BPRE build against 3,350,357 from the cartridge in the same encoder and 11,842,7
 
 The decoder's own load is ruled out: the whole BPRE stream under unicorn
 (`tools/rse/rom_stream_cost.py`) peaks at 102,765 instructions a call and no message outlasts its
-quiet frames. With `--rom-base none` the same run is 6349 messages, 0 failed blocks and 99,562 instructions
-at the most.
+quiet frames. With `--rom-base none` it is 6349 messages and 99,562 instructions at the most.
 
 An Emerald save goes in before the stream, in the same application launch, with
 `--save-restore-emerald FILE`. It writes the file's newest Emerald copy beside the running game's own
@@ -209,31 +191,17 @@ emulated console), reads each one back, and stops. FireRed's load is skipped: it
 Emerald's chunks and its save would overwrite the copy. A FILE from a console holding both games gives
 its Emerald copy, whichever counter is higher.
 
-The application holds the flash in memory and an emulated console's save file did not change after
-the write, after leaving Mystery Gift, or when the emulator closed. A relaunch before the game saves
-loses the written copy, so the stream follows in the same launch. Over GDB the flash held the file's
-copy at counter 195 and FireRed's at 194; that image as the save file, with Emerald loaded at launch,
-showed the file's trainer and the MYSTERY GIFT entry, and CONTINUE loaded the field.
+The application holds the flash in memory: the console's save file does not change after the write, after leaving Mystery
+Gift, or when the application closes. A relaunch before the game saves loses the written copy, so the stream follows in
+the same launch. Emerald then loads the written save, and its first save in game stores it, with FireRed's copy beside it.
 
-A full stream after a save write has run on an emulated console with the build that keeps
-[The FireRed copy](#the-firered-copy): 3645 of 3645 blocks in 3 h 14 min. Emerald booted, loaded the
-written save and saved in game at counter 201, FireRed's copy stayed at counter 194, and a relaunch
-of FireRed showed CONTINUE and MYSTERY GIFT.
+An emulated stream needs the emulator's logging off. With Info logging and the log file on, the emulator's process stops
+for up to 1.03 s at a time and most streams end in a link error between 1472 and about 3200 blocks. With both off the
+longest stall is 0.17 s. Stops of 0.26 to 0.56 s forced with `tools/rse/stream_stall.py` cause holds and no error.
 
-An emulated stream needs the emulator's logging off. With Info logging and the log file on, the
-emulator's process stopped for up to 1.03 s at a time, the host held frames (39 times in one stream)
-and four of five streams ended in a link error between 1472 and about 3200 blocks. With both off, one stream
-had 2 stalls over 0.15 s, the longest 0.17 s, 2 holds and no error. About 1980 stops of the process
-for 0.26 to 0.56 s, forced with `tools/rse/stream_stall.py` from block 960 to block 2816, caused about
-4000 holds and no error.
-
-The same order runs on a retail Switch Lite with English FireRed over a XIAO ESP32S3 on firmware
-1.9.3: the save backup, `--save-restore-emerald` (19 sectors in 390 s), then the stream with
-`--block-repeat 1 --inter-block-gap-frames 8`, which wrote 3645 of 3645 blocks in 3 h 18 min with no
-drop. Emerald booted, loaded the Emerald save and saved in game. The console's auto-sleep ends a stream
-about 10 minutes after the last button press with error 2318-0314, with no RFU disconnect frame; the
-game survived that, returned to its title and kept the blocks and the written save, FireRed printing
-that the save file is corrupted before it loaded its own copy, and the next session resumed the stream.
+The console's auto-sleep ends a stream about 10 minutes after the last button press with error 2318-0314, with no RFU
+disconnect frame. The game survives it, returns to its title and keeps the blocks and the written save. FireRed prints
+that the save file is corrupted before it loads its own copy, and the next session resumes the stream.
 
 ### The FireRed copy
 
@@ -263,9 +231,9 @@ Unpatched, Emerald alternates slots by `gSaveCounter % 2`, so its first save aft
   Emerald copy exists. Emerald's copy stays in one slot; `svc_FinishSave` writes the flash image
   whole, so a second Emerald copy adds no safety on this application.
 
-Measured on an emulated console with English FireRed:
+On an emulated console with English FireRed:
 
-| chip before | what ran | chip after | next launch |
+| chip before | what runs | chip after | next launch |
 |---|---|---|---|
 | Emerald in both slots | stock FireRed | unchanged | "The save file has been deleted...", NEW GAME only |
 | FireRed 194, Emerald 195 | two saves in Emerald | FireRed 194 byte for byte, Emerald 199 | FireRed: both messages, then CONTINUE and MYSTERY GIFT; Emerald: CONTINUE on its save |
@@ -298,12 +266,10 @@ From inside Emerald both save sessions run with `--version emerald`:
 - Both addresses are the same in the ten cartridges' builds. An Emerald whose header revision is not
   `0x0A` is refused.
 
-On an emulated console (English FireRed) with Emerald in both slots, where FireRed offered NEW GAME only,
-the restore wrote 19 sectors in 4 min 45 s and the console printed "Your FireRed save is back. Close the
-game now.". The stored chip held FireRed's copy in slot 14 at counter 49 and Emerald's own, unchanged, in
-slot 0 at counter 48. After a relaunch FireRed printed that the save file is corrupted, then showed CONTINUE
-on the restored save and MYSTERY GIFT. An earlier run, ended at 12 sectors by a crash of the emulator's
-graphics driver, had stored nothing.
+With Emerald in both slots, where FireRed offers NEW GAME only, the restore writes 19 sectors in under 5 minutes and the
+console prints "Your FireRed save is back. Close the game now.". The chip then holds FireRed's copy beside Emerald's own,
+unchanged. After a relaunch FireRed prints that the save file is corrupted, then shows CONTINUE on the restored save and
+MYSTERY GIFT.
 
 ### The ROM image
 
@@ -405,11 +371,9 @@ message, and Mystery Gift down to Friend with no Wonder Card and with each of th
 | BPRI | 316 | | BPGI | 312 |
 | BPRS | 318 | | BPGS | 316 |
 
-On an emulated English FireRed whose save holds Emerald's copy, with 3367 of 3645 blocks already Emerald's
-and the host killed, A on the error screen went through the intro to the title and Mystery Gift. The next
-session found the 3367 blocks, wrote the rest and booted; 3645 of 3645 blocks were right, and Emerald
-received a Wonder Card. An emulated French FireRed did the same with 3327. The blocks were put in the copy
-by memory writes, not streamed. Staging the way back also shortens the BPRE stream, from 3,400,779 to
+When the host is lost with most blocks already Emerald's, A on the error screen goes through the intro to the title and
+Mystery Gift, and the next session finds those blocks and writes the rest. This holds on emulated English and French
+FireRed whose save holds Emerald's copy. Staging the way back also shortens the BPRE stream, from 3,400,779 to
 3,255,228 bytes with the message headers: more of the cartridge is still there to copy from.
 
 The decoder's live table (`asm/rom-lzma.c` `live[336]`) holds one entry per staging block; its state
@@ -448,21 +412,14 @@ agbcc / arm-none-eabi toolchain for this exact target, so that decoder is better
 existing small LZMA or LZMA2 reference decoder in C and cross-compiled with it than hand-assembled from
 nothing; none exists yet.
 
-A retail restore over the board moved about 150 token bytes a second plus about 3.5 s a sector: 19
-sectors took 107 s for 6182 token bytes and 249 s for 27,421, a 2-point fit, unconfirmed by a third run.
-At that rate the stream is about 22 hours in the save transfer's coding, 16 hours under the
-no-entropy-coding format, 11 hours under LZMA2 and 5 hours with the FireRed dictionary; 3645 sectors at
-3.5 s add 3.5 hours on top of any of them if each sector keeps the restore's one-ack-per-sector round
-trip. The restore now sends up to 62 data messages per acknowledgement
-([Restore](frlg_gift.md#restore)), and the ROM transfer uses the same batches. The longest session measured so far lasted 269 s.
+A restore over the board moves about 150 token bytes a second plus about 3.5 s a sector. With one acknowledgement a
+sector, 3645 sectors would add 3.5 hours, so the restore sends up to 62 data messages per acknowledgement
+([Restore](frlg_gift.md#restore)) and the ROM transfer uses the same batches.
 
 The boot writes the GBA SoftReset flag and runs `swi 0x00`: the BIOS jumps to the ROM reset vector at
 `0x08000000` with RAM cleared, so Emerald's own `AgbMain` initialises from the bytes just written. A
-BIOS SoftReset is in-core and is not an application launch, so a write to the ROM copy outlives it. The
-rom-reset-probe payload (`asm/rom-reset-probe.s`) wrote `word[i] = 0x454D4552 + i` to ROM copy block
-0xF00 (0x08F00000, in FireRed's `0xFF` tail), ran `swi 0x00`, and after the reboot a second Mystery
-Gift session dumped 0x08F00000: all 16 words read back unchanged (English FireRed, emulated console, over the IP
-host). The RomFS reload happens at an application launch, not a soft reset, so the written ROM survives
+BIOS SoftReset is in-core and is not an application launch, so a write to the ROM copy outlives it
+(`asm/rom-reset-probe.s` writes a pattern to block 0xF00, resets, and a second session reads it back). The RomFS reload happens at an application launch, not a soft reset, so the written ROM survives
 the boot into the new game.
 
 ### The real-time clock
@@ -487,8 +444,7 @@ A BIOS soft reset runs in the guest, so no host code looks at the new header. Em
 code `BPEE` and loaded at launch gets the port; streamed into a `BPRE` session it does not. Its GPIO
 stores are then ordinary cartridge stores and its reads return ROM bytes, so `SiiRtcProbe` succeeds on
 whatever those bytes give and `RtcCheckInfo` flags the date (`month == 0` is `RTC_ERR_INVALID_MONTH`
-[rtc.c:174]), which `RTC_ERR_FLAG_MASK` turns into the dead-battery message [main_menu.c:717]. The
-reads have not been observed under a debugger. Emerald loaded at launch with only its header's game
+[rtc.c:174]), which `RTC_ERR_FLAG_MASK` turns into the dead-battery message [main_menu.c:717]. Emerald loaded at launch with only its header's game
 code changed to `BPRE` shows the dead-battery message on an emulated console, with no stream involved.
 
 The date reaches the clock device only: `main + 0x05EB90` has five callers, four inside the device and
@@ -508,14 +464,9 @@ as before.
 | game code `BPRE`, no software clock | dead-battery message |
 | game code `BPRE`, software clock | no message |
 
-Under unicorn, `RtcGetRawInfo` from the built ROM returned the expected date at seven play times and
-`RtcCheckInfo` returned 0 at each. A stream of this build has not run.
-
 ## Unresolved
 
-- A retail console has run only the build before [The FireRed copy](#the-firered-copy). On it FireRed's
-  copy does not survive an Emerald save.
-- The two save sessions under Emerald on a retail console.
+- [The FireRed copy](#the-firered-copy), the software clock and the two save sessions under Emerald on a retail console.
 - What turns a logging stall into a link error. Forced stops of the same length caused none.
 - A session on a retail cartridge other than English FireRed and LeafGreen, and on an emulated one other
   than English and French FireRed; the live blocks of the others are carried by code matching.

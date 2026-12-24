@@ -225,7 +225,7 @@ Pokemon, whatever Pokemon it offers. A gift made for the receiving player reads 
 
 Chunks 2 to 24 are high-entropy; 25 to 46 are zero. A station sends its whole set at once, usually
 ids 1, 25, 26 to 36 and 46 in the first packet, 2, 37 and 38 to 45 in the second, then 3 to 24 one
-per packet (41 of 48 retail sets), within 0.19 s in 46 of 52. The identical zero chunks travel behind
+per packet, usually within 0.19 s. The identical zero chunks travel behind
 a presence byte of 0x00, every header field inherited ([Message framing](pia.md#message-framing)). `pokeldn.sv.streams.decompress` reads them.
 
 `pokeldn.sv.reference` ships a station's 44 records and its two identity fragments on 0x7C port 0,
@@ -289,8 +289,8 @@ runner `0.28742` with its StartLan method (`FDF107F292AE61465`) belongs to class
 
 | measured on a retail Scarlet 4.0.0 (Switch 2 on Wi-Fi) | result |
 |---|---|
-| Combats en réseau, Combat solo, ZL and ZR held through A and the yes/no | search starts; the console stays on Wi-Fi (ping 4 of 4, then 6 of 6 on a repeat) |
-| the same with no ZL or ZR | the console leaves Wi-Fi during the search (ping 0 of 6) |
+| Combats en réseau, Combat solo, ZL and ZR held through A and the yes/no | search starts; the console stays on Wi-Fi (it answers pings) |
+| the same with no ZL or ZR | the console leaves Wi-Fi during the search (it answers no ping) |
 | frames the console sends during the ZL + ZR search, captured by IP and by MAC | none in about 4 minutes, IPv4, IPv6, broadcast and multicast included |
 
 In an emulated Scarlet 4.0.0 the same search makes a network connection request (nifm; with no
@@ -435,7 +435,7 @@ second on retail. A host may instead send Session type 7, handing its role to th
 
 A message with flag bit 5, ZLIB (`[msg+0x29]`, `0x6efc80`), is inflated in `0x6e9984` (`0x69804c`,
 zlib inflate `0x2801d0`) before the station resolve; a failure returns 0x2C03 (`0x6efd5c`). A plain
-bulk ack under flags 0xA0 fails there (600 of 600 on the emulated console). Retail 0xA0 acks carry
+bulk ack under flags 0xA0 fails there. Retail 0xA0 acks carry
 zlib bodies inflating to 99 bytes (the records' 4 KB window, level-5 sync-flush framing). Under
 flags 0x00 the same 99 bytes are counted too: the host sends each record once (6.3 a second, then
 none, against 115 to 257 a second under plain 0xA0). Both retail stations flag bulk acks 0xA0 and send them
@@ -744,9 +744,8 @@ so far in this trade, from either side (trade object `+0xe0`). Scarlet 4.0.0:
 - A confirm (`0x1e68768`) or commit (`0x1e68780`) below `+0xe2` is dropped without an answer.
 - The end of the trade (`0x1e670b8`) sets both counts to 0.
 
-A host that confirms with 0 after a cancel is therefore never heard, and the console waits for ever: a player's
-Violet on 2026-12-24, whose second trade followed a Pokemon taken back. The corrected steps are checked against
-these counters offline (`tests/test_sv.py`), not on a console.
+A host that confirms with 0 after a cancel is therefore never heard, and the console waits for ever.
+`tests/test_sv.py` checks the host's steps against these counters.
 
 A host sends its first game message four times over (the two fragments, then again under the next
 two ids, flags `0x1b`, `0x15`, `0x13`, `0x15`), only after the station announces key 0x80. Sent
