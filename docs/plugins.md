@@ -96,7 +96,7 @@ Tool("my-lan-trade", "Trade over my LAN", "lan.py", "Trades over this computer's
 
 | axis | options | buttons |
 |---|---|---|
-| `role` | `host`, `join` | pokeldn: Hosts (your console joins), Joins (your console hosts) |
+| `role` | `host`, `join` | Who hosts: pokeldn (your console joins), Console (pokeldn joins) |
 | `link` | `board`, `lan`, `online` | Connection: Board, Wi-Fi with no board, Online |
 | `mode` | `quests`, `encounters` | Mode |
 

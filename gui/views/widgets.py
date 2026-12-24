@@ -386,6 +386,7 @@ class MarkdownDocument:
                 h2_text_style=ft.TextStyle(size=t.scaled(19), weight=ft.FontWeight.W_600, color=t.TEXT),
                 h3_text_style=ft.TextStyle(size=t.scaled(16), weight=ft.FontWeight.W_600, color=t.TEXT),
                 a_text_style=ft.TextStyle(color=t.BLUE),
+                list_bullet_text_style=ft.TextStyle(size=t.scaled(14), color=t.MUTED, height=1.55),
                 code_text_style=ft.TextStyle(font_family=t.MONO, size=t.scaled(12), color=t.TEXT, bgcolor=t.FIELD),
                 codeblock_decoration=ft.BoxDecoration(bgcolor=t.BG, border_radius=10),
                 codeblock_padding=0,
@@ -420,9 +421,11 @@ class Log:
         MAX = 300
     FLUSH = 1.0 if PHONE else 0.25
 
-    def __init__(self, page: ft.Page, placeholder: str = "", private=None):
+    def __init__(self, page: ft.Page, placeholder: str = "", private=None, on_first=None):
         """`private`: a callable that returns the names to mask from the start (the user's trainer), or
-        None while Settings shows full logs; each clear starts a new run's Redactor."""
+        None while Settings shows full logs; each clear starts a new run's Redactor. `on_first` runs on
+        the page when the empty log gets its first line."""
+        self.on_first = on_first
         self.page = page
         self.private = private
         self.lines: deque[str] = deque(maxlen=self.MAX)
@@ -460,6 +463,8 @@ class Log:
     def _flush(self) -> None:
         with self.lock:
             pending, self.pending, self.flush_scheduled = self.pending, [], False
+        if self.on_first and pending and not self.lines:
+            self.on_first()
         self.lines.extend(pending)
         self.list.controls.extend(self._line(l) for l in pending)
         del self.list.controls[:-self.MAX]

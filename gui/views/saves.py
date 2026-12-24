@@ -19,8 +19,8 @@ from pokeldn.frlg.save import sav
 
 CHECKING: set[str] = set()     # saves PKHeX is reading
 ACTIONS = [("backup", tr('saves.back_up_from_the_switch_0fbca5', 'Back up from the Switch'), "upload"), ("restore", tr('saves.put_a_save_on_the_switch_f7f0e9', 'Put a save on the Switch'), "download")]
-BACKUP_HELP = (tr('saves.the_console_sends_its_whole_save_to_this_computer_and_k_53ba6d', 'The console sends its whole save to this computer and keeps it as it was. It takes one to four minutes: keep the Switch near the board until the console shows the message.'))
-RESTORE_HELP = (tr('saves.the_chosen_save_goes_beside_the_console_s_own_the_conso_f807d8', "The chosen save goes beside the console's own. The console checks every part of it, loads it and saves. If anything goes wrong, it keeps the save it had."))
+BACKUP_HELP = (tr('saves.the_console_sends_its_whole_save_to_this_computer_and_k_53ba6d', 'Takes one to four minutes. Keep the Switch near the board until the console shows the message.'))
+RESTORE_HELP = (tr('saves.the_chosen_save_goes_beside_the_console_s_own_the_conso_f807d8', "Replaces the console's save once every part is checked. If anything goes wrong, the console keeps the save it had."))
 
 
 def _trainer_line(entry: saves.Entry) -> str:

@@ -41,7 +41,7 @@ class LairSeedPicker:
         self.rank = t.dropdown([("of", tr('lair_seed.encounters_of_this_type_5e1a94', 'Encounters of this type')),
                                 ("weak", tr('lair_seed.encounters_weak_to_this_type_b72c08', 'Encounters weak to this type'))],
                                "of", on_select=lambda e: setattr(self, "kind", e.control.value))
-        self.status = t.text("", 12, t.MUTED)
+        self.status = t.text("", 12, t.MUTED, visible=False)
         self.by_type = t.secondary_button(tr('lair_seed.search_by_type_c40e7b', 'Search by type'), self._find_type, "search")
         self.preview = ft.Column(spacing=8, tight=True)
         buttons = ft.Row([t.secondary_button(tr('lair_seed.new_seed_4c0d9a', 'New seed'), self._roll, "shuffle"),
@@ -52,6 +52,10 @@ class LairSeedPicker:
                                  buttons, self.status, self.preview],
                                  spacing=8, tight=True)
         self._show(str(value or ""), update=False)
+
+    def _said(self) -> None:
+        self.status.visible = bool(self.status.value)
+        self.status.update()
 
     def _name(self, species: int) -> str:
         return translate(self.names.get(str(species), f"#{species}"))
@@ -72,6 +76,7 @@ class LairSeedPicker:
             self.preview.controls = [
                 t.labeled_control(tr('lair_seed.rentals_offered_5b8d02', 'Rentals offered'), self._tiles(offer[:3])),
                 t.labeled_control(tr('lair_seed.pokemon_on_the_way_1e6c47', 'Pokemon on the way'), self._tiles(encounters))]
+        self.preview.visible = bool(self.preview.controls)
         if update:
             self.control.update()
 
@@ -93,7 +98,7 @@ class LairSeedPicker:
             return
         species = int(self.want)
         self.status.value = tr('lair_seed.searching_7a1b33', 'Searching...')
-        self.status.update()
+        self._said()
 
         def run():
             rand = random.SystemRandom()
@@ -110,7 +115,7 @@ class LairSeedPicker:
                 if found is not None:
                     self._set(found)
                 else:
-                    self.status.update()
+                    self._said()
             self.app.ui(done)
         threading.Thread(target=run, daemon=True).start()
 
@@ -124,10 +129,10 @@ class LairSeedPicker:
             return
         wanted, kind, self._cancel, self._searching = self.type_id, self.kind, False, True
         self.status.value = tr('lair_seed.searching_7a1b33', 'Searching...')
-        self.status.update()
+        self._said()
 
         def progress(n):
-            self.app.ui(lambda: (setattr(self.status, "value", f"{n} / {TYPE_LIMIT}"), self.status.update()))
+            self.app.ui(lambda: (setattr(self.status, "value", f"{n} / {TYPE_LIMIT}"), self._said()))
 
         def run():
             seed, score = lair.search(lambda offer, found: lair.type_score(kind, wanted, offer, found),
@@ -142,6 +147,6 @@ class LairSeedPicker:
                     self._set(seed)
                 else:
                     self.status.value = tr('lair_seed.no_seed_found_try_again_0c5e8d', 'No seed found; try again.')
-                    self.status.update()
+                    self._said()
             self.app.ui(done)
         threading.Thread(target=run, daemon=True).start()

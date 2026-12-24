@@ -80,6 +80,7 @@ class GtsView:
         self.pending = False
         self.status = t.text("", 12, t.MUTED)
         self.mine = ft.Column(spacing=2)
+        self.mine_box = ft.Container(t.section(tr('gts.yours_54b26f', 'Yours'), self.mine), visible=False)
         self.grid = ft.Row(spacing=8, run_spacing=8, wrap=True)
         self.heading = t.text("", 12, t.MUTED)
         self.detail = ft.Column(spacing=24, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -98,8 +99,9 @@ class GtsView:
                            spacing=6, tight=True),
                     ft.Row([t.switch(self.answerable, self._answerable),
                             t.text(tr('gts.my_bank_can_answer_2d7c1e', 'My bank can answer'), 13, t.SOFT)], spacing=6, tight=True),
-                    t.button(tr('gts.deposit_a_pokemon_69907e', 'Deposit a Pokemon'), lambda e: self._deposit_dialog(), "upload"),
-                    t.section(tr('gts.yours_54b26f', 'Yours'), self.mine),
+                    ft.Row([t.button(tr('gts.deposit_a_pokemon_69907e', 'Deposit a Pokemon'), lambda e: self._deposit_dialog(),
+                                     "upload", expand=True)]),
+                    self.mine_box,
                 ], spacing=12, scroll=ft.ScrollMode.AUTO, expand=True), padding=ft.Padding(14, 4, 14, 14),
                     expand=True),
             ], spacing=0, expand=True), width=t.SIDEBAR_WIDTH)),
@@ -114,7 +116,7 @@ class GtsView:
                                spacing=12, padding=ft.Padding(0, 0, 0, 24), expand=True))),
             (tr('gts.pane_listing', 'Listing'), "label", t.panel(ft.Column([
                 t.panel_header(tr('gts.listing_fc7f1a', 'Listing')),
-                ft.Container(ft.Column([self.detail, self.note], spacing=8, expand=True),
+                ft.Container(ft.Column([t.fade(self.detail), self.note], spacing=8, expand=True),
                              padding=ft.Padding(18, 8, 18, 18), expand=True),
             ], spacing=0, expand=True), width=t.SESSION_WIDTH)))
         self.control = self.panes.control
@@ -228,8 +230,8 @@ class GtsView:
         listings = self._shown()
         shown = {(x.key, x.d) for x in listings}
         self.tiles = {k: v for k, v in (getattr(self, "tiles", None) or {}).items() if k in shown}
-        self.status.value = (tr('gts.of_relays_connected_e3c2ac', '{value0} of {value1} relays connected', value0=relays, value1=len(gts.relay_urls())) if relays
-                             else tr('gts.connecting_to_the_relays_ee096f', 'Connecting to the relays...'))
+        self.status.value = tr('gts.connecting_to_the_relays_ee096f', 'Connecting...')
+        self.status.visible = not relays
         if listings:
             self.heading.value = (tr('gts.open_listing_count', '{count} open listing', count=len(listings)) if len(listings) == 1 else
                                   tr('gts.open_listings_count', '{count} open listings', count=len(listings)))
@@ -238,15 +240,15 @@ class GtsView:
             if self.shiny_only or self.answerable:
                 self.heading.value = tr('gts.no_open_listing_matches_these_filters_4f1c2b', 'No open listing matches these filters.')
         else:
-            self.heading.value = tr('gts.reading_the_listings_from_the_relays_49620c', 'Reading the listings from the relays...')
+            self.heading.value = tr('gts.reading_the_listings_from_the_relays_49620c', 'Reading the listings...')
         tiles = [self._tile(x) for x in listings]
         if not tiles and not client.loaded():
             tiles = [skeleton_tiles(6, TILE_WIDTH, self.heading.value, height=TILE_HEIGHT)]
         draw_in_steps(self.app, self.grid, tiles, TILE_STEP if self.arriving else None,
                       filler=lambda rest: [skeleton_tiles(min(rest, TILE_STEP), TILE_WIDTH, height=TILE_HEIGHT)])
         self.arriving = False
-        self.mine.controls = [self._mine_row(s) for s in client.mine()] or [
-            t.text(tr('gts.nothing_listed_or_offered_df021f', 'Nothing listed or offered.'), 12, t.FAINT)]
+        self.mine.controls = [self._mine_row(s) for s in client.mine()]
+        self.mine_box.visible = bool(self.mine.controls)
         self.render_detail(listings)
 
     def _tile(self, listing: gts.Listing) -> ft.Control:
@@ -384,7 +386,7 @@ class GtsView:
     def _answers(self, listing: gts.Listing) -> ft.Control:
         held = [e for e in self._held() if answers(e, listing.wanted)]
         if not held:
-            return t.text(tr('gts.your_bank_holds_no_legal_that_is_not_queued_for_a_trade_66b4ef', 'Your bank holds no legal {value0} that is not queued for a trade.', value0=wanted_list_text(listing.wanted)),
+            return t.text(tr('gts.your_bank_holds_no_legal_that_is_not_queued_for_a_trade_66b4ef', 'No legal {value0} free in your bank.', value0=wanted_list_text(listing.wanted)),
                           12, t.FAINT)
         return ft.Column([ft.Row([
             self.sprites.get(('answer', e.id), e.species_id, e.shiny, size=MINI),

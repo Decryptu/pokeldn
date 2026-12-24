@@ -212,14 +212,10 @@ class RewardPicker:
                 t.labeled_control(tr('rewards.quantity_822bab', 'Quantity'), quantity),
                 t.field_line(t.icon_button("close", lambda _e, n=index: self._remove(n), tr('rewards.remove_reward_242188', 'Remove reward'))),
             ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.END))
-        if not rows:
-            note = (tr('rewards.choose_a_boss_a_den_holds_to_choose_its_rewards_5be1d7', 'Choose a boss a den holds to choose its rewards.')
-                    if self.den_of is not None and not self.den
-                    else tr('rewards.the_raid_s_own_rewards_shown_with_the_raid_above_c9a3cd', "The raid's own rewards, shown with the raid above.")
-                    if self.den_of is None
-                    else tr('rewards.the_den_s_own_rewards_7a91c0', "The den's own rewards."))
+        if not rows and self.den_of is not None and not self.den:
+            note = tr('rewards.choose_a_boss_a_den_holds_to_choose_its_rewards_5be1d7', 'Choose a boss a den holds to choose its rewards.')
             rows.append(ft.Row([t.pixel_icon("gift", color=t.FAINT), t.text(note, 12, t.MUTED)], spacing=8))
-        self.rows.controls = rows
+        self.rows.controls, self.rows.visible = rows, bool(rows)
         self._show_template()
         self.add.disabled = len(self.value) >= self.max_rows or (self.den_of is not None and not self.den)
         if update:

@@ -134,8 +134,6 @@ def action_rows(moves: dict[int, str] | None, boss: str, actions) -> ft.Control:
     """The boss's scripted actions, one row each: what it does, and the HP or time left that brings it."""
     if moves is None and any(a.kind == "move" for a in actions):
         return skeleton_list(3, lead=False, label=tr('raid_seed.naming_the_moves_37e0da', 'Naming the moves'))
-    if not actions:
-        return t.text(tr('raid_seed.no_scripted_actions_c5dd05', 'No scripted actions.'), 12, t.MUTED)
     # Each trigger on a line of its own, so the label wraps before the row overflows a narrow card.
     return ft.Column([ft.Container(ft.Row([
         t.pixel_icon(ACTION_ICONS[action.kind], size=12, color=t.MUTED),
@@ -229,7 +227,7 @@ class RaidSeedPicker:
             if raid is not None:
                 boss = translate(raid_encounter.tables()["species_names"][str(raid.species)])
                 rewards = ft.Container(reward_chips(None, raid.rewards))
-                actions = ft.Container(action_rows(None, boss, raid.actions))
+                actions = ft.Container(action_rows(None, boss, raid.actions)) if raid.actions else None
                 self.preview.content = boss_card(self.app, seed, raid.stars, raid.boss,
                                                  {**context, **raid.context}, rewards=rewards, actions=actions)
                 threading.Thread(target=self._name, args=(raid, boss, rewards, actions), daemon=True).start()
@@ -244,8 +242,9 @@ class RaidSeedPicker:
             except Exception:
                 return {}
         rewards.content = reward_chips(names("bag"), raid.rewards)
-        actions.content = action_rows(names("moves"), boss, raid.actions)
-        self.app.ui(lambda: (self._update(rewards), self._update(actions)))
+        if actions is not None:
+            actions.content = action_rows(names("moves"), boss, raid.actions)
+        self.app.ui(lambda: [self._update(control) for control in (rewards, actions) if control is not None])
 
     @staticmethod
     def _update(control) -> None:

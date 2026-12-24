@@ -439,7 +439,8 @@ def missing_offer(tool: Tool, values: dict) -> str:
             if not path or not os.path.isfile(path):
                 return (tr("command.choose_gift", "Choose the Mystery Gift Pokemon first.") if field.events else
                         tr("command.build_offer_n", "Build the Pokemon to offer for trade {n} first.", n=n) if many else
-                        tr("command.build_offer", "Build the Pokemon to offer first."))
+                        tr("command.build_offer", "Build the Pokemon to offer first.") if field.queued else
+                        tr("command.build_field", "{label}: pick a species, then press Build.", label=field.label))
             if entry.get("legal") is False and not pokemon.SERVICE.allow_illegal:
                 return (tr("command.offer_illegal_n", "The Pokemon for trade {n} is not legal.", n=n) if many else
                         tr("command.offer_illegal", "The Pokemon is not legal."))

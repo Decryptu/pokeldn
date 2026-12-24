@@ -111,7 +111,7 @@ class GiftBuilder:
         self.show_summary()
         if mode == "save":
             summary = ft.Column([self.when, self.effects, self.status], spacing=10)
-            return [t.card(tr('gifts.gift_1a596a', 'Gift'), ft.Column([modes, body], spacing=14)), t.card(tr('gifts.before_you_start_74e492', 'Before you start'), summary)]
+            return [t.card(tr('gifts.gift_1a596a', 'Gift'), ft.Column([modes, body], spacing=14)), t.card(tr('gifts.before_you_start_74e492', 'Summary'), summary)]
         actions = [self.save_button]
         if (mode == "preset" and self.module.PRESET[self.value["preset"]].state is not None
                 and any(m[0] == "build" for m in gift_builder.modes(self.game))):
@@ -119,7 +119,7 @@ class GiftBuilder:
         summary = ft.Column([self.when, self.effects, self.status,
                              ft.Row(actions, alignment=ft.MainAxisAlignment.END)], spacing=10)
         gift = drop.target(t.card(tr('gifts.gift_1a596a', 'Gift'), ft.Column([modes, body], spacing=14)), self._dropped)
-        return [gift, t.card(tr('gifts.before_you_send_c1a8a2', 'Before you send'), summary)]
+        return [gift, t.card(tr('gifts.before_you_send_c1a8a2', 'Summary'), summary)]
 
     def exts(self) -> tuple[str, ...]:
         return ("pokegift", "wc8") if self.game == "swsh" else ("pokegift", "wc3")
@@ -272,7 +272,7 @@ class GiftBuilder:
         render(update=False)
         groups = _chips([("", tr('gifts.all_a52ace', 'All'))] + [(g, translate(g)) for g in official.GROUPS], group["value"],
                         lambda k: filtered("event_group", k))
-        intro = t.text(tr('gifts.real_event_cards_from_the_projectpokemon_eventsgallery__1172ec', "Real event cards from the projectpokemon EventsGallery archive, and under Pokemon HOME the community's cards of the gifts Pokemon HOME gave. Each one passed the game's own card check."), 12, t.MUTED)
+        intro = t.text(tr('gifts.real_event_cards_from_the_projectpokemon_eventsgallery__1172ec', "Real event cards from projectpokemon's EventsGallery. The Pokemon HOME ones are made by the community."), 12, t.MUTED)
         listing = ft.Container(ft.Column([tiles.control], scroll=ft.ScrollMode.AUTO), height=440)
         return ft.Column([intro, search, groups, count, listing, self._event_card_id()], spacing=10)
 
@@ -499,7 +499,7 @@ class GiftBuilder:
             t.labeled_control(tr('gifts.text_up_to_ten_lines_0286f4', 'Text, up to ten lines'), t.field(value="\n".join(news.get("lines", ())),
                                                                multiline=True, min_lines=4, max_lines=10,
                                                                on_change=lines)),
-            t.text(tr('gifts.a_console_keeps_news_only_when_it_differs_from_the_one__1cae11', 'A console keeps news only when it differs from the one it holds; change the id to send the same text again.'), 12, t.MUTED),
+            t.text(tr('gifts.a_console_keeps_news_only_when_it_differs_from_the_one__1cae11', 'Change the id to send the same text to a console again.'), 12, t.MUTED),
         ], spacing=10)
 
     def frlg_code(self) -> ft.Control:
@@ -805,6 +805,8 @@ class GiftBuilder:
                                         spacing=8) for line in lines]
         self.effects.controls += [ft.Row([t.pixel_icon("warning-diamond", color=t.AMBER),
                                           t.text(translate(line), 13, t.AMBER, expand=True)], spacing=8) for line in warnings]
+        self.status.visible = bool(self.status.value)
+        self.effects.visible = bool(self.effects.controls)
         if update:
             for control in (self.when, self.effects, self.status):
                 control.update()
@@ -856,6 +858,7 @@ class GiftBuilder:
     async def _save(self, e) -> None:
         self.save_button.disabled = True
         self.status.value, self.status.color = tr('gifts.preparing_gift_file_96cb56', 'Preparing gift file…'), t.MUTED
+        self.status.visible = True
         self.save_button.update()
         self.status.update()
         tool, extra = self.tool, dict(self.games.extra)

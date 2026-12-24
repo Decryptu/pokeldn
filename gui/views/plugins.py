@@ -108,7 +108,9 @@ class PluginsView:
             t.text(tr('plugins.plugins_9514b7', 'Plugins'), 22, weight=ft.FontWeight.W_600, expand=True),
             *([] if t.compact else [t.secondary_button(tr('plugins.how_to_make_one_ca2bd2', 'How to make one'),
                                                        lambda e: self.app.navigate("docs", doc="plugins.md"), "book-open")]),
-            t.button(tr('plugins.add_a_plugin_98bbc5', 'Add a plugin'), self._pick, "plus"),
+            # An empty Installed tab asks for the first file itself.
+            *([t.button(tr('plugins.add_a_plugin_98bbc5', 'Add a plugin'), self._pick, "plus")]
+              if rows or self.tab != "installed" else []),
         ], spacing=10), padding=ft.Padding(4, 12, 0, 0))
         self.zone = self._zone(compact=bool(rows))
         listings = self._listings()
@@ -127,35 +129,33 @@ class PluginsView:
                 self.column.update()
             return
         installed = t.section(
-            tr('plugins.installed_b9a401', 'Installed · {value0}', value0=len(rows)) if rows else tr('plugins.installed_f8b32f', 'Installed'),
-            ft.Column([*rows, t.text(tr('plugins.this_pokeldn_runs_plugin_api_4e68e6', 'This pokeldn runs plugin API {value0}.{value1}.', value0=plugins.API_VERSION, value1=plugins.API_LEVEL),
-                                     12, t.FAINT)], spacing=8) if rows else None,
+            tr('plugins.this_pokeldn_runs_plugin_api_4e68e6', 'Plugin API {value0}.{value1}', value0=plugins.API_VERSION, value1=plugins.API_LEVEL),
+            ft.Column(rows, spacing=8),
             trailing=ft.Row([
                 t.icon_button("refresh", self._refresh, tr('plugins.look_for_changes_and_updates_0fa28f', 'Look for changes and updates')),
                 t.icon_button("folder", self._open_folder, tr('plugins.open_the_plugins_folder_77e53c', 'Open the plugins folder')),
             ], spacing=0))
-        self.column.controls = [header, ft.Row([tabs]), self.notice, self.zone, *([installed] if rows else []),
+        self.column.controls = [header, ft.Row([tabs]), self.notice, *([self.zone] if drop.AVAILABLE or not rows else []),
+                                *([installed] if rows else []),
                                 *self._radio_card()]
         if update:
             self.column.update()
 
     def _zone(self, compact: bool) -> ft.Container:
         title = (tr('plugins.drop_a_pokeplugin_file_here_dabba6', 'Drop a .pokeplugin file here') if drop.AVAILABLE else tr('plugins.add_a_pokeplugin_file_42b275', 'Add a .pokeplugin file'))
-        lead = t.pixel_icon("archive", size=24 if compact else 48, color=t.BLUE)
-        body = [t.text(title, 15 if not compact else 13, weight=ft.FontWeight.W_600),
-                t.text(tr('plugins.plugins_add_tools_and_radios_made_by_other_people_you_s_580f52', 'Plugins add tools and radios made by other people. You see what a plugin is and accept its risks before anything is installed.'), 12, t.MUTED,
-                       text_align=None if compact else ft.TextAlign.CENTER)]
-        choose = t.secondary_button(tr('plugins.choose_a_file_3e10c3', 'Choose a file'), self._pick, "folder")
         if compact:
-            content = ft.Row([lead, ft.Column(body, spacing=2, expand=True), choose], spacing=14)
-            padding = ft.Padding(18, 14, 14, 14)
-        else:
-            content = ft.Column([lead, *body, ft.Container(height=4), choose], spacing=8,
-                                horizontal_alignment=ft.CrossAxisAlignment.CENTER)
-            padding = ft.Padding(32, 36, 32, 32)
-        return ft.Container(content, padding=padding, border_radius=16, bgcolor=t.CARD,
-                            border=ft.Border.all(1.5, ft.Colors.with_opacity(0.12, "#FFFFFF")),
-                            on_click=self._pick if not compact else None)
+            return ft.Container(ft.Row([t.pixel_icon("archive", color=t.BLUE), t.text(title, 13, t.MUTED)], spacing=10),
+                                padding=ft.Padding(16, 10, 16, 10), border_radius=16, bgcolor=t.CARD,
+                                border=ft.Border.all(1.5, ft.Colors.with_opacity(0.12, "#FFFFFF")), on_click=self._pick)
+        lead = t.pixel_icon("archive", size=48, color=t.BLUE)
+        body = [t.text(title, 15, weight=ft.FontWeight.W_600),
+                t.text(tr('plugins.plugins_add_tools_and_radios_made_by_other_people_you_s_580f52', 'Tools and radios made by other people. You see what a plugin is and accept its risks before it installs.'), 12, t.MUTED,
+                       text_align=ft.TextAlign.CENTER)]
+        choose = t.button(tr('plugins.choose_a_file_3e10c3', 'Choose a file'), self._pick, "folder")
+        content = ft.Column([lead, *body, ft.Container(height=4), choose], spacing=8,
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+        return ft.Container(content, padding=ft.Padding(32, 36, 32, 32), border_radius=16, bgcolor=t.CARD,
+                            border=ft.Border.all(1.5, ft.Colors.with_opacity(0.12, "#FFFFFF")), on_click=self._pick)
 
     def _row(self, plugin: plugins.Plugin, state: plugins.Plugin | None) -> ft.Control:
         s = self.app.settings
@@ -262,11 +262,9 @@ class PluginsView:
             choices.append((s.radio, tr('plugins.its_plugin_is_off_dc8701', '{value0} (its plugin is off)', value0=s.radio)))
         if len(choices) == 1:
             return []
-        picker = t.card(
+        picker = t.card_box(t.labeled_control(
             tr('plugins.what_carries_the_wireless_messages_dad79a', 'What carries the wireless messages'),
-            ft.Column([ft.Row([t.dropdown(choices, s.radio, on_select=lambda e: self._set_radio(e.control.value or ""))]),
-                       t.text(tr('plugins.the_games_page_shows_the_radio_in_use_before_you_start_87e986', 'The Games page shows the radio in use before you start.'), 12, t.MUTED)],
-                      spacing=8, tight=True))
+            t.dropdown(choices, s.radio, on_select=lambda e: self._set_radio(e.control.value or ""))))
         cards = [picker]
         if s.radio == "ldnd":
             cards.append(self.ldnd.control())
@@ -359,9 +357,8 @@ class PluginsView:
             self.source_field,
             t.button(tr('plugins.adding_source', 'Reading') if self.adding else tr('plugins.add_5e2ed1', 'Add'),
                      lambda e: self._add_source(), "plus", disabled=self.adding),
-        ], spacing=8), tr('plugins.source_explained', 'A source is a list of plugins someone publishes. Its plugins appear '
-                          'under Browse, and their updates on their cards. Following a source means trusting its '
-                          'publisher; every install still shows the risk screen.'))
+        ], spacing=8), tr('plugins.source_explained', 'A list of plugins someone publishes. Following one means trusting its publisher; '
+                          'every install still shows the risk screen.'))
         rows = []
         for source in listings:
             facts = [tr('plugins.source_count', '{value0} plugin{value1}', value0=len(source.entries),

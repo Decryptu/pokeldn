@@ -157,14 +157,12 @@ class DocsView:
         self.open_parents: set[str] = set()
         self.query = ""
         self.sections: list[Section] | None = None
-        self.search_field = t.field(hint=tr('docs.search_the_docs', 'Search the docs'),
-                                    prefix_icon=ft.Container(t.pixel_icon("search", color=t.FAINT),
-                                                             width=40, alignment=ft.Alignment.CENTER),
-                                    on_change=self._search, on_submit=self._submit)
+        self.search_field = t.search_field(tr('docs.search_the_docs', 'Search the docs'), self._search,
+                                           on_submit=self._submit)
         self.nav = ft.ListView(spacing=1, padding=8, expand=True)
         self.markdown = MarkdownDocument(app, self._link)
-        self.scroll = ft.ListView([ft.Container(self.markdown.control, width=860)], padding=ft.Padding(32, 24, 32, 32),
-                                  expand=True)
+        reader = t.readable(self.markdown.control, 780, margin=20 if t.compact else 32, top=24)
+        self.scroll = reader.content
         self.panes = t.Panes(
             (tr('docs.pane_pages', 'Pages'), "bulletlist", t.panel(ft.Column([
                 t.panel_header(tr('docs.docs_7af023', 'Docs'), t.icon_button("external-link",
@@ -173,7 +171,7 @@ class DocsView:
                 ft.Container(self.search_field, padding=ft.Padding(8, 0, 8, 4)),
                 t.fade(self.nav),
             ], spacing=0, expand=True), width=t.SIDEBAR_WIDTH)),
-            (tr('docs.pane_read', 'Read'), "book-open", t.surface(t.fade(self.scroll), radius=20, expand=True)))
+            (tr('docs.pane_read', 'Read'), "book-open", t.surface(reader, radius=20, expand=True)))
         self.control = self.panes.control
         self.show("guide", update=False)
 

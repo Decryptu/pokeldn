@@ -459,7 +459,7 @@ def test_a_pokemon_file_shows_its_own_species_and_shininess(monkeypatch, form):
     asyncio.run(picker._use_file(None))
     assert shown == [(6, True, form)]
     # The form shows beside the species, not among the options folded under it.
-    assert picker.options.chosen["form"] == form and picker.options.label.value == "Default"
+    assert picker.options.chosen["form"] == form and picker.options.label.value == ""
     assert (saved[-1]["species"], saved[-1]["shiny"], picker.species.value, picker.shiny.value) == (6, True, "6", True)
 
 
@@ -963,6 +963,7 @@ def test_a_trainer_per_game_edits_only_the_chosen_games_trainer(tmp_path, monkey
         while stack:
             control = stack.pop(0)
             if isinstance(control, ft.Column) and len(control.controls) == 2 \
+                    and isinstance(control.controls[0], ft.Text) \
                     and isinstance(control.controls[1], (ft.TextField, ft.Dropdown)):
                 found[control.controls[0].value] = control.controls[1]
             stack += [c for c in (getattr(control, "controls", None) or [getattr(control, "content", None)])
@@ -1669,7 +1670,7 @@ def test_the_raid_card_lists_its_scripted_actions_after_its_rewards(monkeypatch)
     picker.context = lambda: raid_search.contexts(event=raid_event.Event(
         1, "", (no_actions,), event.fixed, event.lottery, event.dens))[0]
     picker._show("00000001", update=False)
-    assert texts()[-1] == "No scripted actions."
+    assert "Scripted actions" not in texts()
 
 
 GIFT_EVENTS = [
@@ -2549,6 +2550,7 @@ def test_a_gts_redraw_keeps_every_sprite_it_already_sent(monkeypatch):
     for name in ("status", "heading", "note"):
         setattr(view, name, ft.Text(""))
     view.grid, view.mine, view.detail = ft.Row(), ft.Column(), ft.Column()
+    view.mine_box = ft.Container()
     monkeypatch.setattr(view_gts.GtsView, "client", property(lambda self: client))
     view.render()
     first, tiles = len(made), list(view.grid.controls)

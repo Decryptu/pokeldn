@@ -15,7 +15,7 @@ from pokeldn.app import events_gallery as gallery
 from pokeldn.sv import raid_event
 
 NONE = "-"
-NO_EVENT = tr('raid_event.no_event_a_standard_raid_type_an_event_or_a_pokemon_to__22d3fd', 'No event, a standard raid · type an event or a Pokemon to search')
+NO_EVENT = tr('raid_event.no_event_a_standard_raid_type_an_event_or_a_pokemon_to__22d3fd', 'Search an event or a Pokemon')
 ORDER = "#raid-event-order"       # "newest" (the default) or "oldest", kept with the tool's values
 FOLDED = "#raid-event-folded"     # the chosen event while the card is folded, set aside until unfolded
 CATCH = "--raid-catch-normal"
@@ -190,7 +190,7 @@ class RaidEventPicker:
         who = (tr('raid_event.names_and', '{value0} and {value1}', value0=", ".join(names[:-1]), value1=names[-1])
                if len(names) > 1 else "".join(names))
         self.catch.controls = [box.control, t.text(
-            tr('raid_event.a_save_can_catch_only_once_checked_a_save_that_already__1b48ec', 'A save can catch {value0} only once. Checked, a save that already caught it can catch it again, and the Pokemon caught is as legal as the first.', value0=who), 12, t.MUTED)]
+            tr('raid_event.a_save_can_catch_only_once_checked_a_save_that_already__1b48ec', 'A save can catch {value0} only once. Turn this on to catch it again, just as legal.', value0=who), 12, t.MUTED)]
 
     # Download, check, update
 

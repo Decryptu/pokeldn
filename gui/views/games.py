@@ -135,8 +135,8 @@ class GamesView:
         self.cards = ft.Column(spacing=t.GAP)
         self.run_panel = ft.Column(spacing=t.GAP, visible=False)    # show_run_cards
         # The cards start below the toolbar and scroll under its glass.
-        self.body = ft.ListView([self.variants, ft.Container(self.summary, alignment=ft.Alignment.CENTER,
-                                              padding=ft.Padding(12, 0, 12, 4)), self.run_panel, self.cards],
+        self.summary_line = ft.Container(self.summary, alignment=ft.Alignment.CENTER, padding=ft.Padding(12, 0, 12, 4))
+        self.body = ft.ListView([self.variants, self.summary_line, self.run_panel, self.cards],
                                 spacing=t.GAP, padding=ft.Padding(0, 62, 0, 24), expand=True)
         self.tabs = ft.Container()
         self.session = SessionPanel(app, self)
@@ -371,7 +371,9 @@ class GamesView:
         row = (game.key, activity_of(game, tool).key)
         self.last[row] = tool.key
         self.chosen.setdefault(row, {}).update(tool.variant)
-        self.summary.value = tool.summary
+        # A built-in tool's name and choices say it all; a plugin's tool needs its own words.
+        self.summary.value = tool.summary if plugins.owner(tool.key) else ""
+        self.summary_line.visible = bool(self.summary.value)
         self.tabs.content = t.segmented([("basic", tr('games.basic_0e35f6', 'Basic'), "sliders-horizontal"),
                                           ("all", tr('games.advanced_9f088d', 'Advanced'), "bulletlist")], self.tab, self._tab, track=False)
         self.render_tree()
@@ -413,7 +415,6 @@ class GamesView:
                         ft.Container(name, expand=True),
                         t.badge(tr('games.soon_cf0ee3', 'Soon'), t.FAINT) if soon else ft.Container(),
                     ], spacing=10), padding=ft.Padding(24, 7, 8, 7), border_radius=12,
-                        tooltip=shown.summary if len(activity.tools) == 1 else None,
                         bgcolor=t.SELECTED if active else None,
                         on_click=lambda e, g=game, x=shown: self.pick(g, x)))
                 rows.append(ft.Container(height=6))
@@ -452,7 +453,7 @@ class GamesView:
         if choices:
             rows.append(t.choice_row(tr('games.your_game', 'Your game'), choices, self.selected_version(), self._played))
         # Side by side while they fit, one under another on a narrow window.
-        self.variants.controls = [t.card_box(ft.Row(rows, spacing=24, run_spacing=12, wrap=True, alignment=ft.MainAxisAlignment.CENTER))] if rows else []
+        self.variants.controls = [t.card_box(ft.Row(rows, spacing=16, run_spacing=12, wrap=True, alignment=ft.MainAxisAlignment.CENTER))] if rows else []
         self.variants.visible = bool(rows)
 
     def _played(self, version: str) -> None:
@@ -538,7 +539,7 @@ class GamesView:
             elif kind == "field" and item.kind == "switch" and item.your_ot:
                 control, note = self.input(item), t.text(self.description(item), 12, t.MUTED)
                 self.locks.append((item, control, note))
-                out.append(t.card(item.label, note, trailing=control))
+                out.append(t.card(item.label, None, note, trailing=control))
             elif kind == "field" and item.kind == "switch":
                 out.append(t.card(item.label, None, item.help, trailing=self.input(item)))
             elif kind == "field" and item.kind == "pokemon" and item.queued and not item.events:
@@ -719,10 +720,7 @@ class GamesView:
     # All tab
 
     def all_rows(self) -> list[ft.Control]:
-        search = t.field(value=self.search, hint=tr('games.search_the_options_596033', 'Search the options'), autofocus=False,
-                         prefix_icon=ft.Container(t.pixel_icon("search", color=t.FAINT),
-                                                  width=40, alignment=ft.Alignment.CENTER),
-                         on_change=self._search)
+        search = t.search_field(tr('games.search_the_options_596033', 'Search the options'), self._search, self.search)
         self.flag_list = ft.Column(spacing=0)
         self._fill_flags()
         return [t.card(tr('games.advanced_options_9443ff', 'Advanced options'), ft.Column([search, self.flag_list], spacing=10,
@@ -786,6 +784,11 @@ class GamesView:
 
         if switch:
             control = t.switch(bool(value), lambda e: store(e.control.value))
+        elif bound is not None and bound.choices:
+            control = ft.Container(t.dropdown([(key or EMPTY, translate(label)) for key, label in bound.choices],
+                                              value or EMPTY,
+                                              on_select=lambda e: store("" if e.control.value == EMPTY else e.control.value)),
+                                   width=260)
         elif flag.kind == "choice":
             control = ft.Container(t.dropdown([(EMPTY, tr("games.default_choice", "default"))] + [(c, translate(c)) for c in flag.choices],
                                               value or EMPTY,
@@ -800,11 +803,11 @@ class GamesView:
             if field.flag == flag.option and field.choice_help:
                 detail = dict(field.choice_help).get(value or flag.default, "")
                 break
-        lines = ([bound.help] if bound and bound.help else [help_text(self.tool.key, flag.option, flag.help)])
+        # A labelled field has its own words; the parser's are for the command line.
+        lines = ([bound.help] if bound else [help_text(self.tool.key, flag.option, flag.help)])
         if detail:
             lines.append(detail)
-        help_ = t.text("\n".join(l for l in lines if l) or tr('games.no_description_06a694', 'No description.'), 12, t.MUTED, max_lines=4,
-                       overflow=ft.TextOverflow.ELLIPSIS)
+        help_ = t.text("\n".join(l for l in lines if l), 12, t.MUTED, max_lines=4, overflow=ft.TextOverflow.ELLIPSIS)
 
         def toggle(e):
             help_.max_lines = None if help_.max_lines else 4
@@ -814,7 +817,7 @@ class GamesView:
                           t.text(flag.option, 12, t.BLUE if value != bound.default else t.MUTED,
                                  font_family=t.MONO)], spacing=8, wrap=True) if bound else
                   t.text(flag.option, 13, t.BLUE if value else t.TEXT, font_family=t.MONO),
-                  ft.Container(help_, on_click=toggle, tooltip=tr('games.show_all_2150d8', 'Show all') if len(lines) > 4 else None)]
+                  *([ft.Container(help_, on_click=toggle)] if help_.value else [])]
         # A switch stays at the row's end; a field goes under its description, which beside a 220 px
         # field had a third of a phone's width.
         if not switch:
@@ -916,27 +919,27 @@ class SessionPanel:
         self.command_text = command_block.text
         self.command_box = command_block.control
         self.command_box.visible = False
-        self.log = Log(app.page, tr('games.the_session_s_output_appears_here_07c340', "The session's output appears here."),
-                       private=lambda: app.settings.names() if app.settings.private_logs else None)
-        tools = ft.Row([
-            t.icon_button("code", self._toggle_command, tr('games.show_the_command_324bde', 'Show the command')),
-            t.icon_button("copy", self._copy_log, tr('games.copy_the_log_e01862', 'Copy the log')),
-            t.icon_button("folder", self._open_received, tr('games.open_the_received_folder_aae612', 'Open the Received folder')),
-        ], spacing=0)
+        self.log = Log(app.page, private=lambda: app.settings.names() if app.settings.private_logs else None,
+                       on_first=lambda: self.show_output(True))
+        # The output takes its room once there is some; until then the console steps have it.
+        self.output_head = ft.Container(ft.Row([
+            t.text(tr('games.output_b2439b', 'Output'), 12, t.MUTED, weight=ft.FontWeight.W_600, expand=True),
+            t.icon_button("copy", self._copy_log, tr('games.copy_the_log_e01862', 'Copy the log'))]),
+            padding=ft.Padding(18, 0, 12, 4), visible=False)
+        self.output = ft.Container(self.log.control, padding=ft.Padding(12, 0, 12, 12), expand=2, visible=False)
         self.control = t.panel(ft.Column([
-            t.panel_header(tr('games.session_6959b4', 'Session'), self.status),
+            t.panel_header(tr('games.session_6959b4', 'Session'), self.status,
+                           t.icon_button("code", self._toggle_command, tr('games.show_the_command_324bde', 'Show the command')),
+                           t.icon_button("folder", self._open_received, tr('games.open_the_received_folder_aae612', 'Open the Received folder'))),
             # The checklist and the steps scroll; Start stays in view below them.
             ft.Container(t.fade(ft.Column([self.notice, self.board_screen.control, self.board_line, self.partner, self.offering, self.transfer, self.received,
                                                      self.steps],
                                           spacing=24,
                                           scroll=ft.ScrollMode.AUTO)),
                          padding=ft.Padding(18, 8, 18, 0), expand=3),
-            ft.Container(ft.Column([
-                self.action,
-                ft.Row([t.text(tr('games.output_b2439b', 'Output'), 12, t.MUTED, weight=ft.FontWeight.W_600, expand=True), tools]),
-                self.command_box,
-            ], spacing=12), padding=ft.Padding(18, 14, 18, 8)),
-            ft.Container(self.log.control, padding=ft.Padding(12, 0, 12, 12), expand=2),
+            ft.Container(ft.Column([self.command_box, self.action], spacing=12), padding=ft.Padding(18, 14, 18, 16)),
+            self.output_head,
+            self.output,
         ], spacing=0, expand=True), width=t.SESSION_WIDTH)
         self.set_status(tr('games.ready_5fa7aa', 'Ready'), t.MUTED)
         self.board_screen.show(app.settings.board_screen)
@@ -949,12 +952,22 @@ class SessionPanel:
         running = label.startswith(tr('games.running_f4ccae', 'Running'))
         self.status_dot.bgcolor = color
         self.status.tooltip = description
+        self.status.visible = description != tr('games.idle_ab0171', 'Idle')
         self.status_label.label = description
         if running and not self.pulsing:
             self.status_dot.opacity = 0.35
         elif not running:
             self.status_dot.opacity = 1
         self.pulsing = running
+
+    def show_output(self, on: bool) -> None:
+        if self.output.visible == on:
+            return
+        self.output.visible = self.output_head.visible = on
+        try:
+            self.control.update()
+        except RuntimeError:    # not on the page: the next refresh sends it
+            pass
 
     def _pulse(self, e) -> None:
         if self.pulsing:
@@ -964,6 +977,7 @@ class SessionPanel:
     def show(self, tool: Tool) -> None:
         if tool is not self.tool and not (self.app.process and self.app.process.running):
             self.log.clear()
+            self.output.visible = self.output_head.visible = False
             self.set_status(tr('games.ready_5fa7aa', 'Ready'), t.MUTED)
             self.seen, self.received.content, self.received.visible = {}, None, False
             self.transfer.content, self.transfer.visible = None, False
@@ -981,7 +995,7 @@ class SessionPanel:
         steps = command.steps(self.tool, self.games.values)
         if steps != self.shown_steps:
             self.shown_steps = steps
-            self.steps.content = t.section(tr('games.on_the_console_b01a90', 'On the console'), t.step_list(steps))
+            self.steps.content = t.section(tr('games.steps_heading', 'Steps'), t.step_list(steps))
 
     def checklist(self) -> list[tuple[str, str, str, str]]:
         """(state, what, how to fix it, the page that fixes it) for each thing Start needs.
@@ -1008,9 +1022,8 @@ class SessionPanel:
                            "block" if status.state in ("missing", "choose", "controller") else "warn")
             items.append((board_state, status.title, "" if status.ready else status.detail, "board"))
         if missing := translate(command.missing_offer(self.tool, self.games.values)):
-            hint = tr('games.pick_a_species_then_press_build_e1b97f', ' Pick a species, then press Build.') if missing.startswith(tr('games.build_bdd254', 'Build')) else ""
-            items.append(("block", tr('games.pokemon_to_offer_585ae1', 'Pokemon to offer'), missing + hint, ""))
-        items += [("block", tr('games.check_the_options_c715a0', 'Check the options'), translate(problem), "") for problem in
+            items.append(("block", missing.rstrip("."), "", ""))
+        items += [("block", translate(problem).rstrip("."), "", "") for problem in
                   command.problems(self.tool, self.games.values)]
         return items
 
@@ -1032,28 +1045,25 @@ class SessionPanel:
         page = "use_board" if board_in else "plugins"
         return "block", tr('games.ldnd_not_running', 'The USB Wi-Fi adapter is not ready'), how, page
 
-    def render_checklist(self, items) -> ft.Control:
-        if all(state == "ok" for state, *_ in items):
-            return ft.Row([t.pixel_icon("checkbox-on", color=t.GREEN),
-                           t.text(tr('games.ready_to_start_bc403c', 'Ready to start'), 13, t.TEXT, expand=True),
-                           t.secondary_button(tr('games.board_4816cb', 'Board'), lambda e: self.app.navigate("board"), "cpu")], spacing=8)
-        looks = {"ok": ("checkbox-on", t.GREEN), "wait": ("refresh", t.BLUE),
+    def render_checklist(self, items) -> ft.Control | None:
+        """What is left to do, each with the button that opens its page; None once Start has all it needs."""
+        looks = {"wait": ("refresh", t.BLUE),
                  "warn": ("warning-diamond", t.AMBER), "block": ("warning-diamond", t.RED)}
         labels = {"settings": tr('games.settings_74a883', 'Settings'), "board": tr('games.board_4816cb', 'Board'), "plugins": tr('games.plugins_9514b7', 'Plugins'),
                   "use_board": tr('games.use_the_board', 'Use the board')}
         rows = []
         for state, what, how, page in items:
+            if state == "ok":
+                continue
             icon, color = looks[state]
             rows.append(ft.Row([
-                ft.Container(t.pixel_icon(icon, color=color), padding=ft.Padding(0, 1, 0, 0)),
+                t.pixel_icon(icon, color=color),
                 ft.Column([t.text(what, 13, weight=ft.FontWeight.W_600)] +
-                          ([t.text(how, 12, t.MUTED)] if how else []), spacing=1, expand=True),
-            ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.START))
-            if page and state != "ok":
-                rows.append(ft.Row([t.secondary_button(labels[page], self._use_board if page == "use_board" else
-                                                       lambda e, k=page: self.app.navigate(k))],
-                                   alignment=ft.MainAxisAlignment.END))
-        return t.section(tr('games.before_you_start_74e492', 'Before you start'), ft.Column(rows, spacing=10))
+                          ([t.text(how, 12, t.MUTED)] if how else []), spacing=1, tight=True, expand=True),
+                *([t.secondary_button(labels[page], self._use_board if page == "use_board" else
+                                      lambda e, k=page: self.app.navigate(k))] if page else []),
+            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        return ft.Column(rows, spacing=10, tight=True) if rows else None
 
     def _use_board(self, e=None) -> None:
         self.app.settings.radio = ""
@@ -1070,6 +1080,7 @@ class SessionPanel:
         if items != self.shown_checklist:
             self.shown_checklist = items
             self.board_line.content = None if items is None else self.render_checklist(items)
+            self.board_line.visible = self.board_line.content is not None
         blocked = items is not None and any(state == "block" for state, *_ in items)
         if here:
             action = (tr('games.stop_cae7d5', 'Stop'), self._stop, "stop", t.RED)

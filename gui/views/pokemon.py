@@ -88,7 +88,7 @@ class PokemonPicker:
             self.name_slot,
             self.result,
             self.options.control,
-            ft.Row([t.secondary_button(tr('pokemon.or_use_a_pokemon_file_26272a', 'Or use a Pokemon file'), self._use_file, "file"),
+            ft.Row([t.secondary_button(tr('pokemon.or_use_a_pokemon_file_26272a', 'Open a file'), self._use_file, "file"),
                     t.secondary_button(tr('pokemon.import_paste_1632a4', 'Import paste'), self._paste, "bulletlist"),
                     self.export_button,
                     self.duplicate_button,
@@ -575,12 +575,11 @@ class OfferQueue:
         self.add_box.opacity = 0.5 if full else 1.0
         if self.limit is None:
             self.count.value = (tr('pokemon.queued_in_order', '{value0} queued, traded in this order', value0=len(self.slots)) if several
-                                else tr('pokemon.add_more_pokemon_in_one_session', 'Queue as many Pokemon as you want in one session'))
+                                else "")
         else:
             self.count.value = (tr('pokemon.of_traded_in_this_order_62513d', '{value0} of {value1}, traded in this order', value0=len(self.slots), value1=self.limit) if several
                                 else tr('pokemon.up_to_pokemon_in_one_session_8ad4e5', 'Up to {value0} Pokemon in one session', value0=self.limit))
-        if drop.AVAILABLE and not full:
-            self.count.value += tr('pokemon.or_drop_files_here_0ae5f0', '; or drop files here')
+        self.count.visible = bool(self.count.value)
         self.count.color = t.MUTED
 
     def _spread(self, at: int, items: list) -> list[tuple[dict, object]]:
@@ -951,7 +950,7 @@ class OfferOptions:
         # The form and sweet show beside the species.
         count = sum(1 for k, v in self.chosen.items()
                     if k not in ("form", "sweet") and (v if isinstance(v, dict) else v is not None))
-        self.label.value = tr('pokemon.set_f4c8f3', '{value0} set', value0=count) if count else tr('pokemon.default', 'Default')
+        self.label.value = tr('pokemon.set_f4c8f3', '{value0} set', value0=count) if count else ""
         self.clear.visible = bool(count)
 
     def _toggle(self, e) -> None:

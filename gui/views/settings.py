@@ -62,7 +62,7 @@ class SettingsView:
         self.storage_result = t.text("", 12, t.MUTED, visible=False)
         self.storage_inventory = storage.Inventory()
         self.storage_work = False
-        self.clear_button = t.button(tr('settings.clear_local_files_2f0392', 'Clear local files'), self._clear_local, "folder", filled=False,
+        self.clear_button = t.button(tr('settings.clear_local_files_2f0392', 'Clear...'), self._clear_local, "trash", filled=False,
                                      disabled=True)
         self.backup_state = t.text("", 12, t.MUTED, visible=False)
         self.backup_work = False
@@ -71,13 +71,10 @@ class SettingsView:
         self._update_text()
         self.show_advanced = False
         self.query = ""
-        self.search_field = t.field(hint=tr('settings.search_the_settings', 'Search the settings'),
-                                    prefix_icon=ft.Container(t.pixel_icon("search", color=t.FAINT),
-                                                             width=40, alignment=ft.Alignment.CENTER),
-                                    on_change=self._search)
+        self.search_field = t.search_field(tr('settings.search_the_settings', 'Search the settings'), self._search)
         # The game a trainer per game edits; a restart must not look like the trainer was forgotten.
         self.trainer_game = app.settings.last_edited(dict(TRAINER_GAMES)) or "firered"
-        self.column = ft.Column(spacing=t.GAP)
+        self.column = ft.Column(spacing=t.GAP, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
         self.scroll = t.readable(self.column, 760)
         self.control = self.scroll
         self.render()
@@ -109,12 +106,24 @@ class SettingsView:
         trainer = self._trainer()
 
         def entry(title, body=None, description="", trailing=None, keywords=""):
-            # The search reads a card's title, description and any extra keywords (docs/gui.md, Settings search).
-            return f"{title} {description} {keywords}".strip(), t.card(title, body, description, trailing=trailing)
+            # The search reads an entry's title, description and any extra keywords (docs/gui.md, Settings search).
+            return f"{title} {description} {keywords}".strip(), t.card_content(title, body, description, trailing=trailing)
 
         def switch(name, label, help_):
             return entry(label, None, help_,
                          trailing=t.switch(getattr(s, name), lambda e: self.save(name, e.control.value)))
+
+        def choice(title, dropdown, description=""):
+            """A dropdown at the row's end, or on a phone under its title."""
+            if t.compact:
+                return entry(title, dropdown, description)
+            return entry(title, None, description, trailing=ft.Container(dropdown, width=290))
+
+        def buttons(title, controls, description, states):
+            row = ft.Row(controls, spacing=10, tight=not t.compact, wrap=t.compact)
+            body = [*([row] if t.compact else []), *states]
+            # One line stands on its own: hidden, it leaves no gap under the title.
+            return entry(title, body[0] if len(body) == 1 else ft.Column(body, spacing=8, tight=True), description, trailing=None if t.compact else row)
 
         def link(label, url):
             return t.link_button(label, lambda e: self.app.page.run_task(self.app.open_url, url))
@@ -124,11 +133,11 @@ class SettingsView:
                                       padding=ft.Padding(4, 8, 0, 0))
 
         advanced = [
-            entry(tr('settings.serial_speed_1ed128', 'Serial speed'), speed, tr('settings.how_fast_the_computer_talks_to_the_board_keep_the_defau_4942ca', 'Keep the default unless a guide says otherwise.')),
-            entry(tr('settings.transmit_power', 'Transmit power'), power, tr('settings.transmit_power_help', 'Automatic uses 8.5 dBm on ESP32-C3 and full power on other boards.')),
+            choice(tr('settings.serial_speed_1ed128', 'Serial speed'), speed, tr('settings.how_fast_the_computer_talks_to_the_board_keep_the_defau_4942ca', 'Keep the default unless a guide says otherwise.')),
+            choice(tr('settings.transmit_power', 'Transmit power'), power, tr('settings.transmit_power_help', 'Automatic uses 8.5 dBm on ESP32-C3 and full power on other boards.')),
             switch("board_trace", tr('settings.record_the_board_s_serial_traffic_e599a1', "Record the board's serial traffic"),
                    tr('settings.adds_the_board_s_counters_and_every_serial_message_to_t_615de0', 'Include board counters and serial messages in session records for bug reports.')),
-            entry(tr('settings.home_tracker_2e98ab', 'HOME tracker'), t.dropdown([("empty", tr('settings.leave_it_empty_default_3eca45', 'Leave it empty (default)')), ("made", tr('settings.make_one_495c86', 'Make one'))],
+            choice(tr('settings.home_tracker_2e98ab', 'HOME tracker'), t.dropdown([("empty", tr('settings.leave_it_empty_default_3eca45', 'Leave it empty (default)')), ("made", tr('settings.make_one_495c86', 'Make one'))],
                                               s.home_tracker, on_select=lambda e: self._home_tracker(e.control.value)),
                    tr('settings.what_the_bank_the_pokemon_builder_and_mystery_gift_simu_2ba22b', 'PKHeX flags an empty tracker; Pokemon HOME refuses a generated one.')),
             entry(tr('settings.allow_illegal', 'Allow non-legal Pokemon'), None,
@@ -148,52 +157,51 @@ class SettingsView:
                                   padding=ft.Padding(4, 12, 0, 0))
         self.main = [
             section(tr('settings.your_setup_d0e2ca', 'Your setup')),
-            entry(tr('settings.app_language_b8352b', 'App language'), t.dropdown(
-                [("", tr('settings.english_ba118b', 'English')), *((p.id, p.name) for p in plugins.discover() if p.locale and not p.error)],
-                s.app_language, on_select=lambda e: self._language(e.control.value)),
-                tr('settings.community_language_packs_restart_pokeldn_to_apply_this__f11c09', 'Requires restart.')),
             entry(tr('settings.switch_keys_f1b42d', 'Switch keys'), ft.Column([keys.control, self.keys_state], spacing=8),
                    tr('settings.prod_keys_dumped_from_your_own_console_needed_to_talk_t_26673c', 'prod.keys dumped from your console. Stays on this computer.')),
-            entry(tr('settings.your_trainer_d70afb', 'Your trainer'), trainer,
-                   tr('settings.your_trainer_detail', 'Original trainer (OT) and IDs for Pokemon pokeldn builds.'),
-                   keywords=" ".join((
-                       tr('settings.receiver_owns', "Give traded Pokemon to the receiver's trainer"),
-                       tr('settings.receiver_owns_detail', "Use the receiving console's OT and IDs for built trades. Files and banked Pokemon keep their own."),
-                       tr('settings.trainer_per_game', 'A different trainer for each game'),
-                       tr('settings.find_mine', 'Find mine'),
-                       "OT TID SID Secret ID",
-                   ))),
-            switch("retry_trades", tr('settings.retry_trades', 'Retry failed trades'),
-                   tr('settings.retry_trades_detail', 'Retry up to 3 times after 15 s if a trade fails.')),
-            switch("larger_text", tr('settings.larger_text', 'Larger text'),
-                   tr('settings.larger_text_detail', 'Requires restart.')),
-            switch("board_screen", tr('settings.board_screen', "Show the board's screen"),
-                   tr('settings.board_screen_detail', "Show the board's status display in the Session panel.")),
             entry(tr('settings.received_pokemon_1d657d', 'Received Pokemon'), ft.Row([ft.Container(received.control, expand=True),
                                                t.icon_button("external-link",
                                                              lambda e: open_folder(os.path.expanduser(s.received)),
                                                              tr('settings.open_it_acfe1b', 'Open it'))]),
-                   ""),
-            section(tr('settings.ai_section', 'AI assistants')),
+                   tr('settings.received_help', 'Where the Pokemon your console sends are saved.')),
+            entry(tr('settings.your_trainer_d70afb', 'Your trainer'), trainer,
+                   tr('settings.your_trainer_detail', 'Original trainer (OT) and IDs for Pokemon pokeldn builds.'),
+                   keywords=" ".join((
+                       tr('settings.receiver_owns', "Give traded Pokemon to the receiver's trainer"),
+                       tr('settings.trainer_per_game', 'A different trainer for each game'),
+                       tr('settings.find_mine', 'Find mine'),
+                       "OT TID SID Secret ID",
+                   ))),
+            section(tr('settings.sessions_section', 'Sessions')),
+            switch("retry_trades", tr('settings.retry_trades', 'Retry failed trades'),
+                   tr('settings.retry_trades_detail', 'Up to 3 times, 15 s apart.')),
+            switch("board_screen", tr('settings.board_screen', "Show the board's screen"),
+                   tr('settings.board_screen_detail', "In the Session panel.")),
+            section(tr('settings.app_section', 'The app')),
+            choice(tr('settings.app_language_b8352b', 'App language'), t.dropdown(
+                [("", tr('settings.english_ba118b', 'English')), *((p.id, p.name) for p in plugins.discover() if p.locale and not p.error)],
+                s.app_language, on_select=lambda e: self._language(e.control.value)),
+                tr('settings.community_language_packs_restart_pokeldn_to_apply_this__f11c09', 'Requires restart.')),
+            switch("larger_text", tr('settings.larger_text', 'Larger text'),
+                   tr('settings.larger_text_detail', 'Requires restart.')),
+            entry(tr('settings.updates_22e2ba', 'Updates'), ft.Row([t.button(tr('settings.check_now_2937cf', 'Check now'), self._check_update, "refresh", filled=False),
+                                      self.update_state], spacing=10),
+                   tr('settings.asks_github_for_a_newer_pokeldn_when_the_app_starts_and_b07880', 'Check GitHub and plugin sources on startup.'),
+                   trailing=t.switch(s.check_updates, lambda e: self.save("check_updates", e.control.value))),
             entry(tr('settings.ai_access', 'Let AI assistants use pokeldn'), self._assistant_body(),
                   tr('settings.ai_access_detail', 'Claude, ChatGPT, Gemini and other assistants on this computer can start trades, '
                      'gifts and raids, and change these settings. Only apps on this computer can connect.'),
                   trailing=t.switch(s.mcp, lambda e: self._assistant(e.control.value))),
             section(tr('settings.storage_a69c4d', 'Storage')),
-            entry(tr('settings.local_files_3eb956', 'Local files'), ft.Column([
-                self.storage_state,
-                ft.Row([self.clear_button], spacing=10),
-                self.storage_result,
-            ], spacing=8),
-                   tr('settings.free_space_used_by_session_records_logs_temporary_offer_f7ffba', 'Clear session logs, captures, and temporary files. Keeps received Pokemon, keys, and settings.')),
-            entry(tr('settings.backup', 'Backup and restore'), ft.Column([
-                ft.Row([t.button(tr('settings.backup_make', 'Back up...'), self._backup, "download", filled=False,
-                                 disabled=self.backup_work),
-                        t.button(tr('settings.backup_restore', 'Restore...'), self._pick_restore, "upload", filled=False,
-                                 disabled=self.backup_work)], spacing=10, wrap=True),
-                self.backup_state,
-            ], spacing=8),
-                   tr('settings.backup_detail', 'Settings, bank, received Pokemon, saves, GTS listings, and macros. Excludes keys and plugins.')),
+            buttons(tr('settings.local_files_3eb956', 'Local files'), [self.clear_button],
+                   tr('settings.free_space_used_by_session_records_logs_temporary_offer_f7ffba', 'Clear session logs, captures, and temporary files. Keeps received Pokemon, keys, and settings.'),
+                   [self.storage_state, self.storage_result]),
+            buttons(tr('settings.backup', 'Backup and restore'),
+                    [t.button(tr('settings.backup_make', 'Back up...'), self._backup, "download", filled=False,
+                              disabled=self.backup_work),
+                     t.button(tr('settings.backup_restore', 'Restore...'), self._pick_restore, "upload", filled=False,
+                              disabled=self.backup_work)],
+                   tr('settings.backup_detail', 'Settings, bank, received Pokemon, saves, GTS listings, and macros. Excludes keys and plugins.'), [self.backup_state]),
             section(tr('settings.bug_reports_aa0e58', 'Bug reports')),
             entry(tr('settings.record_every_session_f5f9d8', 'Record every session'), ft.Row([t.button(tr('settings.open_the_records_6fade1', 'Open the records'), lambda e: open_folder(
                 str(SESSION / "captures")), "folder", filled=False)]),
@@ -206,13 +214,9 @@ class SettingsView:
                                             self._toggle_advanced)])
         self.advanced = [section(tr('settings.advanced_section', 'Advanced settings')), *advanced]
         self.tail = [
-            section(tr('settings.app_section', 'The app')),
-            entry(tr('settings.updates_22e2ba', 'Updates'), ft.Row([t.button(tr('settings.check_now_2937cf', 'Check now'), self._check_update, "refresh", filled=False),
-                                      self.update_state], spacing=10),
-                   tr('settings.asks_github_for_a_newer_pokeldn_when_the_app_starts_and_b07880', 'Check GitHub and plugin sources on startup.'),
-                   trailing=t.switch(s.check_updates, lambda e: self.save("check_updates", e.control.value))),
-            entry(tr('settings.about_pokeldn_7bfa4b', 'About pokeldn {value0}', value0=__version__), ft.Row([link(label, url) for label, url in LINKS], spacing=4),
-                   tr('settings.pokeldn_is_agplv3_pokemon_are_checked_with_pkhex_core_g_689838', 'pokeldn is AGPLv3. Pokemon are checked with PKHeX.Core (GPLv3).')),
+            section(tr('settings.about_section', 'About')),
+            entry(tr('settings.about_pokeldn_7bfa4b', 'pokeldn {value0}', value0=__version__), ft.Row([link(label, url) for label, url in LINKS], spacing=4),
+                   tr('settings.pokeldn_is_agplv3_pokemon_are_checked_with_pkhex_core_g_689838', 'AGPLv3. Pokemon are checked with PKHeX.Core (GPLv3).')),
         ]
         self._fill()
 
@@ -354,33 +358,31 @@ class SettingsView:
         self.column.update()
 
     def _fill(self) -> None:
-        """A query shows every card whose title or description holds it, advanced ones included, under its section."""
+        """Each section's entries on one card. A query keeps the entries whose title or description holds it,
+        advanced ones included."""
         query = self.query.lower().strip()
-        if not query:
-            # Section headings of the advanced cards and the app's cards show only in search results.
-            shown = [c for _, c in self.main] + [self.toggle] + \
-                [c for text, c in (self.advanced if self.show_advanced else []) + self.tail if text is not None]
-        else:
-            shown, heading = [], None
-            for text, control in self.main + self.advanced + self.tail:
+
+        def cards(entries):
+            sections = []
+            for text, control in entries:
                 if text is None:
-                    heading = control
+                    sections.append((control, []))
                 elif query in text.lower():
-                    if heading is not None:
-                        shown.append(heading)
-                        heading = None
-                    shown.append(control)
-            if not shown:
-                shown = [t.text(tr('settings.no_setting_matches', 'No setting matches.'), 12, t.MUTED)]
+                    sections[-1][1].append(control)
+            return [c for heading, found in sections if found for c in (heading, t.card_group(found))]
+
+        if query:
+            shown = cards(self.main + self.advanced + self.tail) or [
+                t.text(tr('settings.no_setting_matches', 'No setting matches.'), 12, t.MUTED)]
+        else:
+            shown = [*cards(self.main), self.toggle, *(cards(self.advanced) if self.show_advanced else []),
+                     *cards(self.tail)]
         self.column.controls = [self.title, self.search_field, *shown]
 
 
     def _trainer(self) -> ft.Control:
-        """Trainer configuration:
-        1. Picker for who owns built trades (Your trainer vs Receiving console).
-        2. Always-visible trainer profile editor below; its heading switches to 'Fallback trainer'
-           when Receiving console is selected.
-        3. Scope picker (One for all games vs Per game) + Game picker side-by-side, then Name/Gender/Language/IDs."""
+        """Who owns built trades, the trainer's scope (one for all games or one per game), then its name, gender,
+        language and IDs. With the receiving console as owner, that trainer is the fallback."""
         s = self.app.settings
         game = self.trainer_game if s.per_game_trainer else None
         is_gba = VERSION_GAME.get(game, game) in GEN3 if game else False
@@ -397,7 +399,7 @@ class SettingsView:
                 ]
             else:
                 game_status.controls = [
-                    t.text(tr('settings.trainer_using_shared', 'Using shared trainer — edit any field below to customize.'), 12, t.MUTED),
+                    t.text(tr('settings.trainer_using_shared', 'Uses the shared trainer. Edit a field to give this game its own.'), 12, t.MUTED),
                 ]
             if update:
                 try:
@@ -459,8 +461,9 @@ class SettingsView:
                 boxes = [tid_col, sid_col]
             return ft.Row([*boxes, self._find_button(game or row)], spacing=10, vertical_alignment=ft.CrossAxisAlignment.END)
 
-        # 1. Who owns traded Pokemon built by pokeldn
-        rows: list[ft.Control] = [
+        # 1. Who owns the Pokemon built for a trade, and whether the trainer below is every game's or one's
+        games = [(key, name) for key, name in TRAINER_GAMES if key != "rse" or preview.enabled()]
+        pickers = [
             column(
                 tr('settings.trainer_trade_owner', 'Original trainer for built trades'),
                 t.dropdown(
@@ -470,30 +473,9 @@ class SettingsView:
                     on_select=lambda e: self._receiver_owns(e.control.value),
                 ),
             ),
-            t.text(
-                tr('settings.receiver_owns_detail', "Use the receiving console's OT and IDs for built trades. Files and banked Pokemon keep their own.")
-                if s.receiver_owns else
-                tr('settings.trainer_owner_mine_detail', 'Built Pokemon use the OT, gender, language, and IDs below. Files and banked Pokemon keep their own.'),
-                12, t.MUTED,
-            ),
-            ft.Divider(height=1, color=t.BORDER),
-        ]
-
-        # 2. Always-visible trainer editor (heading switches to Fallback trainer when Receiving console is selected)
-        if s.receiver_owns:
-            rows.append(t.text(tr('settings.trainer_fallback', 'Fallback trainer'), 14, t.TEXT, weight=ft.FontWeight.W_600))
-            rows.append(t.text(
-                tr('settings.trainer_fallback_help', 'Used for raids, Mystery Gifts, exports, host identity, or when the receiving console cannot be identified.'),
-                12, t.MUTED,
-            ))
-        else:
-            rows.append(t.text(tr('settings.trainer_scope', 'Trainer profile'), 14, t.TEXT, weight=ft.FontWeight.W_600))
-
-        # 3. Scope + Game picker side by side
-        games = [(key, name) for key, name in TRAINER_GAMES if key != "rse" or preview.enabled()]
-        scope_controls: list[ft.Control] = [
             column(
-                tr('settings.trainer_applies_to', 'Applies to'),
+                tr('settings.trainer_fallback', 'Fallback trainer') if s.receiver_owns else
+                tr('settings.trainer_scope', 'Trainer profile'),
                 t.dropdown(
                     [("shared", tr('settings.trainer_scope_shared', 'One for all games')),
                      ("per_game", tr('settings.trainer_scope_per_game', 'Per game'))],
@@ -503,10 +485,12 @@ class SettingsView:
             ),
         ]
         if game:
-            scope_controls.append(
-                column(tr('settings.trainer_game', 'Game'), t.dropdown(games, game, on_select=self._trainer_game))
-            )
-        rows.append(ft.Row(scope_controls, spacing=10, intrinsic_height=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH))
+            pickers.append(column(tr('settings.trainer_game', 'Game'), t.dropdown(games, game, on_select=self._trainer_game)))
+        rows: list[ft.Control] = [t.field_grid(pickers, 200)]
+        if s.receiver_owns:
+            rows.append(t.text(
+                tr('settings.receiver_owns_detail', "Built trades take the receiving console's OT and IDs; files and banked Pokemon keep theirs. "
+                   'The trainer below serves raids, gifts and a console that cannot be identified.'), 12, t.MUTED))
         if game:
             refresh_game_status()
             rows.append(game_status)
@@ -668,7 +652,7 @@ class SettingsView:
         count = len(inventory.files)
         self.clear_button.disabled = not count
         self.storage_state.value = (tr('settings.can_be_freed_files_57c49a', '{value0} can be freed · {value1} files', value0=storage.size_text(inventory.size), value1=count)
-                                    if count else tr('settings.no_local_files_to_clear_9fe2b9', 'No local files to clear.'))
+                                    if count else tr('settings.no_local_files_to_clear_9fe2b9', 'Nothing to clear.'))
         if inventory.errors:
             self.storage_state.value += tr('settings.some_folders_could_not_be_read_a6ffe1', ' Some folders could not be read.')
         if result is not None:

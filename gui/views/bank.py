@@ -42,6 +42,17 @@ def game_icon(key: str, size: int = 20) -> ft.Control:
                     filter_quality=ft.FilterQuality.NONE, semantics_label=NAMES.get(key, key))
 
 
+def closed_games(games: list[str], reason: str) -> ft.Control:
+    """The games one reason closes, as their icons beside it; a tooltip names them and gives the whole reason."""
+    first, *more = reason.split("\n")
+    if more:
+        first += tr('bank.more_86f3b0', ' (+{value0} more)', value0=len(more))
+    return ft.Container(ft.Row([
+        ft.Row([game_icon(key, 20) for key in games], spacing=4, tight=True, opacity=0.6),
+        t.text(first, 11, t.FAINT, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, expand=True),
+    ], spacing=10), padding=ft.Padding(10, 6, 8, 6), tooltip="\n".join((*(NAMES[key] for key in games), "", reason)).strip())
+
+
 class Tile:
     """One banked Pokemon in the grid, built once and repainted in place: a click redraws one tile, not the box."""
 
@@ -95,7 +106,7 @@ class BankView:
         self.grid = ft.GridView(max_extent=64, spacing=6, run_spacing=6, padding=ft.Padding(0, 0, 0, 24), expand=True)
         self.dex = ft.GridView(max_extent=64, spacing=6, run_spacing=6, padding=ft.Padding(0, 0, 0, 24), expand=True)
         self.heading = t.text("", 12, t.MUTED)
-        self.search = t.field(hint=tr('bank.search_by_name', 'Search'), on_change=self._search, expand=True)
+        self.search = t.search_field(tr('bank.search_by_name', 'Search'), self._search, expand=True)
         self.pick_button = t.secondary_button(tr('bank.select_several', 'Select'), lambda e: self._picking(not self.picking),
                                               "checkbox")
         self.actions = ft.Row(spacing=8, run_spacing=8, wrap=True, visible=False)
@@ -121,17 +132,17 @@ class BankView:
                                on_select=lambda e: self._dex_only(e.control.value)),
                 ], spacing=8, visible=False),
                 self.actions,
-                ft.Container(self.heading, padding=ft.Padding(4, 0, 4, 0)),
+                heading_box := ft.Container(self.heading, padding=ft.Padding(4, 0, 4, 0)),
                 grid_box := t.fade(self.grid),
                 dex_box := t.fade(self.dex),
             ], spacing=10, expand=True), padding=ft.Padding(0, 14, 0, 0), expand=True, border_radius=16),
                 self._import, expand=True)),
             (tr('bank.pane_pokemon', 'Pokemon'), "user", t.panel(ft.Column([
                 t.panel_header(tr('bank.pokemon_224642', 'Pokemon')),
-                ft.Container(ft.Column([self.detail, self.note], spacing=8, expand=True),
+                ft.Container(ft.Column([t.fade(self.detail), self.note], spacing=8, expand=True),
                              padding=ft.Padding(18, 8, 18, 18), expand=True),
             ], spacing=0, expand=True), width=t.SESSION_WIDTH)))
-        self.box_tools, self.dex_tools = box_tools, dex_tools
+        self.box_tools, self.dex_tools, self.heading_box = box_tools, dex_tools, heading_box
         self.sort_menu = t.dropdown([("newest", tr('bank.sort_newest', 'Newest first')),
                                      ("oldest", tr('bank.sort_oldest', 'Oldest first')),
                                      ("dex", tr('bank.sort_dex', 'Pokedex number')),
@@ -266,12 +277,15 @@ class BankView:
         self.box_tools.visible, self.dex_tools.visible = not dex, dex
         if dex:
             self.render_dex()
+            self.heading_box.visible = True
             self.arriving = False
             self.render_actions()
             return
         shown = self._shown()
-        where = tr('bank.in_the_bank_f69744', 'in the bank') if self.shown == ALL else tr('bank.from_7f2df4', 'from {value0}', value0=NAMES[self.shown])
-        self.heading.value = (tr('bank.pokemon_3a4d02', '{value0} Pokemon {value1}', value0=len(shown), value1=where) if shown else
+        # The list on the left counts each box; the heading counts what a search or a filter left of one.
+        filtered = bool(self.query) or self.only != "any"
+        self.heading_box.visible = filtered or not shown
+        self.heading.value = (tr('bank.pokemon_3a4d02', '{value0} Pokemon', value0=len(shown)) if shown else
                               tr('bank.nothing_matches', 'No Pokemon matches this search.') if (self.query or self.only != "any") and self.items else
                               tr('bank.the_bank_is_empty_every_pokemon_a_trade_brings_in_lands_e05ff4', 'The bank is empty.')
                               + (tr('bank.drop_a_file_here', ' Drop a Pokemon file, save, or PKSM bank to import.')
@@ -438,21 +452,25 @@ class BankView:
         if waiting:
             return t.badge(tr('bank.pkhex_is_checking_many', 'PKHeX is checking each game, {done} of {count}...',
                               done=len(free) - waiting, count=len(free)), t.BLUE, "refresh")
-        rows = []
+        rows, closed = [], []
         for key in NAMES:
             fit = len(self._can_go(free, key))
             chosen = key == self.picked_target
-            why = (tr('bank.none_can_go', 'None of them can go there.') if not fit else
-                   tr('bank.all_can_go', 'All {count} can go', count=fit) if fit == len(free) else
+            why = (tr('bank.all_can_go', 'All {count} can go', count=fit) if fit == len(free) else
                    tr('bank.some_can_go', '{fit} of {count} can go', fit=fit, count=len(free)))
+            if not fit:
+                closed.append(key)
+                continue
             rows.append(ft.Container(ft.Row([
                 game_icon(key, 24),
-                ft.Column([t.text(NAMES[key], 13, t.TEXT if fit else t.FAINT, weight=ft.FontWeight.W_600),
-                           t.text(why, 11, t.MUTED if fit else t.FAINT)], spacing=0, expand=True),
+                ft.Column([t.text(NAMES[key], 13, weight=ft.FontWeight.W_600), t.text(why, 11, t.MUTED)],
+                          spacing=0, expand=True),
                 t.pixel_icon("chevron-right", color=t.BLUE) if chosen else ft.Container(),
             ], spacing=10), padding=ft.Padding(8, 6, 8, 6), border_radius=10,
                 bgcolor=t.SELECTED if chosen else None,
-                on_click=(lambda e, k=key: self._choose_picked(k)) if fit else None))
+                on_click=lambda e, k=key: self._choose_picked(k)))
+        if closed:
+            rows.append(closed_games(closed, tr('bank.none_can_go', 'None of them can go there.')))
         body = [ft.Column(rows, spacing=2)]
         if self.picked_target:
             going = self._can_go(free, self.picked_target)
@@ -683,23 +701,27 @@ class BankView:
         routes = self.routes.get(entry.id)
         if routes is None:
             return t.badge(tr('bank.pkhex_is_checking_each_game_8c9f63', 'PKHeX is checking each game...'), t.BLUE, "refresh")
-        rows = []
+        rows, closed, warnings = [], {}, {}
         for key in NAMES:
             route = routes.get(key, {"ok": False, "reason": ""})
-            ok, chosen = route["ok"], key == self.target
-            lines = translate(route["reason"]).split("\n")
-            warning = pokemon.HOME_TRACKER_WARNINGS.get(route.get("home_tracker", "")) if ok else None
-            why = lines[0] + (tr('bank.more_86f3b0', ' (+{value0} more)', value0=len(lines) - 1) if len(lines) > 1 else "") if not ok else (
-                tr('bank.its_own_game_6e5aee', 'Its own game') if key == entry.game else translate(warning) if warning else tr('bank.moves_as_home_would_move_it_5731e1', 'Moves as HOME would move it'))
+            if not route["ok"]:
+                closed.setdefault(route["reason"], []).append(key)
+                continue
+            chosen = key == self.target
+            if warning := pokemon.HOME_TRACKER_WARNINGS.get(route.get("home_tracker", "")):
+                warnings.setdefault(translate(warning), []).append(key)
             rows.append(ft.Container(ft.Row([
                 game_icon(key, 24),
-                ft.Column([t.text(NAMES[key], 13, t.TEXT if ok else t.FAINT, weight=ft.FontWeight.W_600),
-                           t.text(why, 11, t.AMBER if warning else t.MUTED if ok else t.FAINT, max_lines=1,
-                                  overflow=ft.TextOverflow.ELLIPSIS)], spacing=0, expand=True),
-                t.pixel_icon("chevron-right", color=t.BLUE) if chosen else ft.Container(),
+                t.text(NAMES[key], 13, weight=ft.FontWeight.W_600, expand=True),
+                t.pixel_icon("chevron-right", color=t.BLUE) if chosen else
+                t.text(tr('bank.its_own_game_6e5aee', 'Its own game'), 11, t.MUTED) if key == entry.game else ft.Container(),
             ], spacing=10), padding=ft.Padding(8, 6, 8, 6), border_radius=10,
-                bgcolor=t.SELECTED if chosen else None, tooltip=None if ok else route["reason"],
-                on_click=(lambda e, k=key: self._choose(k)) if ok else None))
+                bgcolor=t.SELECTED if chosen else None, on_click=lambda e, k=key: self._choose(k)))
+        # One line for what several games share: a verdict on each row said the same thing five times.
+        for warning, games in warnings.items():
+            rows.append(ft.Container(t.badge(warning, t.AMBER, "warning-diamond"), padding=ft.Padding(8, 6, 8, 6),
+                                     tooltip="\n".join(NAMES[key] for key in games)))
+        rows += [closed_games(games, translate(reason)) for reason, games in closed.items()]
         body = [ft.Column(rows, spacing=2)]
         if self.target:
             buttons = [t.button(tool.name, lambda e, x=tool, f=field: self._send(entry, x, f),

@@ -203,16 +203,11 @@ class Boost:
 
 # Several hooks run at once as a chain [buffer_script.CHAIN]; the save keeps one set.
 BOOSTS = "Game boosts"
-BOOSTS_INTRO = ("A game boost is a change to how your game plays, such as walking through walls or a faster "
-                "game. Select the boosts and send them through Mystery Gift. They start immediately and "
-                "stop when you restart the game or turn off the console. To restore them later, save them "
-                "in the game and send Mom's gift below.")
+BOOSTS_INTRO = ("Changes to how your game plays. They start at once and stop when the game restarts. To get "
+                "them back later, save them in the game and send Mom's gift below.")
 GROUP_INTROS = {
     BOOSTS: BOOSTS_INTRO,
-    "Read the save": "Read your Trainer ID (TID), Secret ID (SID), or your party's stats in the Session log. "
-                     "The TID appears on your Trainer Card; the SID is normally hidden. IVs are a Pokemon's "
-                     "six individual stat values, from 0 to 31. EVs are stat points gained through training. "
-                     "These tools keep your save and Wonder Card unchanged.",
+    "Read the save": "Results show in the Session log. Your save and Wonder Card stay unchanged.",
 }
 MOM = "Mom restores your boosts"
 R, B, SELECT = "0x100", "0x2", "0x4"
@@ -508,13 +503,12 @@ PRESETS = (
                 "the keyboard, L is shift, R a space. Close the game to return to Pokemon; Linux and its files are "
                 "then gone."),
     _code("trainer-id", "Trainer ID (TID) and Secret ID (SID)",
-          "Shows both IDs in the Session log: your Trainer Card's ID and the normally hidden Secret ID.",
+          "The ID on your Trainer Card, and the hidden Secret ID.",
           "--buffer-script", "trainer-id-probe"),
-    _code("dump-sav2", "Trainer name, IDs and play time", "Shows your name, Trainer ID (TID), Secret ID (SID) "
-          "and play time in the Session log. Saves a copy of the read data in Received.",
+    _code("dump-sav2", "Trainer name, IDs and play time", "Also saves a copy of the read data in Received.",
           "--buffer-script", "save-dump", "--dump-block", "sav2"),
-    _code("dump-sav1", "Your party's IVs and natures", "Shows each Pokemon in your last saved party: nature, "
-          "six IVs (0-31) and EVs in the Session log. Saves a copy of the read data in Received.",
+    _code("dump-sav1", "Your party's IVs and natures", "Nature, IVs and EVs of your last saved party. "
+          "Also saves a copy of the read data in Received.",
           "--buffer-script", "save-dump", "--dump-block", "sav1", "--dump-offset", "0x34", "--dump-size", "608"),
 )
 # On the command line but not in the app yet: move an entry into PRESETS, and its flags out, to ship it.

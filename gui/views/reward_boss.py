@@ -30,10 +30,7 @@ class RewardBossFinder:
         self.items = NamePicker(app, "swsh", "bag", item, self._item, optional=False, only=self._allowed(),
                                 hint=tr('reward_boss.choose_an_item', 'Choose an item'))
         self.ranks = ft.Container()
-        self.filter = t.field(hint=tr('reward_boss.filter_by_name', 'Filter by name'), visible=False,
-                              prefix_icon=ft.Container(t.pixel_icon("search", color=t.FAINT), width=40,
-                                                       alignment=ft.Alignment.CENTER),
-                              on_change=self._filter)
+        self.filter = t.search_field(tr('reward_boss.filter_by_name', 'Filter by name'), self._filter, visible=False)
         self.list = ft.ListView(spacing=2, height=300)
         self.status = t.text("", 12, t.MUTED)
         self.dialog = t.dialog(

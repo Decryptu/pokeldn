@@ -122,7 +122,7 @@ class ControllerView:
                                expand=True))),
             (tr('controller.pane_macro', 'Macro'), "code", t.panel(ft.Column([
                 t.panel_header(tr('controller.macro_cdf16e', 'Macro')),
-                self.editor,
+                t.fade(self.editor),
                 ft.Container(self.footer, padding=ft.Padding(18, 0, 18, 18)),
             ], spacing=0, expand=True), width=t.SESSION_WIDTH)))
         self.control = self.panes.control
@@ -297,7 +297,7 @@ class ControllerView:
             self.path, self.macro = None, None
         rows = [self._row(entry) for entry in self.items]
         self.list.controls = rows or [ft.Container(t.text(
-            tr('controller.no_macros_yet_make_one_with_or_import_a_pokemacro_someo_aeace1', 'No macros yet. Make one with +, or import a .pokemacro someone shared.'), 12, t.MUTED),
+            tr('controller.no_macros_yet_make_one_with_or_import_a_pokemacro_someo_aeace1', 'No macros yet. Make one with +, or import one.'), 12, t.MUTED),
             padding=10)]
 
     def _row(self, entry: macros.Entry) -> ft.Control:
@@ -429,12 +429,15 @@ class ControllerView:
                   t.button(tr('controller.stop_looking_86f929', 'Stop looking'), self.disconnect, "close", filled=False) if lost else
                   t.button(tr('controller.looking_c1c971', 'Looking...') if self.connecting else tr('controller.connect_1a2303', 'Connect'), self.connect, "zap",
                            disabled=self.connecting))
-        body = [ft.Row([ft.Row(facts or [t.text(self.state, 13, t.MUTED)], spacing=6, wrap=True, expand=True),
-                        action], vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        body = [ft.Row(facts, spacing=6, wrap=True)] if facts else []
+        words, buttons = "", [action]
+        if not connected:
+            words, to_board = (self.state, False) if lost or self.connecting else self.guidance()
+            if to_board:
+                buttons.insert(0, t.secondary_button(tr('controller.open_the_board_page_2664cd', 'Board'),
+                                                     lambda e: self.app.navigate("board"), "cpu"))
         if self.error:
             body.append(t.text(self.error, 12, t.RED))
-        if not connected and not lost:
-            body += self.guidance()
         if connected:
             body.append(self.automation(board.get("automation") or {}))
         if board.get("playing"):
@@ -442,7 +445,8 @@ class ControllerView:
                 t.badge(tr('controller.macro_running_loop_step_of_ad7131', 'Macro running: loop {value0}, step {value1} of {value2}', value0=board.get('loops_done', 0) + 1, value1=board.get('index', 0) + 1, value2=board.get('count', 0)), t.BLUE, "play"),
                 t.button(tr('controller.stop_cae7d5', 'Stop'), self.stop, "stop", color=t.RED)],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
-        self.status.controls = [t.card(tr('controller.controller_board_2f732b', 'Controller board'), ft.Column(body, spacing=10, tight=True))]
+        self.status.controls = [t.card(tr('controller.controller_board_2f732b', 'Controller board'), ft.Column(body, spacing=10, tight=True) if body else None,
+                                       words, trailing=ft.Row(buttons, spacing=8, tight=True))]
         self.render_footer()
         if update:
             try:
@@ -487,18 +491,17 @@ class ControllerView:
             return t.chip(tr('controller.plugged_into_the_switch_fb8cf5', 'Plugged into the Switch'), "check", t.GREEN)
         return t.chip(tr('controller.not_plugged_into_the_switch_de9b47', 'Not plugged into the Switch'), "usb", t.AMBER)
 
-    def guidance(self) -> list[ft.Control]:
-        """What is plugged in and the next step, while no board is connected."""
+    def guidance(self) -> tuple[str, bool]:
+        """The next step while no board is connected, and whether it is on the Board page."""
         from gui import board
-        to_board = t.secondary_button(tr('controller.open_the_board_page_2664cd', 'Open the Board page'), lambda e: self.app.navigate("board"), "cpu")
         if self.app.controllers:
-            return [t.text(tr('controller.a_controller_board_is_plugged_into_this_computer_press__656ca1', "A controller board is plugged into this computer. Press Connect to reach it over Bluetooth. To play, plug it into the Switch's USB-C port; it reconnects on its own."),
-                           12, t.MUTED)]
-        radios = [d for d, ident in self.app.identities.items() if isinstance(ident, board.Identity)]
-        if radios:
-            return [t.text(tr('controller.the_board_plugged_in_runs_the_wireless_firmware_for_tra_383729', 'The board plugged in runs the wireless firmware, for trades. To use it as a controller, install the Controller firmware on the Board page.'),
-                           12, t.MUTED), ft.Row([to_board])]
-        return [t.text(tr('controller.no_controller_board_found_an_esp32_s3_with_the_controll_86ae6e', "No controller board found. An ESP32-S3 with the controller firmware plugs into the Switch's USB-C port and this computer reaches it over Bluetooth; a classic ESP32 stays plugged into this computer and pairs with the Switch as a Pro Controller. Install it on the Board page."), 12, t.MUTED), ft.Row([to_board])]
+            return tr('controller.a_controller_board_is_plugged_into_this_computer_press__656ca1',
+                      "Press Connect to reach the board over Bluetooth, then plug it into the Switch's USB-C port to play."), False
+        if any(isinstance(ident, board.Identity) for ident in self.app.identities.values()):
+            return tr('controller.the_board_plugged_in_runs_the_wireless_firmware_for_tra_383729',
+                      'The board plugged in has the Wireless firmware. Install the Controller firmware to use it here.'), True
+        return tr('controller.no_controller_board_found_an_esp32_s3_with_the_controll_86ae6e',
+                  "Needs the Controller firmware on an ESP32-S3 in the Switch's USB-C port, or on a classic ESP32 plugged in here."), True
 
     def _button(self, key: str, label: str, width=44, height=44, round_=True, icon: str = "") -> ft.Control:
         hint = HINT.get(key, "")
@@ -571,8 +574,7 @@ class ControllerView:
                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER),
                          padding=ft.Padding(0, 8, 0, 8), alignment=ft.Alignment.CENTER),
             options,
-        ], spacing=16, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-            tr('controller.hold_a_button_to_hold_it_on_the_console_501072', 'Hold a button to hold it on the console.'))]
+        ], spacing=16, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER))]
 
     def _keyboard(self, e) -> None:
         self.keyboard = e.control.value
@@ -592,7 +594,7 @@ class ControllerView:
     def render_editor(self, update: bool = True) -> None:
         mac = self.macro
         if mac is None:
-            self.editor.controls = [t.text(tr('controller.pick_a_macro_on_the_left_or_make_a_new_one_with_3cf0ac', 'Pick a macro on the left, or make a new one with +.'), 13, t.MUTED)]
+            self.editor.controls = [t.text(tr('controller.pick_a_macro_on_the_left_or_make_a_new_one_with_3cf0ac', 'No macro open.'), 13, t.MUTED)]
         else:
             self.editor.controls = [
                 self._text_field(tr('controller.name_dcd1d5', 'Name'), mac.name,

@@ -10,18 +10,18 @@ the radio. Nothing is installed on the console.
   Attach the supplied antenna on a Seeed Studio XIAO ESP32C3; a XIAO ESP32C6 uses its built-in antenna.
 - A USB data cable. Charge-only cables show no port.
 - `prod.keys` dumped from your own Switch. The app asks for it once.
-- One of the seven games on the Games page.
+- One of the games on the Games page.
 
 ## First run
 
 1. Board: plug the board in and choose Install beside Wireless. The app detects the chip, writes the
    firmware, then checks the board on its own. The top of the page says Up to date when it answers.
-2. Games: pick a game and a tool. A Host tool waits for your console to join; a Join tool finds the
-   console's own search.
+2. Games: pick a game and a tool. Who hosts: pokeldn waits for your console
+   to join, Console joins the console's own search.
 3. Pokemon to offer: search a species and press Build. PKHeX makes a legal one for that game, owned by
    the trainer in Settings.
-4. Before you start, in the Session panel, lists anything still missing, with a button to fix it.
-   Follow the steps under On the console, then press Start.
+4. The top of the Session panel lists anything still missing, with a button to fix it. Follow the
+   steps under it.
 
 An ESP32-S2, S3, C3 or C6 board with two USB ports talks to the app only through the port marked USB. Flashing
 through the other one (COM or UART) works, but the board then never answers; the Board page says so.
@@ -48,7 +48,7 @@ its held item behind and forgets its HMs, as HOME's way in asks.
 
 ## Free up storage
 
-Settings, Storage shows how much space can be freed. Press Clear local files, then Clear files to
+Settings, Storage shows how much space can be freed. Press Clear..., then Clear files to
 remove saved session records, logs, temporary offers and unused built Pokemon. Save any records
 needed for a bug report first. Received Pokemon, selected offers, keys, firmware and settings are
 kept. Finish the current run before clearing files.
@@ -79,7 +79,7 @@ whose PID must stay, such as an event Pokemon.
 
 ## Your own Pokemon files
 
-Or use a Pokemon file takes a file exported from PKHeX. The app checks it with PKHeX and shows whether
+Open a file takes a file exported from PKHeX. The app checks it with PKHeX and shows whether
 it is legal before you offer it. An illegal Pokemon can crash the other game when it is drawn.
 
 ## Mystery Gift
@@ -92,7 +92,7 @@ gives, a Wonder News, or your own ARM code; on Sword/Shield a Pokemon, an egg, i
 Points. Open a file sends a `.pokegift` someone shared, a `.wc3` card on FireRed/LeafGreen or a
 `.wc8` card on Sword/Shield.
 
-Customize turns a preset into a form you can change. Before you send shows what the console gets,
+Customize turns a preset into a form you can change. Summary shows what the console gets,
 when it happens and which cartridges it works on; a problem shows there in red and Start stays off.
 
 On FireRed/LeafGreen, Game boosts lets you change how the game plays, such as speeding it up or adding a

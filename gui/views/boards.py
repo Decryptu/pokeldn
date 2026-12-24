@@ -66,7 +66,7 @@ class BoardView:
         self.reporting = False
         self.list = ft.ListView(spacing=4, padding=8, expand=True)
         self.detail = ft.Column(spacing=t.GAP)
-        self.log = Log(app.page, tr('boards.checks_and_installs_show_their_output_here_effc3a', 'Checks and installs show their output here.'),
+        self.log = Log(app.page, tr('boards.checks_and_installs_show_their_output_here_effc3a', 'No activity yet.'),
                        private=lambda: app.settings.names() if app.settings.private_logs else None)
         self.progress = ft.ProgressBar(value=None, color=t.BLUE, bgcolor=t.FIELD, height=4, border_radius=2)
         self.progress_text = t.text("", 12, t.MUTED)
@@ -209,13 +209,10 @@ class BoardView:
             ], spacing=10), padding=ft.Padding(10, 8, 10, 8), border_radius=12,
                 bgcolor=t.SELECTED if active else None, on_click=lambda e, k=key: self._select(k)))
         if not rows:
-            rows.append(ft.Container(ft.Column([
-                t.pixel_icon("usb", color=t.FAINT),
-                t.text(tr('boards.no_board_found_6df721', 'No board found'), 13, t.MUTED, weight=ft.FontWeight.W_600),
+            rows.append(ft.Container(
                 t.text(tr('boards.ios_list_hint', 'Power the board near the phone.') if ios.active() else
-                       tr('boards.plug_it_into_this_computer_with_a_data_cable_it_shows_u_ca5481', 'Plug in your board over USB.'), 12,
-                       t.FAINT, text_align=ft.TextAlign.CENTER),
-            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6), padding=24))
+                       tr('boards.plug_it_into_this_computer_with_a_data_cable_it_shows_u_ca5481', 'Plug in your board over USB.'),
+                       12, t.MUTED), padding=10))
         self.list.controls = rows
         if self.confirming:
             device, kind = self.confirming
@@ -254,17 +251,19 @@ class BoardView:
 
     def empty_card(self) -> ft.Control:
         status = self.app.board_status(self.ports)
+        desktop = not android.active() and not ios.active()
         rows = [ft.Row([
             t.pixel_icon("usb", size=48, color=t.FAINT),
             ft.Column([t.text(status.title, 17, weight=ft.FontWeight.W_600),
                        *([t.text(status.detail, 13, t.MUTED)] if status.detail else [])], spacing=2, expand=True),
-        ], spacing=14, vertical_alignment=ft.CrossAxisAlignment.START if status.detail else ft.CrossAxisAlignment.CENTER)]
+            *([self.report_button()] if desktop and not t.compact else []),
+        ], spacing=14, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
         if android.active():   # the two things a phone's player can fix from here
             actions = ([t.button(tr('boards.android_allow_usb', 'Allow USB access'), lambda e: android.ask_permission(), "usb")]
                        if status.state == "denied" else
                        [t.secondary_button(tr('boards.android_settings', 'Open Settings'), lambda e: android.open_settings(), "gear")])
             rows.append(ft.Row(actions, alignment=ft.MainAxisAlignment.END))
-        elif not ios.active():
+        elif desktop and t.compact:
             rows.append(ft.Row([self.report_button()], alignment=ft.MainAxisAlignment.END))
         if self.progress_text.value:
             rows.append(ft.Column([self.progress, self.progress_text], spacing=6))
@@ -779,7 +778,7 @@ class BoardView:
                      t.text(tr('boards.ios_permission', "If nothing shows up, allow pokeldn under Settings, Privacy and Security, Bluetooth."), 13, t.MUTED),
                      t.text(tr('boards.ios_one_host', "The board talks to one device at a time: close pokeldn on any computer it is plugged into."), 13, t.MUTED)]
             return t.card(tr('boards.board_not_listed_or_not_answering_1a424c', 'Board not listed, or not answering?'), ft.Column(lines, spacing=8))
-        lines = [t.text(tr('boards.try_another_cable_or_usb_port_many_cables_only_charge_d90a3a', 'Try another cable or USB port. Many cables only charge.'), 13)]
+        lines = [t.text(tr('boards.try_another_cable_or_usb_port_many_cables_only_charge_d90a3a', 'Try another cable or USB port. Many cables only charge.'), 13, t.MUTED)]
         if android.active():   # Bridge.java drives native USB only
             lines += [t.text(tr('boards.android_boards', "A phone drives an ESP32-S3, C3 or C6 through its native USB port, the one marked USB. A classic ESP32 needs a computer."), 13, t.MUTED),
                       t.text(tr('boards.android_adapter', "A phone with a USB-C socket needs a USB-C cable or an OTG adapter; a USB-A board cable alone does not fit."), 13, t.MUTED)]
@@ -797,8 +796,7 @@ class BoardView:
                 CodeBlock(self.app, tr('boards.sudo_usermod_ag_dialout_user_227ed4', 'sudo usermod -aG dialout $USER')).control,
                 t.text(tr('boards.arch_and_its_derivatives_name_the_group_uucp_instead_of_7a2225', 'Arch and its derivatives name the group uucp instead of dialout.'), 13, t.MUTED)]
         lines += [
-            t.text(tr('boards.desktop_usb_boards', 'Use a classic ESP32 (ESP32-D0WD, WROOM-32E), or connect an ESP32-S2, S3, C3 or C6 through its native USB port. ESP32-S2 support is experimental.'), 13, t.MUTED),
+            t.text(tr('boards.desktop_usb_boards', 'Use a classic ESP32 (ESP32-D0WD, WROOM-32E), or an ESP32-S3, C3, C6 or S2 (experimental) through its native USB port.'), 13, t.MUTED),
             t.text(tr('boards.an_install_stuck_on_connecting_hold_the_board_s_boot_bu_891091', "An install stuck on Connecting: hold the board's BOOT button until writing starts."), 13,
-                   t.MUTED),
-            t.text(tr('boards.a_controller_board_is_listed_only_while_it_is_plugged_i_9dd229', 'A controller board is listed only while it is plugged into this computer.'), 13, t.MUTED)]
+                   t.MUTED)]
         return t.card(tr('boards.board_not_listed_or_not_answering_1a424c', 'Board not listed, or not answering?'), ft.Column(lines, spacing=8))
