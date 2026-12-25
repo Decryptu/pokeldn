@@ -1,14 +1,12 @@
-# pokeldn 0.78.1
+# pokeldn 0.78.2
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Mods page**: every mod icon is now a pixel cartridge in the mod's color.
-- **Board updates**: the Session panel on Games says when a firmware update is ready for your board.
-- **Installing firmware**: the progress stays on one line instead of filling the log.
-- **Scrolling lists** no longer show a bright one-pixel line at the edge of their fade.
+- **Plugins on Windows** now displays the USB Wi-Fi adapter picker correctly. In narrow windows,
+  the USB ID field sits on its own line so the picker has room.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
