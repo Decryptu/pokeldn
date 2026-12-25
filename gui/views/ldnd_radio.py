@@ -156,7 +156,7 @@ class LdndRadio:
             picker, typed,
             t.icon_button("refresh", self._look_again, tr('ldnd.look_again', 'Look again'), disabled=self.looking),
             *([ft.ProgressRing(width=16, height=16, stroke_width=2, color=t.BLUE)] if self.looking else []),
-        ], spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
         if self.devices is not None and not devices:
             rows.append(t.text(tr('ldnd.no_adapters', 'No adapter on WinUSB (or on its own Windows Wi-Fi driver) is plugged '
                                   'in. Plug it in and look again, or type its USB ID.'), 12, t.MUTED))
