@@ -1000,7 +1000,7 @@ class SessionPanel:
 
     def checklist(self) -> list[tuple[str, str, str, str]]:
         """(state, what, how to fix it, the page that fixes it) for each thing Start needs.
-        state is ok, wait, warn (Start still allowed) or block."""
+        state is ok, wait, update or warn (Start still allowed), or block."""
         items = [
             ("ok", tr('games.switch_keys_added_0e91df', 'Switch keys added'), "", "") if not (keys := keys_problem(self.app.settings.keys)) else
             ("block", tr('games.add_your_switch_keys_c4f190', 'Add your Switch keys'), tr('games.choose_prod_keys_in_settings_259956', 'Choose prod.keys in Settings.'), "settings")
@@ -1021,7 +1021,10 @@ class SessionPanel:
             status = self.app.board_status()
             board_state = ("ok" if status.ready else "wait" if status.state == "checking" else
                            "block" if status.state in ("missing", "choose", "controller") else "warn")
-            items.append((board_state, status.title, "" if status.ready else status.detail, "board"))
+            items.append(("update", tr('games.board_update_available', 'Board update available'),
+                          tr('games.board_update_versions', '{value0} is ready to install.', value0=status.update), "board")
+                         if status.update else
+                         (board_state, status.title, "" if status.ready else status.detail, "board"))
         if missing := translate(command.missing_offer(self.tool, self.games.values)):
             items.append(("block", missing.rstrip("."), "", ""))
         items += [("block", translate(problem).rstrip("."), "", "") for problem in
@@ -1048,7 +1051,7 @@ class SessionPanel:
 
     def render_checklist(self, items) -> ft.Control | None:
         """What is left to do, each with the button that opens its page; None once Start has all it needs."""
-        looks = {"wait": ("refresh", t.BLUE),
+        looks = {"wait": ("refresh", t.BLUE), "update": ("download", t.BLUE),
                  "warn": ("warning-diamond", t.AMBER), "block": ("warning-diamond", t.RED)}
         labels = {"settings": tr('games.settings_74a883', 'Settings'), "board": tr('games.board_4816cb', 'Board'), "plugins": tr('games.plugins_9514b7', 'Plugins'),
                   "use_board": tr('games.use_the_board', 'Use the board')}

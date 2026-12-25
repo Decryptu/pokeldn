@@ -385,7 +385,7 @@ def test_assistant_rotate_token_and_state_log_slice():
 
     class FakeLog:
         lines = [f"l{i}" for i in range(10)]
-        pending = [f"p{i}" for i in range(10)]
+        pending = [(f"p{i}", False) for i in range(10)]
 
     class FakeStatus:
         tooltip = "Running"

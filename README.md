@@ -45,7 +45,7 @@ Gift on FRLG and SwSh, and elsewhere as an official gift traded by the host
 
 ## Get started
 
-<img src=".github/assets/desktop-app.webp" alt="The pokeldn desktop app offering a shiny Chansey for a FireRed trade" width="100%">
+<img src=".github/assets/desktop-app.webp" alt="The pokeldn desktop app offering a shiny Metagross for a Scarlet and Violet trade" width="100%">
 
 You need a [supported ESP32 board](docs/hardware_esp32.md#supported-boards), a USB data cable,
 Switch `prod.keys`, and a Switch or Switch 2 with a supported game.

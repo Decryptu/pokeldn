@@ -294,7 +294,7 @@ class Assistant:
         if running and watch is not None and watch.linking:
             out["console"] = "connected" if watch.present else "left" if watch.linked else "waiting"
         if lines:
-            combined = list(session.log.lines) + list(session.log.pending)
+            combined = list(session.log.lines) + [line for line, _ in list(session.log.pending)]
             out["log"] = combined[-lines:]
         return out
 

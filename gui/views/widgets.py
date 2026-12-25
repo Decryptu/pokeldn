@@ -429,7 +429,8 @@ class Log:
         self.page = page
         self.private = private
         self.lines: deque[str] = deque(maxlen=self.MAX)
-        self.pending: list[str] = []
+        self.pending: list[tuple[str, bool]] = []
+        self.live = False   # the last line shown is progress, which the next progress line replaces
         self.lock = threading.Lock()
         self.flush_scheduled = False
         self.redactor = None
@@ -450,11 +451,14 @@ class Log:
         from gui.localization import app_log
         return ft.Text(app_log(line), size=t.scaled(11), color=color, font_family=t.MONO, selectable=True)
 
-    def add(self, line: str) -> None:
+    def add(self, line: str, live: bool = False) -> None:
+        """`live`: a progress line, shown in place of the progress line just before it."""
         if self.redactor is not None:
             line = self.redactor(line)
         with self.lock:
-            self.pending.append(line)
+            if live and self.pending and self.pending[-1][1]:
+                self.pending.pop()
+            self.pending.append((line, live))
             if self.flush_scheduled:
                 return
             self.flush_scheduled = True
@@ -465,8 +469,13 @@ class Log:
             pending, self.pending, self.flush_scheduled = self.pending, [], False
         if self.on_first and pending and not self.lines:
             self.on_first()
-        self.lines.extend(pending)
-        self.list.controls.extend(self._line(l) for l in pending)
+        if pending and pending[0][1] and self.live:
+            self.lines.pop()
+            self.list.controls.pop()
+        if pending:
+            self.live = pending[-1][1]
+        self.lines.extend(line for line, _ in pending)
+        self.list.controls.extend(self._line(line) for line, _ in pending)
         del self.list.controls[:-self.MAX]
         self.placeholder.visible = not self.lines
         self.list.update()
@@ -480,6 +489,7 @@ class Log:
     def clear(self) -> None:
         self._new_redactor()
         self.lines.clear()
+        self.live = False
         self.list.controls = []
         self.placeholder.visible = True
 

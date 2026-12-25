@@ -432,8 +432,9 @@ species, each optionally shiny, under one level range. The app answers offers wh
 ## Boards and firmware
 
 The Board page lists every plugged board, with its firmware, version and Up to date or Update
-available. The Firmware card (`gui.board.FIRMWARES`) installs Wireless or Controller after a
-confirmation; Install from a file takes a pokeldn `.bin`.
+available; the Session panel on Games names an available update too. The Firmware card
+(`gui.board.FIRMWARES`) installs Wireless or Controller after a confirmation; Install from a file
+takes a pokeldn `.bin`.
 
 | board | found by | version from |
 |---|---|---|

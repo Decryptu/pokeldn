@@ -29,6 +29,7 @@ class BoardStatus:
     title: str
     detail: str
     port: str = ""
+    update: str = ""   # the newer firmware version this app includes, for a ready board
 
     @property
     def ready(self) -> bool:
@@ -200,7 +201,8 @@ class App:
         if isinstance(ident, board.Identity):
             if ident.current:
                 version = f"v{ident.firmware_version}" if ident.firmware_version else ""
-                return BoardStatus("ready", tr('app.board_ready_222cfc', 'Board ready'), version, port)
+                return BoardStatus("ready", tr('app.board_ready_222cfc', 'Board ready'), version, port,
+                                   board.update_for(ident.firmware_version, ident.kind, ident.chip or self.chips.get(port, "")))
             return BoardStatus("flash", tr('app.firmware_out_of_date_bcafad', 'Firmware out of date'),
                                tr('app.update_it_on_the_board_page_2ca281', 'Update it on the Board page.'), port)
         if isinstance(ident, board.PadIdentity):

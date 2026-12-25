@@ -860,6 +860,8 @@
 "games.backing_up_the_save_caed94" = "Backing up the save"
 "games.basic_0e35f6" = "Basic"
 "games.board_4816cb" = "Board"
+"games.board_update_available" = "Board update available"
+"games.board_update_versions" = "{value0} is ready to install."
 "games.cancel_19766e" = "Cancel"
 "games.cancel_retry" = "Do not retry"
 "games.choose_prod_keys_in_settings_259956" = "Choose prod.keys in Settings."

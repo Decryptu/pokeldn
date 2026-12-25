@@ -657,11 +657,14 @@ class BoardView:
                                           popups=self.app.popups, label=tr('boards.board_installer_517967', 'Board installer'))
 
     def _flash_line(self, line: str) -> None:
-        self.log.add(line)
+        found = PERCENT.findall(line) if line.startswith("Writing at") else []
+        if found:   # esptool's own bar is wider than the panel
+            self.log.add(f"Writing {found[-1]}% {line.rpartition('%')[2].strip()}", live=True)
+        else:
+            self.log.add(line)
         if chip := CHIP.search(line):
             self.app.chips[self.selected] = chip[1]
-        found = PERCENT.findall(line)
-        if found and "Writing" in line:
+        if found:
             value = min(float(found[-1]), 100.0) / 100
 
             def show():
