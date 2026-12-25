@@ -5,13 +5,16 @@ import functools
 from importlib import resources
 
 from pokeldn.frlg.mods import manifest, package
-from pokeldn.frlg.mods.manifest import BUILTIN, ModError
+from pokeldn.frlg.mods.manifest import BUILTIN, RESIDENT, ModError
 
 PACKAGED = ("quality-of-life", "nuzlocke", "randomizer", "kanto-night", "pocket-nurse")
-BUNDLED = ("doom", "linux", "kanto-3d", "bad-apple", *PACKAGED)
+BUNDLED = ("doom", "linux", "kanto-3d", "roaming-pokemon", "minecraft", "bad-apple", *PACKAGED)
 # What each writes, as [first block, end): two of them that meet cannot be on the console together. A mod with a hook of
 # its own stops small mods until someone who starts one is asked again.
-AREAS = {"doom": (0x9DA, 0xC00), "linux": (0x800, 0x9DA), "kanto-3d": (0xF40, 0xF70), "bad-apple": (0xF40, 0xF80)}
+AREAS = {"doom": (0x9DA, 0xC00), "linux": (0x800, 0x9DA), "kanto-3d": (0xF40, 0xF70), "bad-apple": (0xF40, 0xF80),
+         "roaming-pokemon": (0xF80, 0xF90), "minecraft": (0xF90, 0x1000)}
+# These start from a V-blank hook of their own, and there is one at a time.
+HOOKED = {"kanto-3d", "roaming-pokemon", "minecraft"}
 
 
 @functools.cache
@@ -48,12 +51,20 @@ def area(mod):
 
 
 def clashes(mod, others):
-    """-> those of `others` that cannot be on the console with `mod`."""
+    """-> those of `others` that `mod` takes the place of on the console, and that take its place."""
     mine = area(mod)
     if mine is None:
         return []
     return [other for other in others if other.id != mod.id and (theirs := area(other)) is not None
-            and mine[0] < theirs[1] and theirs[0] < mine[1]]
+            and ({mod.id, other.id} <= HOOKED or mine[0] < theirs[1] and theirs[0] < mine[1])]
+
+
+def memory_clashes(mod, others):
+    """-> those of `others` that only work with `mod` once the game was closed: Minecraft's world is where the small mods
+    keep their state."""
+    if mod.id == "minecraft":
+        return [other for other in others if other.manifest.kind == RESIDENT]
+    return [other for other in others if other.id == "minecraft"] if mod.manifest.kind == RESIDENT else []
 
 
 def minutes(mod):

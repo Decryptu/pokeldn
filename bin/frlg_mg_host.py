@@ -113,9 +113,9 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "start it (--trigger), in place of the game [docs/frlg_gift.md, Linux]"))
     payload_group.add_argument(
         "--mod", metavar="MOD",
-        help=("send a mod: a .pokemod file, or one of the bundled doom, linux, kanto-3d, bad-apple, quality-of-life, "
-              "nuzlocke, randomizer, kanto-night and pocket-nurse. A small mod goes beside those the console already "
-              "holds [docs/frlg_mods.md]"))
+        help=("send a mod: a .pokemod file, or one of the bundled doom, linux, kanto-3d, roaming-pokemon, "
+              "minecraft, bad-apple, quality-of-life, nuzlocke, randomizer, kanto-night and "
+              "pocket-nurse. A small mod goes beside those the console already holds [docs/frlg_mods.md]"))
     parser.add_argument(
         "--mod-options", metavar="KEY=VALUE,...", default="",
         help="what a --mod is set to, over its defaults, as in rate=x2,run=off")

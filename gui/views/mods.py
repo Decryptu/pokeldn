@@ -42,6 +42,10 @@ def duration(mod) -> str:
     return tr('mods.about_minutes', '~{value0} min', value0=library.minutes(mod))
 
 
+def _warning(label: str) -> ft.Control:
+    return ft.Row([t.pixel_icon("warning-diamond", size=12, color=t.AMBER), t.text(label, 12, t.SOFT, expand=True)], spacing=6)
+
+
 class StylePicker:
     """The icon library and the palette every mod's look comes from."""
 
@@ -168,7 +172,7 @@ class ModsPanel:
         lines.append(t.text(translate(m.description or m.summary), 13, t.SOFT))
         starts = (tr('mods.starts_gift', 'It is a gift: do what its card says.') if m.kind == manifest.GIFT else
                   tr('mods.starts_itself', 'It starts by itself once sent. To turn it off or on: {value0}', value0=STARTS[m.place])
-                  if m.kind == manifest.RESIDENT or mod.id == "kanto-3d" else STARTS[m.place])
+                  if m.kind == manifest.RESIDENT or mod.id in library.HOOKED else STARTS[m.place])
         lines.append(t.section(tr('mods.how_it_starts', 'How it starts'), ft.Row(
             [t.pixel_icon("home", color=t.BLUE), t.text(starts, 13, expand=True)], spacing=10)))
         if m.options:
@@ -183,8 +187,10 @@ class ModsPanel:
             notes.append(t.badge(tr('mods.only_on', 'Only for {value0}.', value0=m.cartridges_text), t.AMBER, "warning-diamond"))
         if clash := library.clashes(mod, every):
             names = tr("presentation.list_separator", ", ").join(c.manifest.name for c in clash)
-            notes.append(t.badge(tr('mods.clash', 'Takes the same room as {value0}: only the last one sent works.', value0=names),
-                                 t.AMBER, "warning-diamond"))
+            notes.append(_warning(tr('mods.clash', 'Takes the same room as {value0}: only the last one sent works.', value0=names)))
+        if clash := library.memory_clashes(mod, every):
+            names = tr("presentation.list_separator", ", ").join(c.manifest.name for c in clash)
+            notes.append(_warning(tr('mods.memory_clash', 'Uses the same memory as {value0}: close the game between the two.', value0=names)))
         if mine:
             notes.append(ft.Row([t.badge(tr('mods.backup_first', 'Back up your save before you send a mod you do not know.'),
                                          t.AMBER, "warning-diamond"),

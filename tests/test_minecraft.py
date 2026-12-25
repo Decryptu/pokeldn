@@ -11,6 +11,7 @@ import pytest
 
 from pokeldn.frlg.gift import builder, mg_script, minecraft_transfer as mt, roamers_transfer, rom_transfer
 from pokeldn.frlg.gift import wonder_card_events as wce
+from pokeldn.frlg.mods import library
 from pokeldn.frlg.rom import buffer_script as bs, builds, native_script as ns
 from test_save_transfer import drive, session
 
@@ -41,12 +42,12 @@ def _hook(build):
     return bytes(blob), mt.BASE + mt.HOOK_OFFSET + 12 + entry
 
 
-def test_payload_sits_between_the_roamers_and_its_pages_and_stays_out_of_the_app():
+def test_payload_sits_between_the_roamers_and_its_pages_and_the_app_offers_it():
     blocks = mt.payload_blocks(mt.bundled_payload())
     end = roamers_transfer.FIRST_BLOCK + len(roamers_transfer.payload_blocks(roamers_transfer.bundled_payload()))
     assert end <= mt.FIRST_BLOCK and mt.FIRST_BLOCK + len(blocks) <= mt.FIRST_PAGE < 0x1000
-    assert next(p for p in builder.UNRELEASED if p.key == "minecraft").args == ("--minecraft",)
-    assert "minecraft" not in builder.PRESET and "--minecraft" in builder.UNRELEASED_FLAGS
+    assert library.bundled()["minecraft"].manifest.program == "minecraft"
+    assert "--minecraft" not in builder.UNRELEASED_FLAGS
     with pytest.raises(ValueError):
         mt.payload_blocks(b"PK3D" + bytes(0x400))
 

@@ -441,6 +441,8 @@ In numbers, French FireRed in mGBA unless said:
 
 ### Roaming Pokemon
 
+In the app: [Mods](frlg_mods.md).
+
 `--roamers` writes `asm/rom/roamers.c` (6.8 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
 `asm/resident/roamers-hook.s` and binds Mom's RAM script. Up to six wild Pokemon of the map walk about in its
 grass, caves and water, and random encounters stop. It is gone when the game is closed. One resident hook is
@@ -483,6 +485,8 @@ installed at a time: it replaces Kanto 3D's or the follower's.
   hosting starts.
 
 ### Minecraft
+
+In the app: [Mods](frlg_mods.md).
 
 `--minecraft` writes `asm/rom/minecraft.c` (15.6 KiB, 4 blocks) to `0x08F90000`, past the roaming Pokemon, installs
 `asm/resident/minecraft-hook.s` and binds Mom's RAM script. What stands in front of the player is mined and built in

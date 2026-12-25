@@ -1,0 +1,18 @@
+schema = 1
+id = "roaming-pokemon"
+name = "Roaming Pokemon"
+version = "1.0"
+author = "pokeldn"
+summary = "Wild Pokemon walk about where you can see them"
+description = "In the grass, caves and water, each with the species, level and nature you will battle. Random encounters stop. Some chase you, some run away, and a shiny one sparkles."
+icon = "leaf"
+color = "teal"
+minutes = 2
+controls = [
+    { press = "Walk into one", does = "Battle it" },
+    { press = "A", does = "Battle the one in front of you" },
+]
+
+[program]
+kind = "builtin"
+file = "roamers"

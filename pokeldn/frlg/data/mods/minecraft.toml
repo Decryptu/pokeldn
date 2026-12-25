@@ -1,0 +1,22 @@
+schema = 1
+id = "minecraft"
+name = "Minecraft"
+version = "1.0"
+author = "pokeldn"
+summary = "Mine, craft and build on the map"
+description = "Trees, cliffs, fences and the ground come apart in blocks, and blocks go anywhere, bridges over water too. Crafting, TNT, and it all stays from map to map. Your save never holds a block."
+icon = "blocks"
+color = "orange"
+minutes = 3
+controls = [
+    { press = "R", does = "Bring out the hotbar" },
+    { press = "L / R", does = "Choose a block" },
+    { press = "Hold A", does = "Mine" },
+    { press = "B", does = "Place the block, or light TNT" },
+    { press = "START", does = "Craft the block" },
+    { press = "SELECT", does = "Put the hotbar away" },
+]
+
+[program]
+kind = "builtin"
+file = "minecraft"
