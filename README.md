@@ -115,6 +115,7 @@ Contributors to this repository (GitHub does not list contributors on a fork):
 - [gfaraujosousa](https://github.com/gfaraujosousa): ROM-loader flashing, receiver-owned trades, GameCube and Box event gifts
 - [SJ1133](https://github.com/SJ1133): the ideaspark 1.9-inch screen build
 - [beloso](https://github.com/beloso): the M5Stack StickS3 screen and speaker build
+- [A-nony-mous](https://github.com/A-nony-mous): the Windows USB Wi-Fi adapter picker fix
 
 Built on:
 

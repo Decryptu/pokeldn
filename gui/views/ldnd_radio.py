@@ -151,12 +151,15 @@ class LdndRadio:
                             disabled=not devices, hint_text=tr('ldnd.adapter_hint', 'Pick the adapter plugged in'),
                             hint_style=ft.TextStyle(size=13, color=t.FAINT))
         typed = t.field(tr('ldnd.usb_id_label', 'USB ID'), setup.usb or self.app.settings.ldnd_usb, hint="0BDA:B812",
-                        mono=True, width=150, on_blur=self._typed_usb, on_submit=self._typed_usb)
+                        mono=True, width=None if t.compact else 150, expand=t.compact,
+                        on_blur=self._typed_usb, on_submit=self._typed_usb)
         rows: list[ft.Control] = [ft.Row([
-            picker, typed,
+            picker, *([] if t.compact else [typed]),
             t.icon_button("refresh", self._look_again, tr('ldnd.look_again', 'Look again'), disabled=self.looking),
             *([ft.ProgressRing(width=16, height=16, stroke_width=2, color=t.BLUE)] if self.looking else []),
-        ], spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        if t.compact:
+            rows.append(ft.Row([typed]))
         if self.devices is not None and not devices:
             rows.append(t.text(tr('ldnd.no_adapters', 'No adapter on WinUSB (or on its own Windows Wi-Fi driver) is plugged '
                                   'in. Plug it in and look again, or type its USB ID.'), 12, t.MUTED))

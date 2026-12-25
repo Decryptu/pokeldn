@@ -59,6 +59,25 @@ main.main(page)
 for key, *_ in (*main.PAGES, main.PLUGINS, main.SETTINGS):
     apps[0].navigate(key)
     print("opened", key)
+from gui.views.ldnd_radio import LdndRadio
+from pokeldn.ldn.ldnd_daemon import UsbDevice
+LdndRadio._look = lambda self: setattr(self, "devices", [
+    UsbDevice("0BDA:B812", "Realtek USB Wi-Fi adapter", "WinUSB", False),
+])
+apps[0].settings.radio = "ldnd"
+apps[0].settings.ldnd_usb = "0BDA:B812"
+for compact in (False, True):
+    main.t.compact = compact
+    before = len(built)
+    apps[0].navigate("plugins")
+    rows = [box for box in built[before:] if isinstance(box, ft.Row)]
+    (picker_row, picker), = [(row, child) for row in rows for child in row.controls
+                             if isinstance(child, ft.Dropdown) and child.value == "0BDA:B812"]
+    manual_row, = [row for row in rows if any(isinstance(child, ft.TextField) and child.value == "0BDA:B812"
+                                              for child in row.controls)]
+    assert picker.options[0].key == "0BDA:B812"
+    assert (picker_row is not manual_row) == compact
+main.t.compact = False
 from pokeldn.app.catalog import GAMES
 apps[0].ui = lambda fn: fn()
 ft.BaseControl.update = lambda self: None      # off the page: every tool's form is only built
