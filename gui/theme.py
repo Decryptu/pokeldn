@@ -697,7 +697,9 @@ def update_own(control: ft.Control) -> None:
 def fade(scrollable: ft.ScrollableControl, size: float = 24) -> ft.ShaderMask:
     """The scrollable, its top and bottom edges fading out over size px while content lies beyond them."""
     edges = {"height": 0.0, "top": False, "bottom": not getattr(scrollable, "auto_scroll", False)}
-    mask = ft.ShaderMask(content=scrollable, blend_mode=ft.BlendMode.DST_IN, expand=scrollable.expand,
+    # The mask only half covers a pixel its edge falls inside, and content there shows as a bright line: 1 px keeps it out.
+    inset = ft.Container(scrollable, padding=ft.Padding(0, 1, 0, 1))
+    mask = ft.ShaderMask(content=inset, blend_mode=ft.BlendMode.DST_IN, expand=scrollable.expand,
                          shader=ft.LinearGradient(colors=["#FFFFFFFF", "#FFFFFFFF"]))
 
     def paint() -> bool:
