@@ -8,6 +8,7 @@ through an ESP32 radio connected by USB. Nothing is installed on the console.
 - **Mods page**: every mod icon is now a pixel cartridge in the mod's color.
 - **Board updates**: the Session panel on Games says when a firmware update is ready for your board.
 - **Installing firmware**: the progress stays on one line instead of filling the log.
+- **Scrolling lists** no longer show a bright one-pixel line at the edge of their fade.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
