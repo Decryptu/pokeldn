@@ -1,29 +1,16 @@
-# pokeldn 0.78.0
+# pokeldn 0.78.1
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **FireRed and LeafGreen mods**: a new Mods page sends programs that run inside the game. DOOM, Linux, Kanto 3D
-  and Bad Apple!! are there, with seven new ones. A mod is gone when the game is closed.
-  - **Roaming Pokemon**: wild Pokemon walk about in the grass, caves and water; walk into one to battle it.
-  - **Minecraft**: mine, craft and build on the map.
-  - **Quality of Life**: run anywhere, HMs without teaching them, PC boxes anywhere, move effectiveness, EXP
-    rate and more, each with its own switch.
-  - **Nuzlocke**: one catch per area, and a Pokemon that faints is moved to a GRAVES box. The run is kept in the save.
-  - **Randomizer**: wild Pokemon, starters, trainers, items, evolutions and more, from a seed you can share.
-  - **Kanto by Night** and **Pocket Nurse**: night colours on R, and L to heal your party.
-- **Make and share mods**: a mod is one `.pokemod` file. Make a mod writes a working project in C, and Build adds it
-  to the page; plugin sources can list mods, and a connected AI assistant can write one.
-- **Pokemon Automation**: Computer Control's programs can press the controller board's buttons, and its
-  recordings import as macros.
-- **Simpler pages**: Mystery Gift, Mods and Your save are separate pages, Settings are grouped, and the Session panel is clearer.
-- **Board screen**: every scene is redrawn, with shading and spinning balls.
-- **Macros**: one over 64 KiB no longer ends the link to the controller, and the assistant reads them again.
+- **Mods page**: every mod icon is now a pixel cartridge in the mod's color.
+- **Board updates**: the Session panel on Games says when a firmware update is ready for your board.
+- **Installing firmware**: the progress stays on one line instead of filling the log.
+- **Scrolling lists** no longer show a bright one-pixel line at the edge of their fade.
 
-Back up your save (Your save) before you send a mod. The radio firmware is 1.16.0, for the new screen scenes; the
-controller firmware stays at 1.3.0.
+The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
 pokeldn is an unofficial fan project, not affiliated with Nintendo or The Pokemon Company. It is not
 meant for commercial or promotional use; see the License section of the README.
