@@ -29,13 +29,15 @@ RISKS = (
 )
 
 
-def icon_tile(icon: str, color: str, size: int = 48) -> ft.Container:
-    """A mod's icon: a pixel icon on a tile of its own colour."""
+def cartridge(icon: str, color: str, scale: int = 2) -> ft.Stack:
+    """A mod's icon: the label of a cartridge of its own colour, `scale` points to a pixel."""
     tint = manifest.COLORS.get(color, manifest.COLORS[manifest.DEFAULT_COLOR])
-    return ft.Container(t.pixel_icon(icon, size=48 if size >= 72 else 24 if size >= 40 else 18, color=tint), width=size,
-                        height=size, border_radius=size * 0.24, alignment=ft.Alignment.CENTER,
-                        bgcolor=ft.Colors.with_opacity(0.16, tint),
-                        border=ft.Border.all(1, ft.Colors.with_opacity(0.28, tint)))
+    width, height = 34 * scale, 39 * scale
+    return ft.Stack([
+        ft.Image(src="cartridge.svg", width=width, height=height, color=tint, color_blend_mode=ft.BlendMode.SRC_IN),
+        ft.Image(src="cartridge-shade.svg", width=width, height=height),
+        t.pixel_icon(icon, size=24 * scale, color=tint, left=5 * scale, top=7 * scale),
+    ], width=width, height=height)
 
 
 def duration(mod) -> str:
@@ -69,7 +71,7 @@ class StylePicker:
         self._draw(True)
 
     def _draw(self, update: bool = False) -> None:
-        self.preview.content = icon_tile(self.icon, self.color, 72)
+        self.preview.content = cartridge(self.icon, self.color, 3)
         self.colors.controls = [ft.Container(
             width=26, height=26, border_radius=8, bgcolor=value, tooltip=translate(name),
             border=ft.Border.all(2, t.TEXT if name == self.color else "transparent"),
@@ -139,7 +141,7 @@ class ModsPanel:
     def _tile(self, mod, selected: bool) -> ft.Control:
         m = mod.manifest
         return ft.Container(ft.Row([
-            ft.Column([icon_tile(m.icon, m.color)]),
+            ft.Column([cartridge(m.icon, m.color)]),
             ft.Column([ft.Column([
                 t.text(m.name, 14, weight=ft.FontWeight.W_600, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                 t.text(translate(m.summary), 12, t.MUTED, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)], spacing=2),
@@ -161,7 +163,7 @@ class ModsPanel:
         if m.homepage:
             actions.insert(0, t.icon_button("external-link", lambda e: self.page.run_task(self.app.open_url, m.homepage),
                                             tr('mods.homepage', 'Visit its page')))
-        head = ft.Row([icon_tile(m.icon, m.color, 72),
+        head = ft.Row([cartridge(m.icon, m.color, 3),
                        ft.Column([t.text(m.name, 20, weight=ft.FontWeight.W_600), t.text(meta, 12, t.MUTED)], spacing=2, expand=True),
                        ft.Row(actions, spacing=0)], spacing=16)
         lines: list[ft.Control] = [head]
@@ -317,7 +319,7 @@ class ModsPanel:
         meta = " · ".join(x for x in (tr('mods.version', 'Version {value0}', value0=m.version),
                                       tr('mods.by', 'by {value0}', value0=m.author) if m.author else tr('mods.by_unnamed', 'by an unnamed author'),
                                       duration(mod)) if x)
-        lines = [ft.Row([icon_tile(m.icon, m.color, 56),
+        lines = [ft.Row([cartridge(m.icon, m.color),
                          ft.Column([t.text(m.name, 20, weight=ft.FontWeight.W_600), t.text(meta, 12, t.MUTED)], spacing=2, expand=True)],
                         spacing=14),
                  t.text(translate(m.description or m.summary), 13, t.SOFT)]
@@ -417,7 +419,7 @@ class ModsPanel:
         lines = [t.text(project.name, 14, weight=ft.FontWeight.W_600),
                  t.text(translate(project.error) if project.error else tr('mods.version', 'Version {value0}', value0=m.version), 12,
                         t.AMBER if project.error else t.FAINT)]
-        return t.text_row(icon_tile(m.icon if m else manifest.DEFAULT_ICON, m.color if m else "silver", 40), lines, [
+        return t.text_row(cartridge(m.icon if m else manifest.DEFAULT_ICON, m.color if m else "silver", 1), lines, [
             t.icon_button("folder", lambda e: open_folder(str(project.folder)), tr('mods.open_folder', 'Open the folder')),
             t.secondary_button(tr('mods.build', 'Build'), lambda e: self.build(project), "tools")])
 
@@ -448,7 +450,7 @@ class ModsPanel:
                                               sources.label(source)) if x)
                 label = (tr('mods.downloading', 'Downloading') if self.downloading == entry.id else
                          tr('mods.update_button', 'Update') if have else tr('mods.get', 'Get'))
-                rows.append(t.text_row(icon_tile(entry.icon, entry.color, 40),
+                rows.append(t.text_row(cartridge(entry.icon, entry.color, 1),
                                        [t.text(entry.name, 14, weight=ft.FontWeight.W_600), t.text(entry.description, 12, t.MUTED),
                                         t.text(meta, 11, t.FAINT)],
                                        [t.secondary_button(label, lambda e, x=entry, s=source: self._get(x, s), "download",
