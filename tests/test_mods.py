@@ -65,10 +65,13 @@ def test_the_icons_are_bundled_and_the_apps_own_mods_follow_the_rules():
     assert set(manifest.ICONS) <= icons and len(set(manifest.ICONS)) == len(manifest.ICONS)
     mods = library.bundled()
     assert list(mods) == list(library.BUNDLED) and all((m.manifest.controls or m.manifest.options) and library.minutes(m) for m in mods.values())
-    assert [m.id for m in library.clashes(mods["kanto-3d"], mods.values())] == ["bad-apple"]
+    assert [m.id for m in library.clashes(mods["kanto-3d"], mods.values())] == ["roaming-pokemon", "minecraft", "bad-apple"]
+    assert [m.id for m in library.memory_clashes(mods["minecraft"], mods.values())] == list(library.PACKAGED)
+    assert [m.id for m in library.memory_clashes(_mod(), mods.values())] == ["minecraft"]
+    assert not library.memory_clashes(mods["roaming-pokemon"], mods.values())
     assert not library.clashes(mods["doom"], mods.values()) and not library.clashes(_mod(), mods.values())
     with pytest.raises(ModError):
-        library.find("minecraft")           # on main, not in the app
+        library.find("nothing")
 
 
 def test_a_package_is_the_same_twice_and_reads_back(tmp_path):

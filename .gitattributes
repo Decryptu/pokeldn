@@ -1,3 +1,6 @@
 # The generators hash these sources; a CRLF checkout on Windows would make every digest stale.
 asm/**/*.s text eol=lf
 asm/**/*.inc text eol=lf
+# The bundled .pokemod files hold these byte for byte.
+examples/mods/**/*.c text eol=lf
+examples/mods/**/*.toml text eol=lf

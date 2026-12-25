@@ -23,7 +23,7 @@ from pokeldn.windowless import NO_WINDOW
 HEADER = "pokeldn.h"
 FLAGS = ["-mthumb", "-mcpu=arm7tdmi", "-Os", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-fomit-frame-pointer",
          "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-fno-common",
-         "-nostdlib", "-Wall", "-Wno-main"]
+         "-nostdlib", "-Wall", "-Wno-main", "-Werror=implicit-function-declaration"]
 CLANG = ["--target=armv4t-none-eabi", "-fno-pic", "-Wno-unused-command-line-argument"]
 GCC = ["-mthumb-interwork", "-fno-pie"]
 STRIDE = 0x100000                       # between the two links that show which words are addresses

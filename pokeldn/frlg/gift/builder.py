@@ -476,27 +476,10 @@ PRESETS = (
 )
 # On the command line but not in the app yet: to ship one, give it a mod.toml in pokeldn/frlg/data/mods, its id in
 # mods/library.py BUNDLED, and take its flags out of UNRELEASED_FLAGS.
-UNRELEASED = (
-    Preset("roamers", "Roaming Pokemon", BOOSTS,
-           "The wild Pokemon of FireRed/LeafGreen walk about in the grass, caves and water where you can see them, "
-           "each with the species, level and nature you will battle. Random encounters stop.",
-           ("--roamers",),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend. Once it saves, go where wild Pokemon live: walk into "
-                "one, or press A in front of it, to battle it. Some chase you, some run away, and a shiny one "
-                "sparkles. A talk with Mom calls them back or lets them out again. They are gone when the game is "
-                "closed; send them again to have them back."),
-    Preset("minecraft", "Minecraft", BOOSTS,
-           "Mine and build on the map of FireRed/LeafGreen: trees, cliffs, fences and the ground come apart in blocks, "
-           "and blocks go anywhere, bridges over water too. Crafting, TNT, and it all stays from map to map.",
-           ("--minecraft",),
-           when="Connect via Mystery Gift -> Wonder Cards -> Friend. Once it saves, press R on the map: L/R choose a "
-                "block, hold A to mine, B places it or lights TNT, START crafts it, SELECT puts the hotbar away. A talk "
-                "with Mom puts everything back or brings it out again. Your save never holds a block, and they are "
-                "gone when the game is closed."),
-)
-UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--rom-homebrew", "--trigger"})  # not in the app's All options
+UNRELEASED = ()
+UNRELEASED_FLAGS = frozenset({"--rom-homebrew", "--trigger"})  # not in the app's All options
 # The programs that run inside the game are mods [pokeldn/frlg/mods], which the Mods page sends with --mod.
-MOD_FLAGS = frozenset({"--mod", "--mod-options", "--doom", "--linux", "--kanto3d", "--bad-apple"})
+MOD_FLAGS = frozenset({"--mod", "--mod-options", "--doom", "--linux", "--kanto3d", "--roamers", "--minecraft", "--bad-apple"})
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

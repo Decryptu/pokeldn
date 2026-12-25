@@ -1,18 +1,29 @@
-# pokeldn 0.77.0
+# pokeldn 0.78.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Scarlet/Violet Tera Raids, served battle**: with the Tera Raid battle server plugin 1.0.0 (Plugins, Browse), the app
-  hosts the whole raid. The console, your Pokemon and two trainers fight one battle, with the same boss and
-  the same HP, through the shield, revives and cheers to the capture and its rewards. Host it from the tool "Tera
-  Raid (served battle)". One console at a time can play.
-- **For plugin authors**: plugin API 1.15. A battle server can choose the moves of the Pokemon the app plays.
-- **Documentation**: the protocol pages describe how Tera Raid battles work in full, and state facts only.
+- **FireRed and LeafGreen mods**: a new Mods page sends programs that run inside the game. DOOM, Linux, Kanto 3D
+  and Bad Apple!! are there, with seven new ones. A mod is gone when the game is closed.
+  - **Roaming Pokemon**: wild Pokemon walk about in the grass, caves and water; walk into one to battle it.
+  - **Minecraft**: mine, craft and build on the map.
+  - **Quality of Life**: run anywhere, HMs without teaching them, PC boxes anywhere, move effectiveness, EXP
+    rate and more, each with its own switch.
+  - **Nuzlocke**: one catch per area, and a Pokemon that faints is moved to a GRAVES box. The run is kept in the save.
+  - **Randomizer**: wild Pokemon, starters, trainers, items, evolutions and more, from a seed you can share.
+  - **Kanto by Night** and **Pocket Nurse**: night colours on R, and L to heal your party.
+- **Make and share mods**: a mod is one `.pokemod` file. Make a mod writes a working project in C, and Build adds it
+  to the page; plugin sources can list mods, and a connected AI assistant can write one.
+- **Pokemon Automation**: Computer Control's programs can press the controller board's buttons, and its
+  recordings import as macros.
+- **Simpler pages**: Mystery Gift, Mods and Your save are separate pages, Settings are grouped, and the Session panel is clearer.
+- **Board screen**: every scene is redrawn, with shading and spinning balls.
+- **Macros**: one over 64 KiB no longer ends the link to the controller, and the assistant reads them again.
 
-The radio firmware stays at 1.15.0 and the controller firmware at 1.3.0.
+Back up your save (Your save) before you send a mod. The radio firmware is 1.16.0, for the new screen scenes; the
+controller firmware stays at 1.3.0.
 
 pokeldn is an unofficial fan project, not affiliated with Nintendo or The Pokemon Company. It is not
 meant for commercial or promotional use; see the License section of the README.
@@ -63,6 +74,7 @@ Received Pokemon are saved in `Documents/pokeldn/Received`, with a configurable 
   Diamond/Shining Pearl, Legends Arceus, Scarlet/Violet and Legends Z-A.
 - Sword/Shield trades in both directions with no board, over the game's LAN mode.
 - Mystery Gift: FireRed/LeafGreen and Sword/Shield.
+- Mods that run inside FireRed/LeafGreen.
 - Tera Raids in both roles and the Union Circle as a guest: Scarlet/Violet.
 - Max Raids and Dynamax Adventures in both roles: Sword/Shield.
 - Legal Pokemon preparation with PKHeX.Core, board detection and flashing, and session recordings.

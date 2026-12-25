@@ -10,6 +10,7 @@ import pytest
 
 from pokeldn.frlg.gift import builder, kanto3d_transfer, mg_script, roamers_transfer as rt, rom_transfer
 from pokeldn.frlg.gift import wonder_card_events as wce
+from pokeldn.frlg.mods import library
 from pokeldn.frlg.rom import buffer_script as bs, builds, native_script as ns
 from test_save_transfer import drive, session
 
@@ -26,12 +27,12 @@ def _tool():
     return module
 
 
-def test_payload_sits_past_kanto3d_and_stays_out_of_the_app():
+def test_payload_sits_past_kanto3d_and_the_app_offers_it():
     blocks = rt.payload_blocks(rt.bundled_payload())
     end = kanto3d_transfer.FIRST_BLOCK + len(kanto3d_transfer.payload_blocks(kanto3d_transfer.bundled_payload("default")))
     assert end <= rt.FIRST_BLOCK and rt.FIRST_BLOCK + len(blocks) <= 0x1000
-    assert next(p for p in builder.UNRELEASED if p.key == "roamers").args == ("--roamers",)
-    assert "roamers" not in builder.PRESET and "--roamers" in builder.UNRELEASED_FLAGS
+    assert library.bundled()["roaming-pokemon"].manifest.program == "roamers"
+    assert "--roamers" not in builder.UNRELEASED_FLAGS
     with pytest.raises(ValueError):
         rt.payload_blocks(b"PK3D" + bytes(0x400))
 

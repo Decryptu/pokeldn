@@ -1343,6 +1343,7 @@
 "mods.listed_by" = "Listed by {value0}; the file matches its listing."
 "mods.make" = "Make a mod"
 "mods.make_body" = "You get a folder with a small mod that already works, in C. Change it, press Build, and it joins your mods. An AI assistant connected to pokeldn can write it with you."
+"mods.memory_clash" = "Uses the same memory as {value0}: close the game between the two."
 "mods.name" = "Name"
 "mods.name_hint" = "20 letters at most"
 "mods.not_a_mod" = "Not a mod"
