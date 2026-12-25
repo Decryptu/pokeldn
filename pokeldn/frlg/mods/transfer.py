@@ -5,8 +5,8 @@ from pokeldn.frlg.gift import doom_transfer, kanto3d_transfer, rom_transfer, sav
 from pokeldn.frlg.gift.gift_composer import build_ask_script, build_switch_script
 from pokeldn.frlg.gift.mg_server import SVR_MSG_NOTHING_SENT, _encode_message
 from pokeldn.frlg.gift.mystery_gift import MG_LINKID_CLIENT_SCRIPT, MG_LINKID_RAM_SCRIPT, MG_LINKID_RESPONSE
-from pokeldn.frlg.mods import homebrew, resident
-from pokeldn.frlg.mods.manifest import GIFT, RESIDENT, ROM, ModError
+from pokeldn.frlg.mods import homebrew, hooks, resident
+from pokeldn.frlg.mods.manifest import GIFT, RESIDENT, ROM, ModError, choose
 from pokeldn.frlg.rom import buffer_script as bs, native_script
 
 C = save_transfer.C
@@ -49,8 +49,9 @@ def _refuse_cartridge(server, manifest, build):
 class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
     """A small mod [resident.py], beside those the console already holds."""
 
-    def __init__(self, mod, **kwargs):
+    def __init__(self, mod, options=None, **kwargs):
         self.mod, self.manifest = mod, mod.manifest
+        self.options = choose(mod.manifest.options, options or {})
         self.program = resident.Program.loads(mod.program)
         self.NAME = mod.manifest.name
         self.READY_MSG = _ready(self.NAME)
@@ -83,6 +84,20 @@ class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
             headers.append(bytes((yield ("recv", MG_LINKID_RESPONSE))[:size]))
         return headers
 
+    def _hash_of(self, first, count):
+        """-> the hashes of `count` blocks from `first`."""
+        kept = self.FIRST_BLOCK, self.blocks
+        self.FIRST_BLOCK, self.blocks = first, [None] * count
+        found = yield from self._survey_tail()
+        self.FIRST_BLOCK, self.blocks = kept
+        return found
+
+    def _call(self, address):
+        """Call a Thumb function of the ROM. -> what it returned."""
+        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
+        yield self.send(MG_LINKID_RAM_SCRIPT, _call_rom(address))
+        return int.from_bytes((yield ("recv", MG_LINKID_RESPONSE))[:4], "little")
+
     def _script(self):
         build = yield from self._game_data()
         if build is None or (yield from _refuse_cartridge(self, self.manifest, build)):
@@ -97,7 +112,7 @@ class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
                                  False, SVR_MSG_NOTHING_SENT)
             yield from self._finished()
         self.FIRST_BLOCK = resident.slot_block(self.slot)
-        self.blocks = self.payload_blocks(self.program.image(self.slot, self.manifest.id, build))
+        self.blocks = self.payload_blocks(self.program.image(self.slot, self.manifest.id, build, self.options))
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
         yield from self._install_writer()
         have = yield from self._survey_tail()
@@ -110,13 +125,17 @@ class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
         writes += [(first + n, self.blocks[n]) for n in wrong if n]
         if wrong:
             writes.append((first, self.blocks[0]))
+        page = hooks.page(build)
+        shared = [(hooks.PAGE_BLOCK + n, page[at:at + BLOCK]) for n, at in enumerate(range(0, len(page), BLOCK))]
+        if (yield from self._hash_of(hooks.PAGE_BLOCK, len(shared))) != [rom_transfer.block_hash(raw) for _, raw in shared]:
+            writes = [*shared, *writes]
         self.info(f"{self.NAME}: slot {self.slot + 1} of {resident.SLOTS}, {len(self.blocks)} blocks at "
                   f"0x{resident.slot_base(self.slot):08X}, {len(writes)} to write.")
         if not (yield from self._write_blocks(writes, 0, len(writes))) or not (yield from self._check_blocks()):
             yield from self._finished()
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
-        yield self.send(MG_LINKID_RAM_SCRIPT, _call_rom(resident.install_address(self.slot)))
-        self.hook_status = int.from_bytes((yield ("recv", MG_LINKID_RESPONSE))[:4], "little")
+        if missed := (yield from self._call(hooks.apply_address())):
+            self.info(f"{missed} of the game's functions are not as they were: what mods change there does nothing.")
+        self.hook_status = yield from self._call(resident.install_address(self.slot))
         yield from self._bind(build)
 
 

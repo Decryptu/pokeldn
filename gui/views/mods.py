@@ -171,6 +171,8 @@ class ModsPanel:
                   if m.kind == manifest.RESIDENT or mod.id == "kanto-3d" else STARTS[m.place])
         lines.append(t.section(tr('mods.how_it_starts', 'How it starts'), ft.Row(
             [t.pixel_icon("home", color=t.BLUE), t.text(starts, 13, expand=True)], spacing=10)))
+        if m.options:
+            lines.append(self._options(mod))
         if m.controls:
             lines.append(t.section(tr('mods.controls', 'Controls'), t.Flow([ft.Row([
                 ft.Container(t.text(translate(c.press), 12, weight=ft.FontWeight.W_600), padding=ft.Padding(9, 4, 9, 4), border_radius=7,
@@ -190,6 +192,65 @@ class ModsPanel:
         notes.append(t.text(tr('mods.until_closed', 'Stays until the game is closed. Your saved game does not hold it.'), 12, t.FAINT))
         lines.append(ft.Column(notes, spacing=6))
         return t.card_box(ft.Column(lines, spacing=16))
+
+    def _options(self, mod) -> ft.Control:
+        """What the player sets before sending: switches, lists and numbers, under the names their mod groups them by."""
+        held = self.builder.value.setdefault("mod_options", {})
+        chosen = mods.chosen_options(mod, held.get(mod.id))
+        groups: dict[str, list[ft.Control]] = {}
+
+        def put(key, value):
+            chosen[key] = value
+            held[mod.id] = dict(chosen)
+            self.builder.commit()
+            back.visible = changed()
+            back.update()
+
+        def reset(e):
+            held.pop(mod.id, None)
+            self.pick(mod.id)
+
+        def changed() -> bool:
+            return any(chosen[o.key] != o.default for o in mod.manifest.options)
+
+        back = t.link_button(tr('mods.options_reset', 'Reset'), reset)
+        back.visible = changed()
+        for o in mod.manifest.options:
+            if o.kind == "switch":
+                control = t.switch(bool(chosen[o.key]), lambda e, k=o.key: put(k, int(e.control.value)))
+            elif o.kind == "choice":
+                control = t.dropdown([(str(n), translate(v)) for n, v in enumerate(o.values)], str(chosen[o.key]),
+                                     lambda e, k=o.key: put(k, int(e.control.value)), width=150)
+            else:
+                control = self._number(o, chosen[o.key], put)
+            words = [t.text(translate(o.label), 13)]
+            if o.help:
+                words.append(t.text(translate(o.help), 12, t.MUTED))
+            groups.setdefault(o.group, []).append(ft.Row([ft.Column(words, spacing=2, tight=True, expand=True), control], spacing=12))
+        blocks = []
+        for name, rows in groups.items():
+            flow = t.Flow(rows, 320, 12).control
+            blocks.append(ft.Column([t.text(translate(name), 12, t.MUTED, weight=ft.FontWeight.W_600), flow], spacing=8) if name else flow)
+        return t.section(tr('mods.options', 'Options'), ft.Column(blocks, spacing=16), trailing=back)
+
+    def _number(self, option, value: int, put) -> ft.Control:
+        def typed(e):
+            text = (e.control.value or "").strip()
+            good = text.isdigit() and option.low <= int(text) <= option.high
+            e.control.error = None if good else tr('mods.option_range', '{value0} to {value1}', value0=option.low, value1=option.high)
+            e.control.update()
+            if good:
+                put(option.key, int(text))
+        box = t.field(value=str(value), digits=True, limit=len(str(option.high)), on_change=typed, width=100)
+        if option.high < 100:
+            return box
+
+        def roll(e):
+            import random
+            box.value, box.error = str(random.randint(option.low, option.high)), None
+            box.update()
+            put(option.key, int(box.value))
+        return ft.Row([box, t.icon_button("shuffle", roll, tr('mods.option_roll', 'Another number'))], spacing=2, tight=True)
 
     def open_save(self) -> None:
         games = self.builder.games

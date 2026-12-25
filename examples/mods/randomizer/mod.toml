@@ -1,0 +1,107 @@
+schema = 1
+id = "randomizer"
+name = "Randomizer"
+version = "1.0"
+author = "pokeldn"
+summary = "Pokémon, trainers and items shuffled by a seed"
+description = "The same seed and choices always make the same game, so friends can play the same one. Replacements are about as strong as what they replace, and nothing needed to finish the game moves."
+icon = "shuffle"
+color = "teal"
+screenshots = ["wild.png", "leader.png", "shop.png"]
+license = "MIT"
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"
+question = "Turn the Randomizer on?"
+
+[[options]]
+key = "seed"
+label = "Seed"
+help = "Share it to share the game"
+min = 0
+max = 9999
+
+[[options]]
+key = "pool"
+label = "Pokémon to draw from"
+values = ["Kanto 151", "All 386"]
+default = "All 386"
+
+[[options]]
+key = "wild"
+label = "Wild Pokémon"
+default = true
+group = "Where Pokémon come from"
+
+[[options]]
+key = "starters"
+label = "Starters"
+help = "Your rival's too"
+default = true
+group = "Where Pokémon come from"
+
+[[options]]
+key = "gifts"
+label = "Gifts and one-time battles"
+default = true
+group = "Where Pokémon come from"
+
+[[options]]
+key = "trades"
+label = "In-game trades"
+default = true
+group = "Where Pokémon come from"
+
+[[options]]
+key = "trainers"
+label = "Trainers' teams"
+default = true
+group = "Where Pokémon come from"
+
+[[options]]
+key = "items"
+label = "Items you find"
+help = "Key items and HMs stay in place"
+default = true
+group = "Items"
+
+[[options]]
+key = "shops"
+label = "Shops"
+help = "Balls and Potions are always sold"
+default = true
+group = "Items"
+
+[[options]]
+key = "movesets"
+label = "Moves learned by level"
+default = true
+group = "The Pokémon themselves"
+
+[[options]]
+key = "evolutions"
+label = "Evolutions"
+help = "Into something stronger from Kanto, and never by trade"
+default = true
+group = "The Pokémon themselves"
+
+[[options]]
+key = "stats"
+label = "Base stats"
+help = "The same total, dealt differently"
+default = false
+group = "The Pokémon themselves"
+
+[[options]]
+key = "types"
+label = "Types"
+default = false
+group = "The Pokémon themselves"
+
+[[options]]
+key = "moves"
+label = "Type, power and accuracy of moves"
+default = false
+group = "The Pokémon themselves"

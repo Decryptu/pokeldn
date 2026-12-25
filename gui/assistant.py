@@ -522,7 +522,9 @@ class Assistant:
             T("check_mod", "Check a .pokemod file on this computer without adding it. Adding someone else's mod is for the "
               "person, in the app.", ops.check_mod, {"path": s}, ("path",), idempotent=True),
             T("choose_mod", "Pick the mod the Mods page sends; then start_session with frlg-mods sends it.", self.choose_mod,
-              {"id": {**s, "description": "An id from list_mods."}}, ("id",), action="Choose the mod {id}", read_only=False,
+              {"id": {**s, "description": "An id from list_mods."},
+               "options": {"type": "object", "description": "Options from list_mods to change, {key: value}; the others "
+                           "stay as the person set them."}}, ("id",), action="Choose the mod {id}", read_only=False,
               idempotent=True),
             T("list_boards", "Boards plugged in: port, firmware, version, and whether an update exists.",
               self.list_boards, idempotent=True),
@@ -791,18 +793,29 @@ class Assistant:
             raise mcp.ToolError(str(error)) from None
         return {"built": mod.id, "report": kit.report(mod), **self.choose_mod(mod.id)}
 
-    def choose_mod(self, id: str) -> dict:   # noqa: A002
-        if mods.get(id) is None:
+    def choose_mod(self, id: str, options: dict | None = None) -> dict:   # noqa: A002
+        from pokeldn.frlg.mods import manifest
+        mod = mods.get(id)
+        if mod is None:
             raise mcp.ToolError(f"No mod {id!r}; list_mods gives the ids.")
+        try:
+            manifest.choose(mod.manifest.options, options or {})
+        except mods.ModError as error:
+            raise mcp.ToolError(str(error)) from None
+        chosen = {}
 
         def put():
             stored = self.app.settings.tool_values.setdefault("frlg-mods", {"values": {}, "extra": {}})
             value = stored["values"].get("--gift-file")
-            stored["values"]["--gift-file"] = {**(value if isinstance(value, dict) else {}), "mode": "mod", "mod": id}
+            value = {**(value if isinstance(value, dict) else {}), "mode": "mod", "mod": id}
+            held = value.get("mod_options") if isinstance(value.get("mod_options"), dict) else {}
+            chosen.update(mods.chosen_options(mod, {**(held.get(id) or {}), **(options or {})}))
+            stored["values"]["--gift-file"] = {**value, "mod_options": {**held, id: dict(chosen)}}
             self.app.settings.save()
         self.call_ui(put)
         self._redraw_mods()
-        return {"chosen": id, "send_with": "start_session frlg-mods"}
+        return {"chosen": id, **({"options": {o.key: o.show(chosen[o.key]) for o in mod.manifest.options}} if chosen else {}),
+                "send_with": "start_session frlg-mods"}
 
     def _redraw_mods(self) -> None:
         self.call_ui(lambda: self.redraw(self.find("frlg-mods")[1]))

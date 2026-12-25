@@ -64,7 +64,7 @@ def test_the_icons_are_bundled_and_the_apps_own_mods_follow_the_rules():
     icons = {p.stem for p in (ROOT / "gui" / "assets" / "icons").glob("*.svg")}
     assert set(manifest.ICONS) <= icons and len(set(manifest.ICONS)) == len(manifest.ICONS)
     mods = library.bundled()
-    assert list(mods) == list(library.BUNDLED) and all(m.manifest.controls and library.minutes(m) for m in mods.values())
+    assert list(mods) == list(library.BUNDLED) and all((m.manifest.controls or m.manifest.options) and library.minutes(m) for m in mods.values())
     assert [m.id for m in library.clashes(mods["kanto-3d"], mods.values())] == ["bad-apple"]
     assert not library.clashes(mods["doom"], mods.values()) and not library.clashes(_mod(), mods.values())
     with pytest.raises(ModError):
@@ -150,7 +150,7 @@ def test_struct_game_is_the_table_in_order():
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     names = []
     for line in body.split("\n")[1:]:
-        if found := re.search(r"\(\*(?:const \*)?(\w+)\)\(", line):
+        if found := re.search(r"\(\*+(?:const \*)?(\w+)\)[(\[]", line):
             names.append(found[1])
         elif ";" in line and "}" not in line:
             names += re.findall(r"(\w+)\s*(?=[,;])", line)
@@ -172,7 +172,7 @@ def _session(mod, rom, place=None, code=b"BPRF"):
 def test_mods_go_beside_each_other_and_an_update_takes_the_place_of_the_old():
     rom = b"\xff" * (rom_transfer.BLOCKS * rom_transfer.BLOCK)
     newer = resident.Program(bytes.fromhex("02207047") + struct.pack("<I", resident.CODE_OFFSET), 1, 0, (4,))
-    for mod, slot, written in ((_mod(), 0, 1), (_mod(), 0, 0), (_mod("rain"), 1, 1), (_mod(program=newer), 0, 2)):
+    for mod, slot, written in ((_mod(), 0, 2), (_mod(), 0, 0), (_mod("rain"), 1, 1), (_mod(program=newer), 0, 2)):
         server, rom, client = _session(mod, rom)
         assert (server.outcome, server.slot, server.written) == ("ready", slot, written)
         assert len(client.activation_scripts) == 1
@@ -335,3 +335,61 @@ def test_the_title_screen_goes_on_with_a_mod_running(tmp_path):
     gba.run(600)
     counted = gba.u32(resident.STATE + 2 * 0x80 + 28)
     assert 400 < counted <= 600 and gba.rgb() != before
+
+
+OPTIONS = """
+[[options]]
+key = "rate"
+label = "EXP rate"
+values = ["x0.5", "x1", "x2"]
+default = "x1"
+group = "Battle"
+
+[[options]]
+key = "run"
+label = "Run indoors"
+default = true
+
+[[options]]
+key = "seed"
+label = "Seed"
+min = 0
+max = 9999
+"""
+
+
+def _with_options(text=OPTIONS):
+    return manifest.parse(manifest.dumps(_mod().manifest) + text)
+
+
+def test_options_say_the_same_after_a_round_trip_and_read_what_people_type():
+    meta = _with_options()
+    assert manifest.parse(manifest.dumps(meta)) == meta
+    assert [o.kind for o in meta.options] == ["choice", "switch", "number"]
+    assert manifest.choose(meta.options, {}) == (1, 1, 0)
+    assert manifest.choose(meta.options, manifest.options_of("rate=x2, run=off,seed=512")) == (2, 0, 512)
+    for bad, says in (({"rate": "x9"}, "takes x0.5"), ({"seed": 10000}, "0 to 9999"), ({"run": 2}, "on or off"), ({"no": 1}, "no option")):
+        with pytest.raises(ModError, match=says):
+            manifest.choose(meta.options, bad)
+
+
+@pytest.mark.parametrize("old, new, says", [
+    ('key = "run"', 'key = "rate"', "same key"), ('default = "x1"', 'default = "x3"', "default of rate"),
+    ('values = ["x0.5", "x1", "x2"]', 'values = ["x1", "x1"]', "are the same"), ("max = 9999", "max = 70000", "from 0 to 65535"),
+    ('key = "seed"', 'key = "Seed"', "lowercase")])
+def test_an_option_that_is_wrong_says_what(old, new, says):
+    with pytest.raises(ModError, match=says):
+        _with_options(OPTIONS.replace(old, new))
+
+
+def test_a_mod_reads_its_options_where_the_slot_has_them():
+    if kit.ready():
+        pytest.skip(kit.ready())
+    meta = _with_options()
+    program = kit.compile_mod('#include "pokeldn.h"\nvoid mod_frame(void) { STATE(struct { u32 a; })->a = option(seed) + option(run); }\n',
+                              options=meta.options)
+    image = program.image(1, "night", builds.BUILDS["BPRE"], (2, 1, 512))
+    assert struct.unpack_from("<3H", image, resident.OPTIONS_OFFSET) == (2, 1, 512)
+    assert struct.unpack_from("<I", image, resident.OFF_OFFSET)[0] == 0 and len(image) == resident.CODE_OFFSET + len(program.code)
+    with pytest.raises(ModError, match="does not compile"):
+        kit.compile_mod('#include "pokeldn.h"\nvoid mod_frame(void) { option(nothing); }\n', options=meta.options)

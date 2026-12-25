@@ -2,7 +2,7 @@
 
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pokeldn.frlg.gift import places
 from pokeldn.frlg.rom import builds
@@ -33,6 +33,8 @@ ICONS = (
     "repeat", "bed", "smile", "building",
 )
 DEFAULT_ICON, DEFAULT_COLOR = "gamepad", "blue"
+MAX_OPTIONS = 16                        # their room in a slot [resident.py]
+OPTION_KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 
 class ModError(ValueError):
@@ -43,6 +45,42 @@ class ModError(ValueError):
 class Control:
     press: str
     does: str
+
+
+@dataclass(frozen=True)
+class Option:
+    """What the player sets before a mod is sent: a switch, one of `values`, or a number from `low` to `high`. The mod
+    reads 0 or 1, the place in `values`, or the number."""
+    key: str
+    label: str
+    default: int = 0
+    values: tuple = ()
+    low: int = 0
+    high: int = 1
+    help: str = ""
+    group: str = ""
+
+    @property
+    def kind(self):
+        return "choice" if self.values else "switch" if (self.low, self.high) == (0, 1) else "number"
+
+    def read(self, value):
+        """Any stored or typed value -> what the mod reads, or ModError."""
+        if self.values and value in self.values:
+            return self.values.index(value)
+        if self.kind == "switch" and str(value).lower() in ("on", "off", "true", "false"):
+            return int(str(value).lower() in ("on", "true"))
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = -1
+        if not self.low <= number <= (len(self.values) - 1 if self.values else self.high):
+            takes = ", ".join(self.values) if self.values else "on or off" if self.kind == "switch" else f"{self.low} to {self.high}"
+            raise ModError(f"{self.label} takes {takes}.")
+        return number
+
+    def show(self, number):
+        return self.values[number] if self.values else ("off", "on")[number] if self.kind == "switch" else str(number)
 
 
 @dataclass(frozen=True)
@@ -58,6 +96,7 @@ class Manifest:
     icon: str = DEFAULT_ICON
     color: str = DEFAULT_COLOR
     controls: tuple = ()
+    options: tuple = ()
     cartridges: tuple = tuple(sorted(builds.BUILDS))
     place: str = places.PERSON
     homepage: str = ""
@@ -79,6 +118,25 @@ class Manifest:
         return ", ".join(builds.BUILDS[code].name for code in self.cartridges)
 
 
+def choose(options, chosen):
+    """-> what a mod reads for each of `options`, {key: value} of `chosen` over the defaults. Unknown keys are refused."""
+    known = {o.key for o in options}
+    if unknown := sorted(set(chosen) - known):
+        raise ModError(f"This mod has no option {', '.join(unknown)}.")
+    return tuple(o.read(chosen[o.key]) if o.key in chosen else o.default for o in options)
+
+
+def options_of(text):
+    """"key=value,key=value" -> {key: value}."""
+    out = {}
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        key, equals, value = part.partition("=")
+        if not equals:
+            raise ModError(f"options are written key=value, not {part!r}.")
+        out[key.strip()] = value.strip()
+    return out
+
+
 def _text(table, key, limit, where, *, required=False, lines=1):
     value = table.get(key, "")
     if not isinstance(value, str):
@@ -91,6 +149,30 @@ def _text(table, key, limit, where, *, required=False, lines=1):
     if value.count("\n") >= lines or any(ord(c) < 32 and c != "\n" for c in value):
         raise ModError(f"{where}{key} takes {'one line' if lines == 1 else f'{lines} lines'} at most.")
     return value
+
+
+def _option(table):
+    if not isinstance(table, dict):
+        raise ModError("options is a list of tables, each with key and label.")
+    key, where = table.get("key"), "options: "
+    if not isinstance(key, str) or not OPTION_KEY.fullmatch(key):
+        raise ModError("options: key takes up to 32 lowercase letters, digits and _.")
+    label = _text(table, "label", 40, where, required=True)
+    values = table.get("values", [])
+    if not isinstance(values, list) or len(values) == 1 or len(values) > 12 or not all(isinstance(v, str) for v in values):
+        raise ModError(f"options: values of {key} is a list of 2 to 12 texts.")
+    values = tuple(_text({"value": v}, "value", 24, where, required=True) for v in values)
+    if len(set(values)) != len(values):
+        raise ModError(f"options: two values of {key} are the same.")
+    low, high = table.get("min", 0), table.get("max", 1)
+    if type(low) is not int or type(high) is not int or not 0 <= low < high <= 0xFFFF or values and ("min" in table or "max" in table):
+        raise ModError(f"options: {key} takes values, or min and max from 0 to 65535.")
+    option = Option(key, label, 0, values, low, high, _text(table, "help", 160, where), _text(table, "group", 30, where))
+    default = table.get("default", low)
+    try:
+        return replace(option, default=option.read(default))
+    except ModError as error:
+        raise ModError(f"options: default of {key}: {error}") from None
 
 
 def _question(table, key, default):
@@ -152,6 +234,16 @@ def parse(text, *, builtin=False):
         raise ModError("controls is a list of at most 12 tables, each with press and does.")
     controls = tuple(Control(_text(c, "press", 24, "controls: ", required=True),
                              _text(c, "does", 60, "controls: ", required=True)) for c in controls)
+    options = data.get("options", [])
+    if not isinstance(options, list) or len(options) > MAX_OPTIONS:
+        raise ModError(f"options is a list of at most {MAX_OPTIONS} tables.")
+    options = tuple(map(_option, options))
+    if len({o.key for o in options}) != len(options):
+        raise ModError("options: two of them have the same key.")
+    if options and kind != RESIDENT:
+        raise ModError("options go with kind = \"resident\".")
+    if "talk" in data:
+        raise ModError("mod.toml: question, on, off and gone go in [program].")
     cartridges = data.get("cartridges", sorted(builds.BUILDS))
     if not isinstance(cartridges, list) or not cartridges or any(c not in builds.BUILDS for c in cartridges):
         raise ModError(f"cartridges lists some of {', '.join(sorted(builds.BUILDS))}.")
@@ -171,12 +263,12 @@ def parse(text, *, builtin=False):
     if type(minutes) is not int or not 0 <= minutes <= 600:
         raise ModError("minutes is a whole number.")
     asked = f"Play {name}? The game\nrestarts: save before you do!" if kind == ROM else f"Turn {name} on?"
-    known = {"name", "summary", "author", "description", "icon", "color", "controls", "cartridges", "place", "homepage",
+    known = {"name", "summary", "author", "description", "icon", "color", "controls", "options", "cartridges", "place", "homepage",
              "license", "screenshots", "minutes"}
     return Manifest(
         id=mod_id, name=name, version=version, kind=kind, program=file, source=source, icon=icon, color=color,
         summary=_text(data, "summary", 90, "", required=True), author=_text(data, "author", 60, ""),
-        description=_text(data, "description", 1500, "", lines=40), controls=controls,
+        description=_text(data, "description", 1500, "", lines=40), controls=controls, options=options,
         cartridges=tuple(sorted(set(cartridges))), place=place, homepage=homepage, license=_text(data, "license", 60, ""),
         screenshots=screenshots, minutes=minutes,
         question=_question(program, "question", asked),
@@ -216,4 +308,16 @@ def dumps(m):
         if m.kind == RESIDENT:
             lines += [f"on = {_quoted(m.on)}", f"off = {_quoted(m.off)}"]
         lines.append(f"gone = {_quoted(m.gone)}")
+    for o in m.options:
+        lines += ["", "[[options]]", f"key = {_quoted(o.key)}", f"label = {_quoted(o.label)}"]
+        if o.help:
+            lines.append(f"help = {_quoted(o.help)}")
+        if o.group:
+            lines.append(f"group = {_quoted(o.group)}")
+        if o.values:
+            lines += ["values = [" + ", ".join(map(_quoted, o.values)) + "]", f"default = {_quoted(o.values[o.default])}"]
+        elif o.kind == "switch":
+            lines.append(f"default = {'true' if o.default else 'false'}")
+        else:
+            lines += [f"min = {o.low}", f"max = {o.high}", f"default = {o.default}"]
     return "\n".join(lines) + "\n"

@@ -15,8 +15,6 @@ controls = [{ press = "R", does = "Night or day" }]
 kind = "resident"
 file = "program.bin"
 source = "mod.c"
-
-[talk]
 question = "Turn Kanto by Night on?"
 on = "Press R on the map!"
 off = "It will be day for good."

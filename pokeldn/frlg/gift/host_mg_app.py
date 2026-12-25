@@ -819,17 +819,21 @@ class ModHostApplication(Kanto3DHostApplication):
     ACTIVITY_NOUN = "mod transfer"
     TAG = "mod"
 
-    def __init__(self, config, *, mod, **kwargs):
+    def __init__(self, config, *, mod, options=None, **kwargs):
         super().__init__(config, payload=mod.program, **kwargs)
+        self.options = options or {}
         self.mod, self.NAME, self.place = mod, mod.manifest.name, mod.manifest.place
         self.READY = f"{self.NAME} is on! Talk to MOM in Pallet Town to turn it off or on again."
 
     def _server_class(self):
         from pokeldn.frlg.mods import transfer
-        return lambda _, **kwargs: transfer.server(self.mod, **kwargs)
+        return lambda _, **kwargs: transfer.server(self.mod, **({"options": self.options} if self.options else {}), **kwargs)
 
     def _log_identity(self, link_player):
         self.info(f"{self.NAME} {self.mod.manifest.version}: {len(self.payload)} bytes; trigger: {self.place}.")
+        if changed := [f"{o.label}: {o.show(o.read(self.options[o.key]))}" for o in self.mod.manifest.options
+                       if o.key in self.options]:
+            self.info("Options: " + ", ".join(changed) + ".")
         _log_advertised_activity(self)
 
 
@@ -840,6 +844,7 @@ class RomModHostApplication(DoomHostApplication):
 
     def __init__(self, config, *, mod, **kwargs):
         super().__init__(config, image=mod.program, **kwargs)
+        self.options = {}
         self.mod, self.NAME, self.place = mod, mod.manifest.name, mod.manifest.place
         self.READY = f"{self.NAME} is loaded! Talk to MOM in Pallet Town to start it."
 

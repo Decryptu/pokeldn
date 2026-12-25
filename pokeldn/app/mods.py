@@ -89,6 +89,26 @@ def launch_name(mod_id: str) -> str:
     return mod.path if mod is not None and mod.path else mod_id
 
 
+def chosen_options(mod, stored) -> dict:
+    """What `stored` ({option: value}) still says about `mod`: an update may have dropped an option or its value."""
+    out = {}
+    for option in mod.manifest.options:
+        try:
+            out[option.key] = option.read((stored or {})[option.key])
+        except (KeyError, TypeError, ModError):
+            out[option.key] = option.default
+    return out
+
+
+def options_text(mod_id: str, stored) -> str:
+    """What --mod-options takes: the options that are not at their default."""
+    mod = get(mod_id)
+    if mod is None:
+        return ""
+    chosen = chosen_options(mod, stored)
+    return ",".join(f"{o.key}={chosen[o.key]}" for o in mod.manifest.options if chosen[o.key] != o.default)
+
+
 def add(source) -> package.Mod:
     """Keep a .pokemod, a path or a Mod already read; it takes the place of an older one with its id."""
     mod = source if isinstance(source, package.Mod) else package.read(source)

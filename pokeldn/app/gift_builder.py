@@ -117,6 +117,8 @@ def normalized(game, value):
     value.setdefault("file", "")
     if not isinstance(value.get("mod"), str) or not value["mod"]:
         value["mod"] = "doom"
+    if not isinstance(value.get("mod_options"), dict):
+        value["mod_options"] = {}       # {mod: {option: what it reads}}, only what is not its default
     if not isinstance(value.get("save"), dict):
         value["save"] = {}
     value["save"].setdefault("action", "backup")
@@ -209,7 +211,8 @@ def args(tool, value):
         return save_args(value)
     if value["mode"] == "mod":
         from pokeldn.app import mods
-        return ["--mod", mods.launch_name(value["mod"])]
+        chosen = mods.options_text(value["mod"], value["mod_options"].get(value["mod"]))
+        return ["--mod", mods.launch_name(value["mod"]), *(["--mod-options", chosen] if chosen else [])]
     if value["mode"] == "file":
         if not value["file"]:
             return []

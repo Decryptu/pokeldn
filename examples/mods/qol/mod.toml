@@ -1,0 +1,105 @@
+schema = 1
+id = "quality-of-life"
+name = "Quality of Life"
+version = "1.0"
+author = "pokeldn"
+summary = "Run anywhere, HMs for free, instant text"
+description = "What later games made easier, brought to FireRed and LeafGreen. Every change has its own switch."
+icon = "zap"
+color = "yellow"
+screenshots = ["battle.png", "stats.png", "pc.png"]
+license = "MIT"
+controls = [
+    { press = "R", does = "Open the PC boxes, on the map" },
+    { press = "SELECT", does = "Stat changes and weather, in the battle menu" },
+]
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"
+
+[[options]]
+key = "run"
+label = "Run anywhere"
+help = "From the start, and indoors too"
+default = true
+group = "On the map"
+
+[[options]]
+key = "hms"
+label = "HMs without teaching them"
+help = "The HM in the bag and its badge are enough"
+default = true
+group = "On the map"
+
+[[options]]
+key = "repel"
+label = "Ask to use another Repel"
+default = true
+group = "On the map"
+
+[[options]]
+key = "poison"
+label = "Poison stops at 1 HP"
+default = true
+group = "On the map"
+
+[[options]]
+key = "pc"
+label = "PC boxes anywhere"
+values = ["Off", "R", "L"]
+default = "R"
+group = "On the map"
+
+[[options]]
+key = "text"
+label = "Instant text"
+default = true
+group = "On the map"
+
+[[options]]
+key = "matchup"
+label = "Show how effective a move is"
+default = true
+group = "In battle"
+
+[[options]]
+key = "stats"
+label = "Stat changes and weather"
+help = "Press SELECT in the battle menu"
+default = true
+group = "In battle"
+
+[[options]]
+key = "catch"
+label = "EXP for catching"
+default = true
+group = "In battle"
+
+[[options]]
+key = "rate"
+label = "EXP rate"
+values = ["x0.5", "x1", "x1.5", "x2", "x4"]
+default = "x1"
+group = "In battle"
+
+[[options]]
+key = "party"
+label = "EXP for the whole party"
+values = ["Off", "Half", "Full"]
+default = "Off"
+group = "In battle"
+
+[[options]]
+key = "tms"
+label = "TMs can be used again"
+default = true
+group = "Pokémon"
+
+[[options]]
+key = "evolve"
+label = "Evolve without trading"
+help = "Level up instead, holding the item if it takes one"
+default = true
+group = "Pokémon"

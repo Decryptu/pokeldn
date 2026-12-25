@@ -1,0 +1,57 @@
+schema = 1
+id = "nuzlocke"
+name = "Nuzlocke"
+version = "1.0"
+author = "pokeldn"
+summary = "One catch per area, and fainting is forever"
+description = "The game keeps the rules for you: it refuses the ball in an area that gave its Pokémon, and moves the fallen to the last box. It asks before a run starts, and the run is kept in your save."
+icon = "sword"
+color = "red"
+screenshots = ["start.png", "refused.png", "status.png"]
+license = "MIT"
+controls = [{ press = "L", does = "This area, your losses and the level limit" }]
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"
+
+[[options]]
+key = "dupes"
+label = "Skip families you already caught"
+help = "They cannot be caught again, and leave the area open"
+default = true
+group = "Catching"
+
+[[options]]
+key = "shiny"
+label = "Shiny Pokémon are always free"
+default = true
+group = "Catching"
+
+[[options]]
+key = "names"
+label = "Everyone gets a nickname"
+default = true
+group = "Catching"
+
+[[options]]
+key = "cap"
+label = "Level limit"
+help = "No EXP past the next Gym Leader's best level"
+default = false
+group = "Battles"
+
+[[options]]
+key = "set"
+label = "Set battle style"
+help = "No free switch when a foe faints"
+default = false
+group = "Battles"
+
+[[options]]
+key = "status"
+label = "Button for the run's status"
+values = ["Off", "L", "R"]
+default = "L"
+group = "On the map"

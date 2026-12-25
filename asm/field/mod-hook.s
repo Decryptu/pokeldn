@@ -1,6 +1,7 @@
-@ The loader every small mod carries in its own ROM slot [pokeldn/frlg/mods/resident.py], 0x200 past the slot's start.
+@ The loader every small mod carries in its own ROM slot [pokeldn/frlg/mods/resident.py], 0x280 past the slot's start.
 @ A slot starts with: 0x00 "PKMD", 0x04 mod_frame, 0x08 mod_talk (0: none), 0x0C its state in EWRAM, 0x10 its id,
-@ 0x14 the state's bytes, 0x18 its blocks. A state starts with the id and a word that is 1 while the mod is off.
+@ 0x14 the state's bytes, 0x18 its blocks, 0x1C its hooks [asm/field/mod-hooks.s]; at 0x27C, 1 when it was turned off.
+@ A state starts with the id and a word that is 1 while the mod is off, taken from the slot after a boot.
 @
 @ talk     the script of who starts the mod, with YES or NO in VAR_RESULT: on or off, then the mod's own mod_talk.
 @ install  copies this blob to IWRAM and puts `hook` in front of whatever handles the V-blank: another hook goes on.
@@ -12,10 +13,11 @@
     .text
     .align 2
     .global talk, install, hook
-    .global p_table, p_entry, p_dest, p_length, p_original, p_gmain, p_var_get, p_first, p_stride
+    .global p_table, p_entry, p_dest, p_length, p_original, p_gmain, p_var_get, p_first, p_stride, p_rom_write
 
     .equ SLOTS,         8
-    .equ HOOK_OFFSET,   0x200
+    .equ HOOK_OFFSET,   0x280
+    .equ OFF,           0x27C
     .equ VAR_RESULT,    0x800D
 
 start:
@@ -39,7 +41,20 @@ talk:
     beq     1f
     movs    r1, #0
 1:  str     r1, [r0, #4]
-    ldr     r3, [r5, #8]
+    movs    r6, #OFF >> 2
+    lsls    r6, r6, #2
+    adds    r6, r5
+    ldr     r2, [r6]
+    cmp     r1, r2
+    beq     3f
+    push    {r1}
+    movs    r0, r6
+    mov     r1, sp
+    movs    r2, #4
+    ldr     r3, p_rom_write
+    bl      call_r3
+    pop     {r1}
+3:  ldr     r3, [r5, #8]
     cmp     r3, #0
     beq     2f
     movs    r0, r4
@@ -96,6 +111,10 @@ state_of:
     str     r3, [r0, r2]
     bne     1b
     str     r1, [r0]
+    movs    r1, #OFF >> 2
+    lsls    r1, r1, #2
+    ldr     r1, [r4, r1]
+    str     r1, [r0, #4]
 2:  pop     {r4}
     pop     {r1}
     bx      r1
@@ -142,6 +161,7 @@ p_gmain:        .word 0
 p_var_get:      .word 0
 p_first:        .word 0
 p_stride:       .word 0
+p_rom_write:    .word 0
 p_ime:          .word 0x04000208
 p_var_result:   .word VAR_RESULT
 p_magic:        .word 0x444D4B50        @ "PKMD"

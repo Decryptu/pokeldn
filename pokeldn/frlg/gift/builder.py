@@ -496,7 +496,7 @@ UNRELEASED = (
 )
 UNRELEASED_FLAGS = frozenset({"--roamers", "--minecraft", "--rom-homebrew", "--trigger"})  # not in the app's All options
 # The programs that run inside the game are mods [pokeldn/frlg/mods], which the Mods page sends with --mod.
-MOD_FLAGS = frozenset({"--mod", "--doom", "--linux", "--kanto3d", "--bad-apple"})
+MOD_FLAGS = frozenset({"--mod", "--mod-options", "--doom", "--linux", "--kanto3d", "--bad-apple"})
 PRESET = {p.key: p for p in PRESETS}
 # Presets an older settings file may name -> (preset, settings).
 ALIASES = {**{b.key: ("boosts", {"on": [b.key]}) for b in BOOST_LIST},

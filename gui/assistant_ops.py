@@ -365,7 +365,10 @@ def list_mods() -> dict:
         "mods": [{"id": m.id, "name": m.manifest.name, "version": m.manifest.version, "summary": m.manifest.summary,
                   "comes_with_pokeldn": mods.is_bundled(m.id), "kind": m.manifest.kind, "starts_from": m.manifest.place,
                   "minutes_to_send": library.minutes(m),
-                  "controls": {c.press: c.does for c in m.manifest.controls}} for m in mods.every()],
+                  "controls": {c.press: c.does for c in m.manifest.controls},
+                  "options": [{"key": o.key, "label": o.label, "help": o.help, "default": o.show(o.default),
+                               "takes": list(o.values) or ("on or off" if o.kind == "switch" else f"{o.low} to {o.high}")}
+                              for o in m.manifest.options]} for m in mods.every()],
         "projects": [{"project": p.folder.name, "name": p.name, "folder": str(p.folder), "error": p.error} for p in mods.projects()],
         "unreadable": [{"file": path.name, "why": why} for path, why in mods.broken()],
         "can_build": not kit.ready(), "to_build": kit.ready()}

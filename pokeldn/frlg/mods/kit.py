@@ -57,12 +57,21 @@ def ready():
     return ""
 
 
+PLACEHOLDERS = {**{name: bytes((0xFD, code)) for name, code in (("{PLAYER}", 1), ("{STR_VAR_1}", 2), ("{STR_VAR_2}", 3),
+                                                                ("{STR_VAR_3}", 4), ("{RIVAL}", 6))},
+                "{PAUSE_UNTIL_PRESS}": b"\xfc\x09"}
+
+
 def encode_text(text, line=0):
     """-> the bytes of a _("...") in the game's letters."""
     out = bytearray()
     at, codes = 0, {"n": 0xFE, "p": 0xFB, "l": 0xFA}
     while at < len(text):
         c = text[at]
+        if name := next((name for name in PLACEHOLDERS if text.startswith(name, at)), None):
+            out += PLACEHOLDERS[name]
+            at += len(name)
+            continue
         if c == "\\" and at + 1 < len(text):
             escape = text[at + 1]
             at += 2
@@ -72,7 +81,7 @@ def encode_text(text, line=0):
             c = escape
         else:
             at += 1
-        letter = charmap.encode(c)
+        letter = charmap.encode("’" if c == "'" else c)
         if not letter:
             raise ModError(f"Line {line}: the game has no letter for {c!r}.")
         out += letter
@@ -101,8 +110,8 @@ def _run(command, folder, what):
     return result.stdout
 
 
-def compile_mod(source, name="mod.c"):
-    """C source -> resident.Program."""
+def compile_mod(source, name="mod.c", options=()):
+    """C source -> resident.Program; `options` are the manifest's, in order."""
     if missing := ready():
         raise ModError(missing)
     if len(source) > MAX_SOURCE:
@@ -113,7 +122,8 @@ def compile_mod(source, name="mod.c"):
     with tempfile.TemporaryDirectory(prefix="pokeldn-mod-") as tmp:
         tmp = pathlib.Path(tmp)
         (tmp / HEADER).write_text(data(HEADER), encoding="utf-8")
-        (tmp / "mod.c").write_text(f'#line 1 "{name}"\n' + with_text(source), encoding="utf-8")
+        numbers = f"enum {{ {', '.join(f'OPTION_{o.key}' for o in options)} }};\n" if options else ""
+        (tmp / "mod.c").write_text(numbers + f'#line 1 "{name}"\n' + with_text(source), encoding="utf-8")
         (tmp / "runtime.s").write_text(data("runtime.s"), encoding="utf-8")
         _run([cc, *flags, *FLAGS, "-I.", "-c", "mod.c", "-o", "mod.o"], tmp, f"{name} does not compile")
         _run([assembler, "-mcpu=arm7tdmi", "-mthumb-interwork", "runtime.s", "-o", "runtime.o"], tmp, "The kit's runtime")
@@ -121,7 +131,8 @@ def compile_mod(source, name="mod.c"):
         for n, base in enumerate((0, STRIDE)):
             (tmp / "link.ld").write_text(
                 f"ENTRY(mod_frame) EXTERN(mod_talk_or_none)\nSECTIONS {{ mod_slot = 0x{base:X}; . = 0x{base + resident.CODE_OFFSET:X}; "
-                ".text : { *(.text .text.*) *(.rodata .rodata.*) . = ALIGN(4); } "
+                ".text : { *(.text .text.*) *(.rodata .rodata.*) . = ALIGN(4); "
+                "mod_hooks = .; KEEP(*(.hooks)) mod_hooks_end = .; LONG(0xFFFFFFFF) } "
                 "/DISCARD/ : { *(.ARM.*) *(.comment) *(.note*) *(.eh_frame*) } "
                 ".writable : { *(.data .data.*) *(.bss .bss.*) *(COMMON) } "
                 "ASSERT(SIZEOF(.writable) == 0, \"a mod has no global variables that change: put them in STATE()\") }\n"
@@ -146,7 +157,9 @@ def compile_mod(source, name="mod.c"):
     entry = lambda name: (symbols[name] & ~1) - resident.CODE_OFFSET | 1
     if "mod_frame" not in symbols:
         raise ModError(f"{name} has no mod_frame().")
-    return resident.Program(code, entry("mod_frame"), entry("mod_talk") if "mod_talk" in symbols else 0, tuple(relocations))
+    hooked = symbols["mod_hooks"] - resident.CODE_OFFSET if symbols["mod_hooks_end"] > symbols["mod_hooks"] else 0
+    return resident.Program(code, entry("mod_frame"), entry("mod_talk") if "mod_talk" in symbols else 0, tuple(relocations),
+                            hooked)
 
 
 def build(folder):
@@ -160,7 +173,7 @@ def build(folder):
                 raise ModError("[program] source goes with kind = \"resident\".")
             source = (folder / meta.source).read_text(encoding="utf-8")
             files[meta.source] = source.encode()
-            files[meta.program] = compile_mod(source, meta.source).dumps()
+            files[meta.program] = compile_mod(source, meta.source, meta.options).dumps()
         else:
             files[meta.program] = (folder / meta.program).read_bytes()
         for name in (*meta.screenshots, "README.md", "LICENSE"):
@@ -206,6 +219,8 @@ def report(mod):
         out.append(f"{len(program.code)} bytes of code: {program.blocks} blocks, {program.slots} of the {resident.SLOTS} slots")
     else:
         out.append(f"{m.kind}: {len(mod.program)} bytes")
+    if m.options:
+        out.append("Options: " + "; ".join(f"{o.label} ({o.show(o.default)})" for o in m.options))
     out.append("Runs on " + (m.cartridges_text or "every FireRed and LeafGreen"))
     return out
 

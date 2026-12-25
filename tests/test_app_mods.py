@@ -54,7 +54,8 @@ def test_the_mods_that_come_with_the_app_have_their_pictures():
         assert all(data.startswith(b"\x89PNG") for data in mod.screenshots)
 
 
-@pytest.mark.parametrize("name, folder", [("kanto-night", "night"), ("pocket-nurse", "nurse")])
+@pytest.mark.parametrize("name, folder", [("kanto-night", "night"), ("pocket-nurse", "nurse"), ("quality-of-life", "qol"),
+                                          ("nuzlocke", "nuzlocke"), ("randomizer", "randomizer")])
 def test_a_bundled_package_is_its_example(name, folder):
     """Built again after a change: python -m pokeldn.frlg.mods.kit build examples/mods/FOLDER -o pokeldn/frlg/data/mods/ID.pokemod"""
     from pathlib import Path
