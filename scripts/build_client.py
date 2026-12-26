@@ -5,6 +5,7 @@ Flet's own client takes no file drops. This checks out Flet's source at the inst
 the extension, and builds the client into gui/client/<platform>; gui/main.py runs it and
 scripts/pack_app.py bundles it. Needs Flutter on PATH, the version `flet --version --json` names.
 """
+import argparse
 import json
 import os
 import re
@@ -94,6 +95,7 @@ def patch(client: Path) -> None:
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     if not shutil.which("flutter"):
         raise SystemExit("Install Flutter first: https://docs.flutter.dev/get-started/install")
     flet, flutter = flet_versions()

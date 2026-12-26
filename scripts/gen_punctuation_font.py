@@ -6,6 +6,7 @@ the app puts this font ahead of it (gui/theme.py). Needs fonttools.
     ./.venv/bin/python scripts/gen_punctuation_font.py
 """
 
+import argparse
 import pathlib
 
 from fontTools import subset
@@ -21,6 +22,7 @@ GLYPHS = {0x2018: "cid00725", 0x2019: "cid00726", 0x201C: "cid00728", 0x201D: "c
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     font = TTFont(SOURCE)
     for table in font["cmap"].tables:
         if table.isUnicode():

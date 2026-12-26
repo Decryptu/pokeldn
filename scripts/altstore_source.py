@@ -4,6 +4,7 @@ commit the file; players add https://raw.githubusercontent.com/Decryptu/pokeldn/
 
     ./.venv/bin/python scripts/altstore_source.py
 """
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -61,6 +62,7 @@ def source(entries: list[dict]) -> dict:
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     entries = versions(releases())
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(source(entries), indent=2) + "\n")
