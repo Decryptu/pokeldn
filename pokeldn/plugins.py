@@ -132,6 +132,8 @@ class API:
     def _tool(self, tool: Tool, siblings: tuple[Tool, ...] = ()) -> Tool:
         if tool.key in _builtin_tool_keys() or any(t.key == tool.key for t in tools_added()):
             raise ValueError(f"tool key {tool.key!r} is already taken")
+        if not tool.script.endswith(".py"):     # the install screen reads .py files and no others
+            raise ValueError(f"tool {tool.key!r} needs a .py script, not {tool.script!r}")
         from pokeldn.app.catalog import check_variant
         check_variant(tool, siblings)
         return replace(tool, script=self._script(tool.script))
@@ -333,6 +335,7 @@ def enabled() -> list[str]:
 
 
 MAX_TOML_NESTING = 64
+MAX_TOML = 4 << 20
 
 
 def _escaped(text: str, at: int) -> bool:
@@ -371,6 +374,8 @@ def _toml_nesting(text: str) -> int:
 def toml_loads(text: str) -> dict:
     """tomllib.loads for a file a plugin supplies. Nesting deep enough to reach the recursion limit is
     refused unparsed: a finalizer that runs at that depth raises as well."""
+    if len(text) > MAX_TOML:
+        raise tomllib.TOMLDecodeError(f"longer than {MAX_TOML >> 20} MB")
     if _toml_nesting(text) > MAX_TOML_NESTING:
         raise tomllib.TOMLDecodeError(f"nested deeper than {MAX_TOML_NESTING} arrays or tables")
     return tomllib.loads(text)
@@ -391,7 +396,8 @@ def _read_folder(path: Path) -> Plugin:
     plugin.homepage = str(meta.get("homepage", ""))
     plugin.updates = str(meta.get("updates", ""))
     icon = str(meta.get("icon", "icon.png"))
-    plugin.icon = str(path / icon) if icon and (path / icon).is_file() and "/" not in icon else ""
+    # A name with a separator could be a network path, which Windows signs in to as soon as it is looked at.
+    plugin.icon = str(path / icon) if re.fullmatch(r"[^\\/:]+", icon) and (path / icon).is_file() else ""
     plugin.module = str(meta.get("module", "plugin"))
     plugin.api = parse_api(meta.get("api"))
     if "library" in meta:
@@ -435,8 +441,9 @@ def discover() -> list[Plugin]:
     found, seen = [], set()
     local = sorted(p for p in folder().iterdir() if not p.name.startswith(".") and (p / "plugin.toml").is_file()) \
         if folder().is_dir() else []
-    for path in [*sorted(_named()), *local]:
-        plugin = _read_folder(path)
+    # An installed plugin sits in the folder of its id: another folder claiming that id comes after it.
+    read = sorted(map(_read_folder, local), key=lambda p: p.id != p.folder.name)
+    for plugin in [*map(_read_folder, sorted(_named())), *read]:
         if plugin.id not in seen:
             seen.add(plugin.id)
             found.append(plugin)
@@ -531,8 +538,8 @@ def _guard(wanted: list[Plugin]) -> None:
             if spec is not None and spec.origin:     # a package's folder, or a lone module's own file
                 code += list(spec.submodule_search_locations or [spec.origin])
     libraries = [library_path(p.library) for p in wanted if p.library and not p.error]
-    plugin_guard.install(code, [folder(), DATA / "plugin-data", SESSION, LOGS, tempfile.gettempdir(), *_named(),
-                                *libraries])
+    plugin_guard.install(code, [DATA / "plugin-data", SESSION, LOGS, tempfile.gettempdir(), *_named(), *libraries],
+                         folder(), (DATA / "settings.json", DATA / "update"))
 
 
 watch = False     # the app sets it: a plugin that ends the app while registering is named at its next start

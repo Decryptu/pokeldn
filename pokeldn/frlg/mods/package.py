@@ -39,6 +39,12 @@ class Mod:
     def blocks(self):
         return -(-len(self.program) // 0x1000)
 
+    @property
+    def reaches_save(self):
+        """True for a small mod whose own code seems to use the save chip, past the game's functions."""
+        from pokeldn.frlg.mods import homebrew
+        return self.manifest.kind == RESIDENT and homebrew.save_access(resident.Program.loads(self.program).code) is not None
+
 
 def _check_png(name, data):
     if len(data) > MAX_SHOT or data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 33:

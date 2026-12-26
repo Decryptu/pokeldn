@@ -345,6 +345,9 @@ class App:
             listener()
 
     async def open_url(self, url: str) -> None:
+        """Opens a web page. A plugin names its own, and another scheme would open a file or start a program."""
+        if not url.lower().startswith(("https://", "http://")):
+            return
         await self.launcher.launch_url(url)
 
     async def copy(self, value: str) -> None:

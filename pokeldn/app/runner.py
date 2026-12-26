@@ -55,8 +55,9 @@ def execute(argv: list[str]) -> None:
     if mode == "--run":
         path = os.path.join(ROOT, target)
         if os.path.isabs(target):     # a plugin's script: loading the plugins puts it under their guardrails
-            from pokeldn import plugins
+            from pokeldn import plugin_guard, plugins
             plugins.load()
+            plugin_guard.cover(os.path.dirname(path))
         sys.argv = [path, *args]
         sys.path.insert(0, os.path.dirname(path))
         if os.environ.get("POKELDN_PLATFORM") == "android" and target.startswith("bin/"):

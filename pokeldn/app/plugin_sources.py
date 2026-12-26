@@ -21,6 +21,7 @@ MAX_BYTES = 1 << 20
 MAX_ENTRIES = 500
 BUILT_IN = "https://raw.githubusercontent.com/Decryptu/pokeldn-decrypt-plugins/main/" + FILE
 BUILT_IN_NAME = "Decrypt's plugins"
+BUILT_IN_KEY = "fheCwzZyfo8Lrwv+3jt72c7SzE7cNLfk9yqCFaZ/gYQ="      # signs every plugin of the built-in source
 SLUG = re.compile(r"([A-Za-z0-9-]{1,39})/([\w.-]{1,100})")
 GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9-]{1,39})/([\w.-]{1,100}?)(?:\.git)?(?:/.*)?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -160,6 +161,14 @@ def _mods(reply: dict) -> list:
                             homepage if allowed(homepage) else "",
                             size if isinstance(size, int) and 0 < size <= package.MAX_BYTES else 0))
     return out
+
+
+def check_author(package: plugin_store.Package, url: str) -> None:
+    """Refuses a package of the built-in source that its author's key did not sign: whoever changes the
+    listing can change the hash it gives, not the key."""
+    if url == BUILT_IN and package.key != BUILT_IN_KEY:
+        raise plugin_store.PackageError(f"{BUILT_IN_NAME} are all signed with one key, and this file is not. "
+                                        "Someone else may have put it there. Nothing was installed.")
 
 
 def download_mod(entry: ModEntry, folder: Path) -> Path:

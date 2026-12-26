@@ -4,6 +4,8 @@ import re
 import tomllib
 from dataclasses import dataclass, field, replace
 
+from pokeldn import plugins
+from pokeldn.app import archives
 from pokeldn.frlg.gift import places
 from pokeldn.frlg.rom import builds
 
@@ -11,7 +13,7 @@ SCHEMA = 1
 FILE = "mod.toml"
 RESIDENT, ROM, GIFT, BUILTIN = "resident", "rom", "gift", "builtin"
 KINDS = (RESIDENT, ROM, GIFT)           # what a package may hold; BUILTIN is for the app's own
-ID = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
+ID = re.compile(rf"(?!{archives.DEVICE})[a-z0-9][a-z0-9-]{{1,39}}")
 VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){0,3}")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
@@ -33,6 +35,7 @@ ICONS = (
     "repeat", "bed", "smile", "building",
 )
 DEFAULT_ICON, DEFAULT_COLOR = "gamepad", "blue"
+MAX_MANIFEST = 1 << 16
 MAX_OPTIONS = 16                        # their room in a slot [resident.py]
 OPTION_KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
@@ -192,13 +195,15 @@ def _file(value, where):
 def parse(text, *, builtin=False):
     """-> the Manifest in `text` (a mod.toml), or ModError. Unknown keys are kept in `extra`, so an older app opens a
     newer mod."""
+    if len(text) > MAX_MANIFEST:
+        raise ModError(f"mod.toml is longer than {MAX_MANIFEST >> 10} KB.")
     if isinstance(text, bytes):
         try:
             text = text.decode("utf-8")
         except UnicodeDecodeError:
             raise ModError("mod.toml is not UTF-8 text.") from None
     try:
-        data = tomllib.loads(text)
+        data = plugins.toml_loads(text)
     except (tomllib.TOMLDecodeError, RecursionError) as error:
         raise ModError(f"mod.toml does not parse: {error}") from None
     schema = data.pop("schema", None)
@@ -211,7 +216,7 @@ def parse(text, *, builtin=False):
         raise ModError("mod.toml has no [program] table.")
     mod_id = data.pop("id", None)
     if not isinstance(mod_id, str) or not ID.fullmatch(mod_id):
-        raise ModError("id takes 2 to 40 lowercase letters, digits and dashes.")
+        raise ModError("id takes 2 to 40 lowercase letters, digits and dashes, and is not a Windows device name.")
     version = data.pop("version", None)
     if not isinstance(version, str) or not VERSION.fullmatch(version):
         raise ModError('version must be numbers and dots, as in "1.0".')

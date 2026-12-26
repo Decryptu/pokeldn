@@ -326,6 +326,12 @@ class ModsPanel:
                  t.text(translate(m.description or m.summary), 13, t.SOFT)]
         if held is not None:
             lines.append(t.badge(tr('mods.replaces', 'Takes the place of version {value0}.', value0=held.manifest.version), t.BLUE, "repeat"))
+            if held.manifest.author != m.author:
+                lines.append(t.badge(tr('mods.other_author', 'The version you have is by {value0}.',
+                                        value0=held.manifest.author or tr('mods.unnamed', 'an unnamed author')), t.AMBER, "warning-diamond"))
+        if mod.reaches_save:
+            lines.append(t.badge(tr('mods.reaches_save', 'Its code seems to write to the save memory itself. It could destroy your save.'),
+                                 t.RED, "warning-diamond"))
         if source:
             lines.append(t.badge(tr('mods.listed_by', 'Listed by {value0}; the file matches its listing.', value0=source), t.FAINT, "globe"))
         lines += [ft.Container(ft.Row([

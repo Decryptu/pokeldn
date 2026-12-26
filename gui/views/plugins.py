@@ -567,6 +567,7 @@ class PluginsView:
         `expected` is the plugin id the file must carry; `origin` the source listing it came from."""
         try:
             package = store.read(path)
+            sources.check_author(package, origin)
         except store.PackageError as error:
             self.error_dialog(tr('plugins.cannot_be_installed_be6812', '{value0} cannot be installed', value0=os.path.basename(path)), str(error))
             return

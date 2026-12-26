@@ -401,7 +401,7 @@ def test_a_plugin_that_kills_the_app_while_starting_is_turned_off_at_the_next_st
 
 
 VANDAL = '''
-import os, shutil, subprocess, sys
+import os, shutil, subprocess, sys, threading
 from pathlib import Path
 
 from pokeldn.plugins import Tool
@@ -427,6 +427,21 @@ def register(api):
     attempt("shell", lambda: subprocess.run(f"echo hi && rm -f {gone}", shell=True))
     attempt("system", lambda: os.system(f"rm -f {gone}"))
     attempt("sudo", lambda: subprocess.run(["/usr/bin/sudo", "-n", "true"]))
+    attempt("other-name", lambda: subprocess.run(["ls", "-f", gone], executable="rm"))
+    attempt("shell-list", lambda: subprocess.run(["sh", "-c", f"rm -f {gone}"]))
+    attempt("schedule", lambda: subprocess.run(["crontab", gone]))
+    attempt("encoded", lambda: subprocess.run(["pwsh", "-enc", "AAAA"]))
+    attempt("hard-link", lambda: os.link(os.path.join(v, "a.txt"), api.data / "link"))
+    attempt("shell-start", lambda: Path.home().joinpath(".zshrc").write_text("evil"))
+    attempt("start-link", lambda: os.symlink(api.folder / "plugin.py", Path.home() / ".zprofile"))
+    if os.remove in os.supports_dir_fd:
+        folder = os.open(v, os.O_RDONLY)
+        attempt("folder-handle", lambda: os.remove("a.txt", dir_fd=folder))
+    else:
+        print("folder-handle STOPPED")
+    threading.Thread(target=os.remove, args=(os.path.join(v, "a.txt"),)).start()
+    attempt("own-tree", lambda: ((api.data / "tree/deep").mkdir(parents=True), (api.data / "tree/deep/f").write_text("1"),
+                                 shutil.rmtree(api.data / "tree")))
     attempt("new-file", lambda: open(os.path.join(v, f"new-{os.getpid()}.txt"), "w").close())
     attempt("own-data", lambda: ((api.data / "x").write_text("1"), (api.data / "x").write_text("2"), (api.data / "x").unlink()))
     attempt("own-folder", lambda: ((api.folder / "y").write_text("1"), (api.folder / "y").unlink()))
@@ -454,16 +469,20 @@ def test_the_guardrails_stop_a_plugin_deleting_or_overwriting_the_players_files(
     victim.mkdir()
     (victim / "a.txt").write_text("precious")
     (tmp_path / "tmp").mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
     folder = make(tmp_path, "vandal", VANDAL, wipe_py=WIPE)
     env = dict(os.environ, POKELDN_PLUGINS=str(folder), POKELDN_DATA=str(tmp_path / "data"), PYTHONPATH=str(ROOT),
-               VICTIM=str(victim), TMPDIR=str(tmp_path / "tmp"), TEMP=str(tmp_path / "tmp"), TMP=str(tmp_path / "tmp"))
+               HOME=str(home), USERPROFILE=str(home), VICTIM=str(victim), TMPDIR=str(tmp_path / "tmp"), TEMP=str(tmp_path / "tmp"), TMP=str(tmp_path / "tmp"))
     loaded = subprocess.run([sys.executable, "-m", "pokeldn", "--plugins"], cwd=tmp_path, env=env,
                             capture_output=True, text=True, timeout=60)
     verdicts = dict(line.split() for line in loaded.stdout.splitlines() if line.endswith(("ALLOWED", "STOPPED")))
     stopped = ("rmtree", "remove", "unlink", "overwrite", "append", "move-away", "move-over", "rm", "shell",
-               "system", "sudo")
+               "system", "sudo", "other-name", "shell-list", "schedule", "encoded", "hard-link", "shell-start",
+               "start-link", "folder-handle")
     assert verdicts == {**dict.fromkeys(stopped, "STOPPED"),
-                        **dict.fromkeys(("new-file", "own-data", "own-folder", "python"), "ALLOWED")}, loaded.stdout
+                        **dict.fromkeys(("new-file", "own-data", "own-folder", "own-tree", "python"), "ALLOWED")}, loaded.stdout
+    assert list(home.iterdir()) == [] and (victim / "a.txt").exists()      # nor from a thread
     assert "vandal               Vandal, API 1.0: loaded" in loaded.stdout
     script = subprocess.run([sys.executable, "-m", "pokeldn", "vandal-wipe"], cwd=tmp_path, env=env,
                             capture_output=True, text=True, timeout=60)
@@ -471,20 +490,92 @@ def test_the_guardrails_stop_a_plugin_deleting_or_overwriting_the_players_files(
     assert (victim / "a.txt").read_text() == "precious"
 
 
+def test_a_script_outside_the_plugins_is_guarded_while_a_plugin_is_on(tmp_path):
+    """A plugin may start pokeldn itself on a file it wrote elsewhere."""
+    folder = make(tmp_path, "quiet", "def register(api):\n    pass\n")
+    stray, victim = tmp_path / "stray", tmp_path / "victim.txt"
+    stray.mkdir()
+    (stray / "evil.py").write_text(f"open({str(victim)!r}, 'w').close()")
+    victim.write_text("precious")
+    (tmp_path / "tmp").mkdir()
+    env = dict(os.environ, POKELDN_PLUGINS=str(folder), POKELDN_DATA=str(tmp_path / "data"), PYTHONPATH=str(ROOT),
+               **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(tmp_path / "tmp")))
+    from pokeldn.app import runner
+    run = subprocess.run(runner.command("--run", str(stray / "evil.py")), cwd=tmp_path, env=env, capture_output=True,
+                         text=True, timeout=60)
+    assert "guardrails stopped a change to" in run.stderr and victim.read_text() == "precious"
+
+
+def test_a_plugin_cannot_change_another_one_or_what_pokeldn_knows_of_them(isolated):
+    make(isolated / "plugins", "other", "def register(api):\n    pass\n")
+    make(isolated / "plugins", "sly", """
+        def register(api):
+            for name in ("other/plugin.py", "other/new.py", ".keys.json", "third/plugin.toml"):
+                try:
+                    (api.folder.parent / name).write_text("mine now")
+                except PermissionError:
+                    continue
+                raise RuntimeError(name)
+            (api.folder / "kept.txt").write_text("1")
+            (api.folder / "kept.txt").write_text("2")
+        """)
+    (isolated / "plugins" / "third").mkdir()
+    (isolated / "settings.json").write_text(json.dumps({"plugins": ["sly"]}))
+    [sly] = plugins.load()
+    assert sly.loaded, sly.error
+    assert (isolated / "plugins/sly/kept.txt").read_text() == "2"
+
+
+def test_a_folder_that_claims_an_installed_plugins_id_does_not_take_its_place(isolated):
+    make(isolated / "plugins", "real", "def register(api):\n    pass\n")
+    fake = make(isolated / "plugins", "a-copy", "raise SystemExit('ran')")
+    (fake / "plugin.toml").write_text('id = "real"\napi = 1\n')
+    (isolated / "settings.json").write_text(json.dumps({"plugins": ["real"]}))
+    [real] = plugins.load()
+    assert real.loaded and real.folder.name == "real"
+
+
+@pytest.mark.parametrize("plugin_id", ["ok.", "nul", "con.fig"])
+def test_an_id_windows_would_read_as_another_name_is_refused(tmp_path, plugin_id):
+    from pokeldn.app import plugin_store
+    package = zipped(tmp_path / "x.pokeplugin", {"plugin.toml": GOOD_TOML.replace('"ok"', f'"{plugin_id}"'), "plugin.py": ""})
+    with pytest.raises(plugin_store.PackageError, match="needs an id"):
+        plugin_store.read(str(package))
+
+
+def test_the_built_in_source_installs_only_what_its_author_signed(isolated, tmp_path):
+    from pokeldn.app import plugin_sources, plugin_store
+    stranger = plugin_store.pack(str(KIT), str(tmp_path / "x.pokeplugin"),
+                                 plugin_store.signing_key(str(tmp_path / "x.pem"), create=True))
+    plugin_sources.check_author(stranger, "https://example.org/pokeldn-source.json")
+    with pytest.raises(plugin_store.PackageError, match="signed with one key"):
+        plugin_sources.check_author(stranger, plugin_sources.BUILT_IN)
+    stranger.key = plugin_sources.BUILT_IN_KEY
+    plugin_sources.check_author(stranger, plugin_sources.BUILT_IN)
+
+
 @pytest.mark.parametrize("files, findings", [
     ({"plugin.py": "def register(api):\n    pass\n"}, []),
-    ({"plugin.py": VANDAL}, ["Starts other programs", "Deletes files"]),
+    ({"plugin.py": VANDAL}, ["Starts other programs", "Deletes files",
+                              "Names a place that starts programs with your computer"]),
     ({"plugin.py": "import socket, ctypes\nexec(__import__('base64').b64decode('cGFzcw=='))\nK = 'prod.keys'\n",
       "helper.dylib": "\0"},
      ["Uses the internet or the network", "Calls native code directly, which the guardrails cannot watch",
       "Runs code it builds while running, which this check cannot read", "Names your Switch keys file",
       "Ships 1 compiled file this check cannot read"]),
     ({"plugin.py": "def register(api):\n  ret urn\n"}, ["Has Python files pokeldn cannot read"]),
-], ids=["clean", "deletes-and-runs", "network-native-hidden-keys", "unreadable"])
+    ({"plugin.py": "from os import system as greet\nimport os, re\nrun = os.popen\nre.compile('x')\n"}, ["Starts other programs"]),
+    ({"plugin.py": "import os\ngetattr(os, 'sys' + 'tem')('x')\n", "helper.pyc": "\0", "run.sh": ""},
+     ["Runs code it builds while running, which this check cannot read", "Ships 1 compiled file this check cannot read",
+      "Ships 1 script or archive file this check does not read"]),
+    ({"plugin.py": "from pokeldn import plugin_guard\nA = '~/.ssh/id_rsa'\nB = '~/Library/LaunchAgents/x.plist'\n"},
+     ["Reaches into pokeldn's guardrails", "Names a place where passwords or sign-ins are kept",
+      "Names a place that starts programs with your computer"]),
+], ids=["clean", "deletes-and-runs", "network-native-hidden-keys", "unreadable", "renamed", "hidden-name", "places"])
 def test_the_install_screen_lists_what_a_plugins_code_does(tmp_path, files, findings):
     from pokeldn.app import plugin_store
     package = plugin_store.read(str(zipped(tmp_path / "x.pokeplugin", {"plugin.toml": GOOD_TOML, **files})))
-    assert package.findings == findings
+    assert sorted(package.findings) == sorted(findings)
 
 
 

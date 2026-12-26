@@ -42,7 +42,8 @@ plugins. `Decryptu/pokeldn-decrypt-plugins` is always followed. Removing a sourc
 
 An entry lacking `id`, `version`, an HTTPS `download` or `sha256`, or repeating an id, is left out; a
 `schema` other than 1 is refused; a download whose SHA-256 differs is refused before it is read; a
-package whose id differs from the entry's is refused. A `mods` list beside `plugins` offers FireRed/LeafGreen
+package whose id differs from the entry's is refused. A package of the built-in source is refused unless Decrypt's key
+signed it (fingerprint `J4LO-AFRT-JCX3-7N7V`). A `mods` list beside `plugins` offers FireRed/LeafGreen
 mods the same way ([Share through a source](frlg_mods.md#share-through-a-source)). The risk screen and signature check still run.
 Sources are read at start (Settings, Updates on) and on refresh; the last listing is cached in
 `plugins/.source-cache/`, the followed list is `plugins/.sources.json`. A plugin updates from the
@@ -57,9 +58,23 @@ An entry already listed at a higher version is kept.
 
 ### Guardrails
 
-The install screen flags potentially destructive or sensitive operations. The runtime
-audit hook blocks common destructive operations. Install only plugins you trust. Both
-checks run in the same process as the plugin.
+Both checks run in the same process as the plugin, so neither is a sandbox: code written to get around them
+(`ctypes`, a compiled module) can. Install only plugins you trust.
+
+The install screen lists what a reading of the `.py` files finds: network use, other programs, deletions, native or
+hidden code, files it does not read, and names of places that hold keys, sign-ins or what starts with the computer.
+
+While a plugin's code runs, or a thread it started, an audit hook (`pokeldn/plugin_guard.py`) refuses:
+
+| refused | except |
+|---|---|
+| changing, moving or deleting an existing file | in the plugin's own folder, `plugin-data`, its library, the session, log and temporary folders |
+| any change in the plugins folder | in the plugin's own folder |
+| adding a file where programs start with the computer or a shell, in `~/.ssh`, or as pokeldn's settings or update | |
+| erase, format, administrator and scheduling commands (`rm`, `diskpart`, `sudo`, `schtasks`, `launchctl`...), `reg add` and `reg delete`, encoded PowerShell | |
+| changing the Windows registry | |
+
+A tool's script is a `.py` file. A plugin's id does not end in a dot and is not a Windows device name.
 
 ## Making a plugin
 

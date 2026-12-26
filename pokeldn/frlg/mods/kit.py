@@ -219,6 +219,8 @@ def report(mod):
         out.append(f"{len(program.code)} bytes of code: {program.blocks} blocks, {program.slots} of the {resident.SLOTS} slots")
     else:
         out.append(f"{m.kind}: {len(mod.program)} bytes")
+    if mod.reaches_save:
+        out.append("Its code seems to write to the save memory itself. It could destroy a save.")
     if m.options:
         out.append("Options: " + "; ".join(f"{o.label} ({o.show(o.default)})" for o in m.options))
     out.append("Runs on " + (m.cartridges_text or "every FireRed and LeafGreen"))

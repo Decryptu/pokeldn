@@ -25,7 +25,8 @@ EXTENSION = "pokeplugin"
 MAX_FILES = 2000
 MAX_BYTES = 64 << 20
 MAX_SOURCE = 512 << 10
-ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# Windows drops a final dot, which would give the plugin another one's folder.
+ID = re.compile(rf"(?!{archives.DEVICE})[a-z0-9](?:[a-z0-9._-]{{0,62}}[a-z0-9_-])?")
 CONSENT = ".installed.json"     # written when the user accepted the risks for this plugin
 SIGNATURE = "plugin.sig"         # the author's key and signature over every other file
 SKIP = ("__pycache__", ".DS_Store", CONSENT, SIGNATURE)
@@ -120,7 +121,8 @@ def _read(path: str) -> Package:
             raise PackageError(f"plugin.toml does not parse: {error}") from None
         plugin_id = str(meta.get("id", ""))
         if not ID.fullmatch(plugin_id):
-            raise PackageError("plugin.toml needs an id of lowercase letters, digits, dots, dashes or underscores.")
+            raise PackageError("plugin.toml needs an id of lowercase letters, digits, dots, dashes or underscores, "
+                               "which does not end in a dot and is not a Windows device name.")
         api = plugins.parse_api(meta.get("api"))
         try:
             library = plugins.library_name(meta["library"]) if "library" in meta else ""
@@ -154,11 +156,24 @@ def _read(path: str) -> Package:
 
 
 NETWORK = {"socket", "ssl", "urllib", "http", "requests", "httpx", "aiohttp", "websockets", "websocket", "ftplib",
-           "smtplib", "poplib", "imaplib", "xmlrpc", "paramiko", "asyncssh"}
-PROGRAMS = {"system", "popen", "startfile", "execv", "execve", "execl", "execlp", "execvp", "spawnv", "spawnl",
-            "posix_spawn", "posix_spawnp"}
+           "smtplib", "poplib", "imaplib", "xmlrpc", "paramiko", "asyncssh", "webbrowser", "socketserver"}
+CONNECTS = {"open_connection", "open_tcp_stream", "open_ssl_over_tcp_stream", "create_connection"}
+PROGRAMS = {"system", "popen", "startfile", "execv", "execve", "execl", "execle", "execlp", "execlpe", "execvp",
+            "execvpe", "spawnv", "spawnve", "spawnvp", "spawnvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe",
+            "posix_spawn", "posix_spawnp", "create_subprocess_exec", "create_subprocess_shell", "open_process",
+            "run_process"}
 DELETES = {"remove", "unlink", "rmdir", "rmtree", "removedirs", "truncate"}
-COMPILED = (".so", ".dylib", ".dll", ".pyd", ".exe", ".bin", ".jar")
+HIDDEN = {"exec", "eval", "compile", "__import__"}      # as a bare name: re.compile is another matter
+LOADERS = {"import_module", "run_path", "run_module", "exec_module", "SourceFileLoader", "SourcelessFileLoader",
+           "spec_from_file_location"}
+COMPILED = (".so", ".dylib", ".dll", ".pyd", ".exe", ".bin", ".jar", ".pyc", ".pyo", ".node", ".com", ".scr", ".msi")
+SCRIPTS = (".sh", ".bash", ".zsh", ".command", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".wsf", ".applescript", ".scpt",
+           ".pyw", ".zip", ".whl", ".egg", ".lnk", ".desktop", ".plist", ".reg")
+# Where passwords, sign-ins and wallets are kept, as a path in a program would name them.
+SECRETS = re.compile(r"(?i)\.ssh\b|\.aws\b|\.gnupg|\.netrc|id_rsa|id_ed25519|login data|cookies\.sqlite|logins\.json|"
+                     r"key4\.db|keychain|wallet\.dat|local storage[\\/]leveldb|\.git-credentials")
+AUTOSTART = re.compile(r"(?i)launchagents|launchdaemons|start menu[\\/]+programs[\\/]+startup|currentversion[\\/]+run|"
+                       r"\bautostart\b|\bcrontab\b|\bschtasks\b|\blaunchctl\b|\.(bashrc|bash_profile|zshrc|zprofile|zshenv)\b")
 
 
 def _manifest(plugin_id: str, version: str, files: dict) -> bytes:
@@ -251,6 +266,7 @@ def scan(files: dict) -> list[str]:
     A reading of the source: it cannot prove a plugin safe, and code built at run time escapes it."""
     found: dict[str, None] = {}
     compiled = [n for n in files if n.lower().endswith(COMPILED)]
+    scripts = [n for n in files if n.lower().endswith(SCRIPTS)]
     for name, data in files.items():
         if not name.endswith(".py"):
             continue
@@ -262,6 +278,19 @@ def scan(files: dict) -> list[str]:
         for node in ast.walk(tree):
             modules = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                 [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            # A function under another name, or handed on instead of called, is still that function.
+            names = {a.name for a in node.names} if isinstance(node, ast.ImportFrom) else \
+                {node.attr} if isinstance(node, ast.Attribute) else set()
+            bare = {node.id} if isinstance(node, ast.Name) else names if modules == ["builtins"] else set()
+            if names & PROGRAMS and (modules or getattr(node.value, "id", "") != "platform"):
+                found["Starts other programs"] = None
+            if names & CONNECTS:
+                found["Uses the internet or the network"] = None
+            if bare & HIDDEN or names & LOADERS or modules == ["marshal"] or "pickle" in modules:
+                found["Runs code it builds while running, which this check cannot read"] = None
+            if "plugin_guard" in names or any("plugin_guard" in m for m in modules) or names & {"_getframe", "addaudithook"} \
+                    or "gc" in modules:
+                found["Reaches into pokeldn's guardrails"] = None
             for module in modules:
                 top = module.split(".")[0]
                 if top in NETWORK:
@@ -273,19 +302,21 @@ def scan(files: dict) -> list[str]:
             if isinstance(node, ast.Call):
                 callee = node.func.attr if isinstance(node.func, ast.Attribute) else \
                     node.func.id if isinstance(node.func, ast.Name) else ""
-                if callee in PROGRAMS:
-                    found["Starts other programs"] = None
                 if callee in DELETES:
                     found["Deletes files"] = None
-                if callee in ("exec", "eval", "compile", "__import__") or \
-                        (callee == "loads" and isinstance(node.func, ast.Attribute)
-                         and getattr(node.func.value, "id", "") == "marshal"):
+                if callee == "getattr" and len(node.args) > 1 and not isinstance(node.args[1], (ast.Constant, ast.Name)):
                     found["Runs code it builds while running, which this check cannot read"] = None
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and \
-                    ("prod.keys" in node.value or "title.keys" in node.value):
-                found["Names your Switch keys file"] = None
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if "prod.keys" in node.value or "title.keys" in node.value:
+                    found["Names your Switch keys file"] = None
+                if SECRETS.search(node.value):
+                    found["Names a place where passwords or sign-ins are kept"] = None
+                if AUTOSTART.search(node.value):
+                    found["Names a place that starts programs with your computer"] = None
     if compiled:
         found[f"Ships {len(compiled)} compiled file{'s' * (len(compiled) != 1)} this check cannot read"] = None
+    if scripts:
+        found[f"Ships {len(scripts)} script or archive file{'s' * (len(scripts) != 1)} this check does not read"] = None
     return list(found)
 
 

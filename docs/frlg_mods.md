@@ -247,7 +247,8 @@ max = 9999
 optional. From the command line: `bin/frlg_mg_host.py --mod my-mod-1.0.pokemod --mod-options run=off,rate=x4`.
 
 A ROM that seems to use save memory is refused: on the Switch that window is the FireRed or LeafGreen save. Build
-homebrew without saves.
+homebrew without saves. A small mod whose own code seems to use it is accepted with a warning in red; the game's own save
+function does not count.
 
 ## The .pokemod file
 

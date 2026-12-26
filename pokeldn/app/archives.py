@@ -30,13 +30,17 @@ def open_zip(path, max_files: int):
     return zipfile.ZipFile(path)
 
 
+# A name Windows keeps for a device, whatever follows its first dot.
+DEVICE = r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)"
+
+
 def relative(name: str) -> str:
     if not isinstance(name, str) or not name or "\\" in name or name.startswith("/"):
         raise OSError("the archive holds an unsafe path")
     parts = name.split("/")
     if any(p == ".." or any(ord(c) < 32 or c in ':<>"|?*' for c in p)
            or (p not in ("", ".") and (p.endswith((" ", ".")) or
-               re.fullmatch(r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?", p))) for p in parts):
+               re.match(DEVICE, p))) for p in parts):
         raise OSError("the archive holds an unsafe path")
     return str(PurePosixPath(name))
 

@@ -265,3 +265,10 @@ def test_an_assistant_chooses_only_a_mod_there_is(helper):
     with pytest.raises(mcp.ToolError):
         helper.choose_mod("nothing")
     assert helper.choose_mod("linux")["chosen"] == "linux"
+
+
+def test_a_small_mod_that_writes_to_the_save_chip_itself_is_named():
+    from pokeldn.frlg.mods import resident
+    assert not _mod().reaches_save
+    code = bytes.fromhex("00487047") + (0x0E005555).to_bytes(4, "little")       # ldr r0, [pc]; bx lr
+    assert _mod(program=resident.Program(code, 1)).reaches_save
