@@ -499,7 +499,7 @@ Sapphire — remain byte-identical):
   FireRed BPRE, the LZMA stream is 3,086 messages (3,092,851 bytes), peaking at 97,693 unicorn
   instructions per call with 0 outlasted messages and 0 failed blocks.
 
-On an emulated English FireRed console (Ryujinx), `pokeruby_switch_BPRE.gba`,
+On an emulated English FireRed console, `pokeruby_switch_BPRE.gba`,
 `pokesapphire_switch_BPRE.gba`, and a `BPRE`-headered copy testing the software clock all boot with
 all three wrapper patches intact, `sErrorStatus == 0`, `sFireRedSlot == 1`, and load a restored
 Ruby/Sapphire save beside FireRed's intact copy.
