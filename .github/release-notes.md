@@ -1,21 +1,17 @@
-# pokeldn 0.80.0
+# pokeldn 0.81.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Safer plugins**: a running plugin can no longer change another plugin, add files that start with your
-  computer, or replace pokeldn's settings or update. The install screen spots more hidden code and names
-  the sign-in and autostart files a plugin mentions.
-- **Plugin sources**: a plugin from the built-in source installs only if its author's key signed it.
-- **Safer mods**: a FireRed/LeafGreen mod that seems to write to the save memory itself shows a red warning, and an
-  update by another author says so.
-- **Mods page**: the list is more compact.
-- **Poke Ball icons** are redrawn for FireRed/LeafGreen, Ruby/Sapphire/Emerald, Sword/Shield, Brilliant
-  Diamond/Shining Pearl and Scarlet/Violet.
+- **Sending mods is fixed**: small FireRed/LeafGreen mods, such as Nuzlocke, Randomizer and Quality of Life, and
+  homebrew ROMs stopped with an error before they reached the console.
+- **Survivors**, a new mod for FireRed and LeafGreen: your first Pokemon holds out for ten minutes against waves of
+  wild ones, then fights a boss. Its moves fire by themselves; dash, pick an upgrade at each level and
+  evolve the moves over five places. Coins buy upgrades that stay in your save.
 
-These checks are not a sandbox. Install only plugins and mods you trust.
+Back up your save (Your save) before you send a mod.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
