@@ -464,6 +464,46 @@ as before.
 | game code `BPRE`, no software clock | dead-battery message |
 | game code `BPRE`, software clock | no message |
 
+## Ruby and Sapphire
+
+`tools/rse/pokeruby_switch.patch` (against pret/pokeruby commit `5784633c`) and
+`tools/rse/ruby_switch_build.py` build Ruby (`AXVE`) and Sapphire (`AXPE`) with `GAME_REVISION=10`
+for all ten Latin Switch cartridges:
+
+    ./.venv/bin/python tools/rse/ruby_switch_build.py --tree ~/pokeruby_switch --agbcc ~/agbcc \
+        --version both --cart all --cpp /opt/homebrew/bin/cpp-16 --compare
+
+Ruby and Sapphire have no GBA Wireless Adapter driver or Mystery Gift menu. The build links
+`librfu_sio32id.o` and `librfu_intr.o` into a `sloop_rfu` section at the cartridge's `SIO32ID`
+address (`ld_script_switch.txt`, after `script_data` at `0x081DCB50`), so the application's three
+load-time patches land on the exact instructions expected by `rom_transfer.with_wrapper_patches`.
+Because neither function is called, `gSTWIStatus` does not need relocation on streamed ROMs.
+
+Changes under `#if REVISION >= 0xA` (all six vanilla `compare` builds — rev 0, 1 and 2 for Ruby and
+Sapphire — remain byte-identical):
+
+- **Syscalls and save (`src/sloopsvc.c`, `src/save.c`, `src/main.c`):** `svc_WriteSector`,
+  `svc_ReplaceSector`, `svc_FinishSave`, `svc_SetSaveBlock2(&gSaveBlock2)`, `svc_BadWordCheck`
+  (`src/naming_screen.c`), `svc_SetStarter` (`src/battle_setup.c`), black boot backdrop, and the
+  `DestroyTask` bounds guard (`src/task.c`).
+- **Coexistence with FireRed's save (`sFireRedSlot`):** Ruby/Sapphire's `SaveBlock2` (`0x890`) and
+  `SaveBlock1` end chunk (`0xC40`) are shorter than FireRed's (`0xF24` and `0xEE8`). Because a
+  zero-padded Ruby/Sapphire sector 0 would otherwise pass FireRed's `0xF24` checksum, the build (and
+  `bin/frlg_mg_host.py --save-restore-rs`) writes `0x57535352` at offset `0xF20` of sector 0 (past
+  `0x890`, inside `0xF24`). FireRed then rejects the Ruby/Sapphire slot and loads its own copy,
+  while Ruby/Sapphire detects FireRed's slot (`IsFireRedSector`) and skips its parity.
+- **Software clock (`src/rtc.c`):** identical to Emerald's, reading `gSaveBlock2.playTime*` when no
+  GPIO port is attached.
+- **Streaming:** Ruby and Sapphire have 3,759 non-`0xFF` blocks (334 free tail blocks before
+  `0xFFD`, fitting live and return blocks for all ten Latin cartridges). For Ruby BPRE against
+  FireRed BPRE, the LZMA stream is 3,086 messages (3,092,851 bytes), peaking at 97,693 unicorn
+  instructions per call with 0 outlasted messages and 0 failed blocks.
+
+On an emulated English FireRed console (Ryujinx), `pokeruby_switch_BPRE.gba`,
+`pokesapphire_switch_BPRE.gba`, and a `BPRE`-headered copy testing the software clock all boot with
+all three wrapper patches intact, `sErrorStatus == 0`, `sFireRedSlot == 1`, and load a restored
+Ruby/Sapphire save beside FireRed's intact copy.
+
 ## Unresolved
 
 - [The FireRed copy](#the-firered-copy), the software clock and the two save sessions under Emerald on a retail console.

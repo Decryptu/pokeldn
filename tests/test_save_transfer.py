@@ -30,7 +30,8 @@ def synthetic_save(counter, *, seed, name="ASH", layout="latin"):
         rotate = rng.randrange(14)
         for position in range(14):
             ident = (position + 14 - rotate) % 14
-            size = (sav.EMERALD_CHUNK_SIZES if layout == "emerald" else sav.CHUNK_SIZES[layout])[ident]
+            sizes = {"emerald": sav.EMERALD_CHUNK_SIZES, "rs": sav.RS_CHUNK_SIZES}.get(layout) or sav.CHUNK_SIZES[layout]
+            size = sizes[ident]
             data = bytearray(rng.choice((0, 0xFF)) for _ in range(size))
             for _ in range(40):
                 at = rng.randrange(size - 64)
@@ -272,6 +273,37 @@ def test_a_firered_copy_is_never_taken_for_the_emerald_save_in_a_console_backup(
     assert sav.emerald_first(chip) == (1 - newest) * 14
     with pytest.raises(sav.SaveError):
         sav.emerald_first(synthetic_save(205, seed=3))
+
+
+def test_a_firered_copy_is_never_taken_for_the_rs_save_and_restored_rs_keeps_firered():
+    chip = synthetic_save(205, seed=3)
+    rs = synthetic_save(100, seed=4, name="BRENDAN", layout="rs")
+    assert sav.rs_first(rs) == 0
+    with pytest.raises(sav.SaveError):
+        sav.rs_first(chip)
+    server = save_transfer.SaveRestoreServer(rs, rs=True)
+    host, client = session(server, chip, b"BPRE")
+    assert drive(host, client)
+    assert server.outcome == "written"
+    assert client.machine.loads == []
+    # FireRed still loads its own slot (counter 205) because the written R/S slot carries RS_SENTINEL at 0xF20.
+    summary = sav.describe(client.flash)
+    assert summary.sound and summary.newest.counter == 205
+    # And Ruby/Sapphire finds its written copy in the other slot (counter 206).
+    assert sav.rs_first(client.flash) == (1 - summary.newest.index) * 14
+    # A second restore from a console holding both games picks the R/S copy, never FireRed's.
+    assert sav.rs_first(client.flash) != summary.newest.first
+
+
+def test_a_file_with_no_whole_rs_copy_is_refused_with_nothing_written():
+    chip = synthetic_save(205, seed=3)
+    broken = bytearray(synthetic_save(8, seed=8, layout="rs"))
+    for index in range(2):
+        broken[index * 14 * sav.SECTOR_SIZE] ^= 1
+    server = save_transfer.SaveRestoreServer(bytes(broken), rs=True)
+    host, client = session(server, chip, b"BPRE")
+    assert drive(host, client)
+    assert server.outcome == "refused" and client.flash == chip
 
 
 def test_a_file_with_no_whole_emerald_copy_is_refused_with_nothing_written():

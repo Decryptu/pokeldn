@@ -60,8 +60,8 @@ def main():
     if not args.rom:
         sys.exit("install needs the ROM")
     rom = open(args.rom, "rb").read()
-    if len(rom) > 0x2000000 or rom[0xAC:0xB0] != b"BPEE":
-        print(f"warning: {args.rom} is not an English Emerald ROM (game code {rom[0xAC:0xB0]!r})")
+    if len(rom) > 0x2000000 or rom[0xAC:0xB0] not in (b"BPEE", b"AXVE", b"AXPE"):
+        print(f"warning: {args.rom} is not an English Ruby, Sapphire or Emerald ROM (game code {rom[0xAC:0xB0]!r})")
     if cart not in os.path.basename(args.rom):
         print(f"warning: this title's cartridge is {cart}; a ROM built for another one has no wireless")
     os.makedirs(os.path.join(target, "romfs"), exist_ok=True)

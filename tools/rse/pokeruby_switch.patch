@@ -1,0 +1,3236 @@
+diff --git a/Makefile b/Makefile
+index e80ec99..8cb21c8 100644
+--- a/Makefile
++++ b/Makefile
+@@ -35,6 +35,21 @@ MODERNCC := $(PREFIX)gcc
+ 
+ include config.mk
+ 
++# The Switch FireRed/LeafGreen cartridge the ROM replaces: the wrapper patches librfu_sio32id.o and
++# librfu_intr.o at that cartridge's addresses.
++SWITCH_CART ?= BPRE
++SLOOP_RFU_ADDR_BPRD := 0x081E702C
++SLOOP_RFU_ADDR_BPRE := 0x081E2814
++SLOOP_RFU_ADDR_BPRF := 0x081E1568
++SLOOP_RFU_ADDR_BPRI := 0x081E0200
++SLOOP_RFU_ADDR_BPRS := 0x081E28C8
++SLOOP_RFU_ADDR_BPGD := 0x081E7008
++SLOOP_RFU_ADDR_BPGE := 0x081E27F0
++SLOOP_RFU_ADDR_BPGF := 0x081E1544
++SLOOP_RFU_ADDR_BPGI := 0x081E01DC
++SLOOP_RFU_ADDR_BPGS := 0x081E28A4
++SLOOP_RFU_ADDR ?= $(SLOOP_RFU_ADDR_$(SWITCH_CART))
++
+ ifeq ($(OS),Windows_NT)
+ EXE := .exe
+ else
+@@ -142,7 +157,12 @@ endif
+ LDFLAGS := $(LIBDIRS:%=-L %) -lgcc -lc
+ 
+ ifeq ($(MODERN),0)
++ifeq ($(GAME_REVISION),10)
++LD_SCRIPT := $(BUILD_DIR)/ld_script_switch.ld
++LDFLAGS += --defsym SLOOP_RFU_ADDR=$(SLOOP_RFU_ADDR)
++else
+ LD_SCRIPT := $(BUILD_DIR)/ld_script.ld
++endif
+ else
+ LD_SCRIPT := $(BUILD_DIR)/ld_script_modern.ld
+ endif
+@@ -156,6 +176,8 @@ ifeq ($(MODERN),0)
+ %src/libs/m4a.o:          CC1 := tools/agbcc/bin/old_agbcc$(EXE)
+ %src/libs/libisagbprn.o:  CC1 := tools/agbcc/bin/old_agbcc$(EXE)
+ %src/libs/libisagbprn.o:  CC1FLAGS := -mthumb-interwork
++%src/librfu_intr.o:       CC1 := tools/agbcc/bin/agbcc_arm$(EXE)
++%src/librfu_intr.o:       CC1FLAGS := -O2 -mthumb-interwork -quiet
+ endif
+ 
+ 
+@@ -203,6 +225,9 @@ $(shell mkdir -p $(SUBDIRS))
+ modern: all
+ compare: all
+ 
++ruby_switch: ; @$(MAKE) GAME_VERSION=RUBY GAME_REVISION=10
++sapphire_switch: ; @$(MAKE) GAME_VERSION=SAPPHIRE GAME_REVISION=10
++
+ # Other rules
+ rom: $(ROM)
+ ifeq ($(COMPARE),1)
+diff --git a/config.mk b/config.mk
+index 81e90dd..9a8e45a 100644
+--- a/config.mk
++++ b/config.mk
+@@ -49,11 +49,16 @@ ifeq ($(GAME_REVISION), 1)
+ else
+ ifeq ($(GAME_REVISION), 2)
+   BUILD_NAME := $(BUILD_NAME)_rev2
++else
++ifeq ($(GAME_REVISION), 10)
++  SWITCH_CART ?= BPRE
++  BUILD_NAME := $(BUILD_NAME)_switch_$(SWITCH_CART)
+ else
+   $(error unknown revision $(GAME_REVISION))
+ endif
+ endif
+ endif
++endif
+ 
+ # Debug fixes (always nonmatching)
+ ifeq ($(DEBUG_FIX), 1)
+diff --git a/include/config.h b/include/config.h
+index 947b0d5..95ac8c6 100644
+--- a/include/config.h
++++ b/include/config.h
+@@ -27,7 +27,7 @@
+ #define REVISION 0
+ #endif
+ 
+-#if (ENGLISH && REVISION == 2) || (GERMAN && REVISION == 1)
++#if (ENGLISH && REVISION >= 2) || (GERMAN && REVISION >= 1)
+ #define BUGFIX_BERRY
+ #endif
+ 
+diff --git a/include/librfu.h b/include/librfu.h
+new file mode 100644
+index 0000000..7108776
+--- /dev/null
++++ b/include/librfu.h
+@@ -0,0 +1,653 @@
++#ifndef GUARD_LIBRFU_H
++#define GUARD_LIBRFU_H
++
++#include "global.h"
++#include "main.h"
++
++#ifndef REG_TMCNT_L
++#define REG_TMCNT_L(n) (*(vu16 *)(0x04000100 + ((n) * 4)))
++#define REG_TMCNT_H(n) (*(vu16 *)(0x04000102 + ((n) * 4)))
++#endif
++#ifndef COMMON_DATA
++#define COMMON_DATA
++#endif
++
++#if REVISION >= 0xA
++#define LIBRFU_VERSION 1028
++#else
++#define LIBRFU_VERSION 1026
++#endif
++
++/* TODOs:
++ * - documentation
++ * - check if any field needs to be volatile
++ * - check if field names make sense
++ */
++
++// --------------------------------------------------------------------------
++//
++// Restrictions When Using RFU
++//
++// --------------------------------------------------------------------------
++/*
++  The following restrictions apply when using RFU.
++
++  <Restrictions for Direct Sound>
++    (a) The timer for Sound DMA uses only 0
++    (b) The prescaler for the timer count for the Sound DMA uses 59.5 ns.
++    (c) The sound sampling rate is Max36.314KHz.
++
++  <Restrictions for H-DMA or DMA started with V-Blank>
++    These types of DMA can be operated on a maximum CPU cycle of 42 cycles.
++    Calculate the number of the transferable DMA count based on this 42 cycles and the access cycles of the destination and source.
++    For example, if both the CPU internal RAM --> VRAM have a one cycle access, then a 21 count DMA can occur.
++
++
++  If RFU is used outside of these restrictions, problems, such as the loss of data caused by the failure of the AGB, as a clock slave,
++  to notify that data has been received from the RFU, will occur.
++  When this problem occurs, the REQ callback will send a REQ_commandID=ID_CLOCK_SLAVE_MS_CHANGE_ERROR_BY_DMA_REQ notification.
++   (When using Link Manager, the LMAN call back will send a LMAN_msg=LMAN_MSG_CLOCK_SLAVE_MS_CHANGE_ERROR_BY_DMA notification.)
++
++*/
++
++// REQ-COMMAND (STWI) ID CODE LIST
++
++// REQ Command ID returned by the REQ callback
++#define ID_RESET_REQ                                0x0010
++#define ID_LINK_STATUS_REQ                          0x0011
++#define ID_VERSION_STATUS_REQ                       0x0012    // not defined in SDK header
++#define ID_SYSTEM_STATUS_REQ                        0x0013
++#define ID_SLOT_STATUS_REQ                          0x0014    // not defined in SDK header
++#define ID_CONFIG_STATUS_REQ                        0x0015    // not defined in SDK header
++#define ID_GAME_CONFIG_REQ                          0x0016
++#define ID_SYSTEM_CONFIG_REQ                        0x0017
++#define ID_SC_START_REQ                             0x0019
++#define ID_SC_POLL_REQ                              0x001a
++#define ID_SC_END_REQ                               0x001b
++#define ID_SP_START_REQ                             0x001c
++#define ID_SP_POLL_REQ                              0x001d
++#define ID_SP_END_REQ                               0x001e
++#define ID_CP_START_REQ                             0x001f
++#define ID_CP_POLL_REQ                              0x0020
++#define ID_CP_END_REQ                               0x0021
++#define ID_DATA_TX_REQ                              0x0024
++#define ID_DATA_TX_AND_CHANGE_REQ                   0x0025
++#define ID_DATA_RX_REQ                              0x0026
++#define ID_MS_CHANGE_REQ                            0x0027    // When returned by the REQ callback, this ID indicates that execution of rfu_REQ_changeMasterSlave has finished.
++                                                              // This ID is returned by both the REQ callback and the MSC callback.
++                                                              // When returned by the MSC callback, this is notification that after the AGB has been made into the clock slave, the MC_Timer expired and the RFU returned the AGB to be the clock master.
++#define ID_DISCONNECT_REQ                           0x0030
++#define ID_TEST_MODE_REQ                            0x0031    // not defined in SDK header
++#define ID_CPR_START_REQ                            0x0032
++#define ID_CPR_POLL_REQ                             0x0033
++#define ID_CPR_END_REQ                              0x0034
++#define ID_UNK35_REQ                                0x0035    // not defined in SDK header
++#define ID_UNK36_REQ                                0x0036    // not defined in SDK header
++#define ID_RESUME_RETRANSMIT_AND_CHANGE_REQ         0x0037
++#define ID_STOP_MODE_REQ                            0x003d
++#define ID_CLOCK_SLAVE_MS_CHANGE_ERROR_BY_DMA_REQ   0x00ff    // When the AGB is the clock slave, the RFU generates an informational notice, and an automatically started DMA, such as HDMA, is generated at the instant the AGB is being returned as the clock master. This ID is notified by a REQ callback when the exchange of this information (REQ command) fails.
++
++// REQ Command ID returned by the MSC callback
++#define ID_DISCONNECTED_AND_CHANGE_REQ              0x0029
++#define ID_DATA_READY_AND_CHANGE_REQ                0x0028
++#define ID_DRAC_REQ_WITH_ACK_FLAG                   0x0128
++
++// --------------------------------------------------------------------------
++//
++// Data Definitions
++//
++// --------------------------------------------------------------------------
++
++#define RFU_ID                          0x00008001         // ID number of AGB-RFU device: ID returned by execution of rfu_REQBN_softReset_and_checkID.
++
++#define RFU_MBOOT_DOWNLOADER_SERIAL_NO  0x0000             // The game serial number of the multi-boot downloader (programs that boot without a Game Pak)
++
++#define RFU_API_BUFF_SIZE_RAM           0x0e64             // Necessary size for buffer specified by rfu_initializeAPI (fast communication version that operates the library SIO interrupt routines in RAM)
++#define RFU_API_BUFF_SIZE_ROM           0x0504             // Necessary size for buffer specified by rfu_initializeAPI (fast communication version that operates the library SIO interrupt routines in ROM)
++
++#define RFU_CHILD_MAX                   4                  // Maximum number of slaves that can be connected to one parent device
++
++#define RFU_GAME_NAME_LENGTH            13                 // Possible length of game name set by rfu_REQB_configGameData
++#define RFU_USER_NAME_LENGTH            8                  // Possible length of user name set by rfu_REQB_configGameData
++
++#define RFU_H_DMA_MAX_CPU_CYCLE         42                 // Maximum number of CPU cycles for H-DMA or DMA that starts with V-Blank that can operate when using RFU
++
++// Value to determine the level of the icon that displays the link strength of the wireless status (value of rfuLinkStatus->strength[0-3])
++#define RFU_LINK_ICON_LEVEL4_MAX        255                // 90% -100%  (If the value is betwen 229 and 255, the icon level is 4)
++#define RFU_LINK_ICON_LEVEL4_MIN        229
++#define RFU_LINK_ICON_LEVEL3_MAX        228                // 50% - 89%  (If the value is betwen 127 and 228, the icon level is 3)
++#define RFU_LINK_ICON_LEVEL3_MIN        127
++#define RFU_LINK_ICON_LEVEL2_MAX        126                // 10% - 49%  (If the value is betwen 25 and 126, the icon level is 2)
++#define RFU_LINK_ICON_LEVEL2_MIN         25
++#define RFU_LINK_ICON_LEVEL1_MAX         24                //  0% -  9%  (If the value is betwen 0 and 24, the icon level is 1)
++#define RFU_LINK_ICON_LEVEL1_MIN          0
++
++
++// *******************************************************
++// Definition Data for Arguments Used in Library Functions
++// *******************************************************
++// Specified by u16 mbootFlag in rfu_REQ_configGameData
++#define RFU_MBOOT_FLAG                  0x01               // Enabling this flag, allows connection to a multi-boot program.
++
++// AvailSlot (number of slots available for connection) used in u16 availSlotFlag in rfu_REQ_configSystem
++#define AVAIL_SLOT4                     0x0000
++#define AVAIL_SLOT3                     0x0001
++#define AVAIL_SLOT2                     0x0002
++#define AVAIL_SLOT1                     0x0003
++
++// u8 connTypeFlag specified by rfu_setRecvBuffer
++#define TYPE_UNI                        0x10               // UNI-type
++#define TYPE_NI                         0x20               // NI-type
++
++// u8 connTypeFlag specified by rfu_clearSlot
++#define TYPE_UNI_SEND                   0x01               // UNI-type send
++#define TYPE_UNI_RECV                   0x02               // UNI-type receive
++#define TYPE_NI_SEND                    0x04               // NI-type send
++#define TYPE_NI_RECV                    0x08               // NI-type receive
++
++// *******************************************************
++// Definition Data Returned by Return Values for Library Functions
++// *******************************************************
++
++// The function doesn't have return value.
++// Value of u8 *status for rfu_REQ_pollConnectParent (Connection Trial Status)
++// #define CP_STATUS_DONE                  0x00               // Connection successful
++// #define CP_STATUS_IN_PROCESS            0x01               // Connecting
++// #define CP_STATUS_SLOT_CLOSED           0x02               // Parent device is not in connection mode with child device
++// #define CP_STATUS_DISCONNECTED          0x03               // Disconnected by parent device while connecting
++// #define CP_STATUS_UNKNOWN               0xff               // Cannot read status due to REQ-API execution error
++
++// The function doesn't exist.
++// Value of u8 *status argument for rfu_REQ_pollRecoveryConnect (Link Restore Status)
++// #define RC_STATUS_DONE                  0x00               // Connection restore successful
++// #define RC_STATUS_FAILED                0x01               // Connection restore failure (meaningless to try anymore)
++// #define RC_STATUS_SEARCHING_PARENT      0x02               // Searching for parent device
++// #define RC_STATUS_UNKNOWN               0xff               // Cannot read status due to REQ-API execution error
++
++// Value of u8 *linkLossReason argument for rfu_REQBN_watchLink (Reason for Link Loss)
++#define REASON_DISCONNECTED             0x00               // State of complete disconnection with rfuLL_disconnect and no possibility of restoring the link (can detect only child device)
++#define REASON_LINK_LOSS                0x01               // State of link loss that allows for the possibility for the link to be restored
++
++
++// *******************************************************
++// Definition Data Returned with Return Values for Library Functions
++// *******************************************************
++
++// Value returned by rfu_getMasterSlave
++#define AGB_CLK_SLAVE                   0                  // AGB clock slave
++#define AGB_CLK_MASTER                  1                  // AGB clock master
++
++// *******************************************************
++// Error Code Group for Library Functions
++// *******************************************************
++
++// Error codes returned by u16 REQ_result with a REQ callback when a REQ-API function is executed
++#define ERR_REQ_CMD                     0x0000
++#define ERR_REQ_CMD_CLOCK_DRIFT        (ERR_REQ_CMD | 0x0001) // Clock drift occurs when a REQ command is sent
++#define ERR_REQ_CMD_SENDING            (ERR_REQ_CMD | 0x0002) // The next command cannot be issued because a REQ command is being sent
++#define ERR_REQ_CMD_ACK_REJECTION      (ERR_REQ_CMD | 0x0003) // The REQ command was refused when issued
++#define ERR_REQ_CMD_CLOCK_SLAVE        (ERR_REQ_CMD | 0x0004) // Issuing the REQ command was attempted but failed because the AGB is the clock slave
++#define ERR_REQ_CMD_IME_DISABLE        (ERR_REQ_CMD | 0x0006) // Issuing the REQ command was attempted but failed because the IME register is 0
++
++#define ERR_PID_NOT_FOUND               0x0100                // The specified PID does not exist in the gRfuLinkStatus->partner[0-3].id list
++
++// Error code returned by the return value of rfu_initializeAPI
++#define ERR_RFU_API_BUFF_SIZE           0x0001
++#define ERR_RFU_API_BUFF_ADR            0x0002
++
++// Error codes returned by return values for rfu_REQBN_softReset_and_checkID
++#define ERR_ID_CHECK_IME_DISABLE        0xffffffff            // ID check could not be executed because REG_IME=0 when executing rfu_REQBN_softReset_and_checkID
++
++// Error codes returned by rfu_getConnectParentStatus and rfu_CHILD_getConnectRecoveryStatus
++#define ERR_REQ_CMD_ID                 (ERR_REQ_CMD | 0x0010) // A required REQ command was not executed within this function execution
++
++// Error codes returned by rfu_NI_setSendData, rfu_UNI_setSendData, and rfu_NI_CHILD_setSendGameName
++#define ERR_MODE                        0x0300
++#define ERR_MODE_NOT_PARENT            (ERR_MODE | 0x0000)    // not in SDK
++#define ERR_MODE_NOT_CONNECTED         (ERR_MODE | 0x0001)    // RFU is not in connection mode (parent or child)
++
++#define ERR_SLOT                        0x0400
++#define ERR_SLOT_NO                    (ERR_SLOT | 0x0000)    // The specified slot number is not right
++#define ERR_SLOT_NOT_CONNECTED         (ERR_SLOT | 0x0001)    // The specified slot is not connected
++#define ERR_SLOT_BUSY                  (ERR_SLOT | 0x0002)    // The specified slot is already communicating
++#define ERR_SLOT_NOT_SENDING           (ERR_SLOT | 0x0003)    // The specified slot is not currently sending (Note: This is returned by rfu_UNI_re_setSendData)
++#define ERR_SLOT_TARGET                (ERR_SLOT | 0x0004)    // The specified target slot is not right
++
++#define ERR_SUBFRAME_SIZE               0x0500                // The specified subframe size is either larger than the remaining communication frame size or smaller than the link layer subframe header size
++
++// Error code returned by rfu_clearSlot, rfu_setRecvBuffer, and rfu_changeSendTarget
++#define ERR_COMM_TYPE                   0x0600                // The specified communication format is not right
++
++// Error code returned by rfu_REQ_recvData (when receiving NI-type or UNI-type data)
++#define ERR_DATA_RECV                   0x0700                // Error notification is issued in the following format.
++                                                              // "ERR_DATA_RECV | (slot number issuing error with 0x0010<<UNI) | (slot number issuing error with 0x0001<<NI)"
++                                                              // The actual error code is stored in gRfuSlotStatusNI or gRfuSlotStatusUNI[x]->recv.errorCode.
++
++// Error code during NI-type communication (code entered into gRfuSlotStatusNI[x]->recv.errorCode)
++#define ERR_RECV_BUFF_OVER              (ERR_DATA_RECV | 0x0001)  // The receive data size is larger than the receive buffer (Note: This error is used for both NI and UNI)
++#define ERR_RECV_REPLY_SUBFRAME_SIZE    (ERR_DATA_RECV | 0x0002)  // All frames are already in use by other communications, and a subframe for reception response could not be secured
++
++// Error code during UNI-type communication (code entered into gRfuSlotStatusUNI[x]->recv.errorCode)
++#define ERR_RECV_DATA_OVERWRITED        (ERR_DATA_RECV | 0x0008)  // Received new data when gRfuSlotStatusUNI[x]->recv.newDataFlag=1
++
++// not in SDK header
++#define ERR_RECV_UNK                    (ERR_DATA_RECV | 0x0001 | 0x0008)
++
++// *******************************************************
++// Definition Data Used by Global Variables in the Library
++// *******************************************************
++
++// gRfuLinkStatus-------------------------------------------
++// Connection status (refer to gRfuLinkStatus->parentChild)
++#define MODE_NEUTRAL                    0xff               // Initialization
++#define MODE_CHILD                      0x00               // Child
++#define MODE_PARENT                     0x01               // Parent
++
++
++// gRfuSlotStatusNI,UNI-----------------------------------
++// Definition data for NI-(Numbered Information) and UNI-(Un-Numbered Information) type communication
++
++// Definition data common to NI- and UNI-type communication
++#define LLF_P_SIZE                      87                 // Maximum link layer communication frame size for the Parent (Maximum number of bytes per transmission)
++#define LLF_C_SIZE                      16                 //      "                                "     for the Child
++#define LLSF_P_HEADER_SIZE              3                  // Header size used by one link layer subframe (NI or UNI frame) for the Parent
++#define LLSF_C_HEADER_SIZE              2                  //      "                                "                       for the Child
++
++// Link Layer Communication Code
++#define LCOM_NULL                       0x0000
++#define LCOM_NI_START                   0x0001
++#define LCOM_NI                         0x0002
++#define LCOM_NI_END                     0x0003
++#define LCOM_UNI                        0x0004
++
++// Flag for Slot Status Data
++#define SLOT_BUSY_FLAG                  0x8000             // Slot in use
++#define SLOT_SEND_FLAG                  0x0020             // Send
++#define SLOT_RECV_FLAG                  0x0040             // Receive
++
++// NI- and UNI-type shared slot stand-by data (same state as gRfuSlotStatusNI[x]->send or ->recv.state or gRfuSlotStatusUNI)
++#define SLOT_STATE_READY                0x0000             // Slot initialization
++
++// Status data for NI-type communication (gRfuSlotStatusNI[x]->send or ->recv.state)
++#define SLOT_STATE_SEND_START           (SLOT_BUSY_FLAG | SLOT_SEND_FLAG | LCOM_NI_START)   // Start transmission
++#define SLOT_STATE_SENDING              (SLOT_BUSY_FLAG | SLOT_SEND_FLAG | LCOM_NI)         // Transmitting
++#define SLOT_STATE_SEND_LAST            (SLOT_BUSY_FLAG | SLOT_SEND_FLAG | LCOM_NI_END)     // Verify transmission end
++#define SLOT_STATE_SEND_NULL            (SLOT_BUSY_FLAG | SLOT_SEND_FLAG | LCOM_NULL)       // Send NULL subframe to notify end of transmission
++#define SLOT_STATE_SEND_SUCCESS         (                 SLOT_SEND_FLAG | 0x006)           // Transmission successful
++#define SLOT_STATE_SEND_FAILED          (                 SLOT_SEND_FLAG | 0x007)           // Transmission failed
++                                                                                            // Distinction of slot where transmission succeeded/failed compares gRfuSlotStatusNI[x]->send.bmSlot and same bmSlot_org
++#define SLOT_STATE_RECV_START           (SLOT_BUSY_FLAG | SLOT_RECV_FLAG | LCOM_NI_START)   // Start reception
++#define SLOT_STATE_RECEIVING            (SLOT_BUSY_FLAG | SLOT_RECV_FLAG | LCOM_NI)         // Receiving
++#define SLOT_STATE_RECV_LAST            (SLOT_BUSY_FLAG | SLOT_RECV_FLAG | LCOM_NI_END)     // Verify reception end
++#define SLOT_STATE_RECV_SUCCESS         (                 SLOT_RECV_FLAG | 0x006)           // Reception successful
++#define SLOT_STATE_RECV_FAILED          (                 SLOT_RECV_FLAG | 0x007)           // Reception failed
++#define SLOT_STATE_RECV_SUCCESS_AND_SENDSIDE_UNKNOWN     (SLOT_RECV_FLAG | 0x008)           // The data was received successful, but because the end of the communication was incomplete, whether the transmission side status is successful or failed is unknown
++#define SLOT_STATE_RECV_IGNORE          (                 SLOT_RECV_FLAG | 0x009)           // Ignore reception (refer to gRfuSlotStatusNI[x]->recv.errorCode for reason for ignoring)
++
++// Status data for UNI-type communication (refer to gRfuSlotStatusUNI[x]->send.state)
++#define SLOT_STATE_SEND_UNI             (SLOT_BUSY_FLAG | SLOT_SEND_FLAG | LCOM_UNI)        // Transmitting
++
++// the following structs are not documented in SDK
++struct RfuPacket8
++{
++    u8 data[0x74];
++};
++
++struct RfuPacket32
++{
++    u32 command;
++    u32 data[0x1C];
++};
++
++union RfuPacket
++{
++    struct RfuPacket32 rfuPacket32;
++    struct RfuPacket8 rfuPacket8;
++};
++
++struct STWIStatus
++{
++    vs32 state;
++    u8 reqLength;
++    u8 reqNext;
++    u8 reqActiveCommand;
++    u8 ackLength;
++    u8 ackNext;
++    u8 ackActiveCommand;
++    u8 timerSelect;
++    u8 unk_b;
++#if LIBRFU_VERSION >= 1026
++    s32 timerState;
++#else
++    u32 timerState;
++#endif
++    vu8 timerActive;
++    u8 unk_11;
++    vu16 error;
++    vu8 msMode;
++    u8 recoveryCount;
++    u8 unk_16;
++    u8 unk_17;
++#if 1
++    void (*callbackM)();
++#else
++    void (*callbackM)(...);
++#endif
++    void (*callbackS)(u16);
++    void (*callbackID)(void);
++    union RfuPacket *txPacket;
++    union RfuPacket *rxPacket;
++    vu8 sending;
++};
++
++// This struct is used as u8 array in SDK.
++struct RfuIntrStruct
++{
++    union RfuPacket rxPacketAlloc;
++    union RfuPacket txPacketAlloc;
++    u8 ALIGNED(2) block1[0x960]; // size of librfu_intr.s binary
++    struct STWIStatus block2;
++};
++
++// Data Structure for Transmitting UNI-Type Data
++struct UNISend
++{
++    u16 state;         // Slot communication state (SLOT_STATE_READY, SLOT_STATE_SEND_UNI)
++    u8 dataReadyFlag;  // Flag indicating transmission data is prepared (0: data sent; 1: transmission data ready)
++                       //   Set with rfu_UNI_re_setSendData or rfu_UNI_readySendData, cleared when data is sent with rfu_REQ_sendData.
++    u8 bmSlot;         // Expresses transmission destination slot as bits
++    u16 payloadSize;   // Payload size of 1 transmission. "size" specified by rfu_UNI_setSendData or rfu_UNI_re_setSendData is used.
++    const void *src;   // Beginning address of transmission data
++};
++
++// Data Structure for Receiving UNI Data
++struct UNIRecv
++{
++    u16 state;         // Slot communication state (SLOT_STATE_READY, SLOT_STATE_RECEIVING, SLOT_STATE_RECV_IGNORE)
++    u16 errorCode;     // Error code during reception
++    u16 dataSize;      // Size of receive data
++    u8 newDataFlag;    // Flag indicating whether receive data has newly arrived (0: no newly arrived data; 1: newly arrived data)
++                       //   The flag is cleared with rfu_UNI_clearRecvNewDataFlag; it is set when data is received with rfu_REQ_recvData.
++    u8 dataBlockFlag;  // Flag for unreferenced receive data overwrite block (default is 0 Note: not used)
++};
++
++// Slot Status Data Structure for UNI-Type Communication
++struct RfuSlotStatusUNI
++{
++    struct UNISend send;    // Transmission Status
++    struct UNIRecv recv;    // Reception Status
++    void *recvBuffer;       // Reception Buffer Address
++    u32 recvBufferSize;     // Reception Buffer Size
++};
++
++#define WINDOW_COUNT    4
++
++struct NIComm
++{
++    u16 state;                     // Communication state of slot
++    u16 failCounter;               // Count of failed transmissions/receptions (Count is increased when transmission/reception of data does not succeed within 1PF=16.7 ms)
++    const u8 *now_p[WINDOW_COUNT]; // Address of current send/receive (The data is divided into WINDOW_COUNT blocks and sent in payloadSize units.)
++    u32 remainSize;                // Size of remaining communication data
++    u16 errorCode;                 // Error code
++    u8 bmSlot;                     // Expresses the current communication slot in bits
++                                   //   (When sending from the Master, because multiple slaves can be specified with bmSlot, communications are terminated based on the failCounter for each child device)
++    // Parameters used inside the Library
++    u8 recvAckFlag[WINDOW_COUNT];
++    u8 ack;
++    u8 phase;
++    u8 n[WINDOW_COUNT];
++    // Parameters indicating the current communication content
++    const void *src;               // Start address transmission data (valid only for transmitting device)
++    u8 bmSlotOrg;                  // Expresses the communication source slot at the beginning of the transmission in bits (valid only for transmitting device)
++    u8 dataType;                   // Transmission/reception data type (0: User data; 1: Game identification information)
++    u16 payloadSize;               // Payload size for one transmission
++    u32 dataSize;                  // Size of transmission/reception data
++                                   //   Calculated by subtracting link layer header size from subFrameSize specified by the rfu_NI_setSendData function
++};
++
++struct RfuSlotStatusNI
++{
++    struct NIComm send;              // Transmission Status
++    struct NIComm recv;              // Reception Status
++    void *recvBuffer;                // Reception Buffer Address
++    u32 recvBufferSize;              // Reception Buffer Size
++};
++
++// Game Identification Information Data Structure
++struct RfuTgtData
++{
++    u16 id;                                    // ID of parent candidate                                 ID of connection partner
++    u8  slot;                                  // Slot number where parent candidate can enter           Connection slot number
++    u8  mbootFlag;                             // Flag to indicate whether or not the parent candidate   Flag to indicate whether or not the connection partner
++                                               //   is multiboot program for download                      is multiboot program for download
++    u16 serialNo;                              // Game serial number of parent candidate                 Game serial number of connection partner
++    u8  gname[RFU_GAME_NAME_LENGTH + 2];       // Game name of parent candidate                          Game name of connection partner
++    u8  uname[RFU_USER_NAME_LENGTH + 1];       // User name for parent candidate                         User name for connection partner
++};
++
++struct RfuLinkStatus
++{
++    u8  parentChild;                            // Connection status (0x01:MODE_PARENT  0x00:MODE_CHILD  0xff:MODE_NEUTRAL)
++    u8  connCount;                              // Number of connections
++    u8  connSlotFlag;                           // Flag to indicate in bits the connection slot (0x01<<Connection slot number)
++    u8  linkLossSlotFlag;                       // Flag to indicate in bits the slot where the link loss was generated (")
++    u8  sendSlotNIFlag;                         // Flag to indicate in bits the slot where NI-type send is occurring (")
++    u8  recvSlotNIFlag;                         // Flag to indicate in bits the slot where NI-type receive is occurring (")
++    u8  sendSlotUNIFlag;                        // Flag to indicate in bits the slot where UNI-type send is occurring (")
++    u8  getNameFlag;                            // Parent: Flag to indicate whether or not game identification information was obtained from the child connected to this slot (")
++                                                // Child: Flag to indicate whether or not game identification information was sent to the parent connected to this slot (")
++    u8  findParentCount;                        // Number of parent candidates discovered with rfu_REQ_xxxSearchParent, valid only with a child device
++    u8  watchInterval;                          // Link monitor execution interval (16.7 ms unit AGB picture frame)
++    u8  strength[RFU_CHILD_MAX];                // Link strength value (0x00 - 0xff; 0x00 is link loss. Updates with rfu_REQBN_watchLink)
++    vu8 LLFReadyFlag;                           // Indicates whether the link layer frame to send next has be constructed (Flag is on when calling rfu_constructLLFrame, flag is cleared when sending by rfu_REQ_sendData.)
++    u8  remainLLFrameSizeParent;                // Remaining size of the link layer communication frame for the parent device
++    u8  remainLLFrameSizeChild[RFU_CHILD_MAX];  // Remaining size of the link layer communication frame for each slot for child device
++    struct RfuTgtData partner[RFU_CHILD_MAX];   // Parent, Child: When there is a connection, the matrix element corresponding to the number of the connected slot
++                                                //   stores the game identification information for the connection partner.
++                                                // Child: Stores the game identification information for the parent candidate discovered when executing rfu_REQ_xxxxSearchParent.
++    struct RfuTgtData my;                       // The device's own game identification information (unrelated to the element slot value)
++};
++
++// the following structs are not documented in SDK
++struct RfuFixed
++{
++    void (*reqCallback)(u16, u16);
++    void (*fastCopyPtr)(const u8 **, u8 **, s32);
++    u16 fastCopyBuffer[24];
++    u32 fastCopyBuffer2[12];
++    u32 LLFBuffer[29];
++    struct RfuIntrStruct *STWIBuffer;
++};
++
++struct RfuStatic
++{
++    u8 flags;
++    u8 NIEndRecvFlag;
++    u8 recvRenewalFlag;
++    u8 commExistFlag;
++    u8 recvErrorFlag;
++    u8 recoveryBmSlot;
++    u8 nowWatchInterval;
++    u8 nullFrameCount;
++    u8 emberCount;
++    u8 SCStartFlag;
++    u8 linkEmergencyFlag[RFU_CHILD_MAX];
++    u8 lsFixedCount[RFU_CHILD_MAX];
++    u16 cidBak[RFU_CHILD_MAX];
++    u16 linkEmergencyLimit;
++    u16 reqResult;
++    u16 tryPid;
++    u16 watchdogTimer;
++    u32 totalPacketSize;
++};
++
++extern struct STWIStatus *gSTWIStatus;
++extern struct RfuLinkStatus *gRfuLinkStatus;
++extern struct RfuStatic *gRfuStatic;
++extern struct RfuFixed *gRfuFixed;
++extern struct RfuSlotStatusNI *gRfuSlotStatusNI[RFU_CHILD_MAX];
++extern struct RfuSlotStatusUNI *gRfuSlotStatusUNI[RFU_CHILD_MAX];
++
++// librfu_sio32id
++s32 AgbRFU_checkID(u8 maxTries);
++
++// Arguments with "bm..." specify slots of the form (0x01 << slot number) that are the object of a function operation.
++
++// librfu_rfu
++// API Initialization and Initial Settings
++    // API Initialization
++u16 rfu_initializeAPI(u32 *APIBuffer, u16 buffByteSize, IntrFunc *sioIntrTable_p, bool8 copyInterruptToRam);
++    // Set Timer Interrupt
++void rfu_setTimerInterrupt(u8 timerNo, IntrFunc *timerIntrTable_p);
++    // Resident Function called from within a V-Blank Interrupt
++u16 rfu_syncVBlank(void);
++    // Specify REQ Callback function
++void rfu_setREQCallback(void (*callback)(u16 reqCommandId, u16 reqResult));
++    // REQ-API Execution Completion Wait
++u16 rfu_waitREQComplete(void);
++
++// RFU Initialization and Initial Settings
++    // RFU Startup and ID Check (Forced RFU reset occurs simultaneously)
++u32 rfu_REQBN_softReset_and_checkID(void);
++    // RFU Reset
++void rfu_REQ_reset(void);
++    // Set RFU to Stop Mode (Power Down)
++void rfu_REQ_stopMode(void);
++    // RFU Hardware Settings
++void rfu_REQ_configSystem(u16 availSlotFlag, u8 maxMFrame, u8 mcTimer);
++    // Game Identification Information Configuration
++void rfu_REQ_configGameData(u8 mbootFlag, u16 serialNo, const u8 *gname, const u8 *uname);
++
++// RFU Connection Process
++    // Operate as parent device; search for and connect to child device
++void rfu_REQ_startSearchChild(void);
++void rfu_REQ_pollSearchChild(void);
++void rfu_REQ_endSearchChild(void);
++    // Operate as child device; search for parent device
++void rfu_REQ_startSearchParent(void);
++void rfu_REQ_pollSearchParent(void);
++void rfu_REQ_endSearchParent(void);
++    // Operate as child device; connect to specified parent device
++void rfu_REQ_startConnectParent(u16 pid);
++void rfu_REQ_pollConnectParent(void);
++void rfu_REQ_endConnectParent(void);
++u16 rfu_getConnectParentStatus(u8 *status, u8 *connectSlotNo);
++    // Restore link from child device
++void rfu_REQ_CHILD_startConnectRecovery(u8 bmRecoverySlot);
++void rfu_REQ_CHILD_pollConnectRecovery(void);
++void rfu_REQ_CHILD_endConnectRecovery(void);
++u16 rfu_CHILD_getConnectRecoveryStatus(u8 *status);
++
++// RFU Link Management
++    // Link Monitoring
++u16 rfu_REQBN_watchLink(u16 reqCommandId, u8 *bmLinkLossSlot, u8 *linkLossReason, u8 *parentBmLinkRecoverySlot);
++    // Link Disconnect
++void rfu_REQ_disconnect(u8 bmDisconnectSlot);
++
++// Relation of clock between AGB and RFU
++    // Switch to AGB clock slave
++void rfu_REQ_changeMasterSlave(void);
++    // Acquire either the master or slave clock from the current AGB-RFU
++bool8 rfu_getMasterSlave(void);
++
++// Communication Configuration
++    // MSC Callback Configuration
++void rfu_setMSCCallback(void (*callback)(u16 reqCommandId));
++    // Shared by NI- and UNI-type communications
++        // Clear Communication Status
++void rfu_clearAllSlot(void);
++u16 rfu_clearSlot(u8 connTypeFlag, u8 slotStatusIndex);
++        // Set Receive Buffer
++u16 rfu_setRecvBuffer(u8 connType, u8 slotNo, void *buffer, u32 buffSize);
++
++// Receive/Send Data
++    // UNI-type communication
++        // Set transmission data
++u16 rfu_UNI_setSendData(u8 bmSendSlot, const void *src, u8 size);
++        // Enable transmission data
++void rfu_UNI_readySendData(u8 slotStatusIndex);
++        // Change address or size of transmission data and enable transmission data
++u16 rfu_UNI_changeAndReadySendData(u8 slotStatusIndex, const void *src, u8 size);
++        // Used only by parent device. At the beginning of a MSC Callback that received notification that the data transmission completed, an ACK flag is obtained.
++u16 rfu_UNI_PARENT_getDRAC_ACK(u8 *ackFlag);
++        // Clear the flag that indicates newly arrived reception data
++void rfu_UNI_clearRecvNewDataFlag(u8 slotStatusIndex);
++    // NI-type Communication
++        // Set transmission data
++u16 rfu_NI_setSendData(u8 bmSendSlot, u8 subFrameSize, const void *src, u32 size);
++        // Used only by child device. After establishing connection at the RFU level, configure transmission of child device game identification information in order to authenticate connection
++u16 rfu_NI_CHILD_setSendGameName(u8 slotNo, u8 subFrameSize);
++        // Stop the NI data currently being received
++u16 rfu_NI_stopReceivingData(u8 slotStatusIndex);
++    // Shared by NI- and UNI-type communications
++        // Narrow transmission targets for transmission data.
++u16 rfu_changeSendTarget(u8 connType, u8 slotStatusIndex, u8 bmNewTgtSlot);
++
++    // Functions for sending/receiving data to RFU
++        // Data transmission
++void rfu_REQ_sendData(bool8 clockChangeFlag);
++        // Used only by parent device. Resend previous sent data (packet)
++void rfu_REQ_PARENT_resumeRetransmitAndChange(void);
++        // Read receive data
++void rfu_REQ_recvData(void);
++
++// For Multi-boot
++    // Inherits the information about the link established by the downloader just after the program downloaded with multiboot starts up.
++u16 rfu_MBOOT_CHILD_inheritanceLinkStatus(void);
++
++// For Debug
++    // Obtain address of the SWTI-layer receive buffer
++u8 *rfu_getSTWIRecvBuffer(void);
++    // Obtain RFU state
++void rfu_REQ_RFUStatus(void);
++u16 rfu_getRFUStatus(u8 *rfuState);
++    // Using RFU, generate noise (jamming radio waves) for other RFUs
++void rfu_REQ_noise(void);
++
++// librfu_intr
++void IntrSIO32(void);
++
++// librfu_stwi
++void STWI_init_all(struct RfuIntrStruct *interruptStruct, IntrFunc *interrupt, bool8 copyInterruptToRam);
++void STWI_set_MS_mode(u8 mode);
++void STWI_init_Callback_M(void);
++void STWI_init_Callback_S(void);
++void STWI_set_Callback_M(void *callbackM);
++void STWI_set_Callback_S(void (*callbackS)(u16));
++void STWI_init_timer(IntrFunc *interrupt, s32 timerSelect);
++void AgbRFU_SoftReset(void);
++void STWI_set_Callback_ID(void (*func)(void));
++u16 STWI_read_status(u8 index);
++u16 STWI_poll_CommandEnd(void);
++void STWI_send_DataRxREQ(void);
++void STWI_send_MS_ChangeREQ(void);
++void STWI_send_StopModeREQ(void);
++void STWI_send_SystemStatusREQ(void);
++void STWI_send_GameConfigREQ(const u8 *serial_gname, const u8 *uname);
++void STWI_send_ResetREQ(void);
++void STWI_send_LinkStatusREQ(void);
++void STWI_send_VersionStatusREQ(void);
++void STWI_send_SlotStatusREQ(void);
++void STWI_send_ConfigStatusREQ(void);
++void STWI_send_ResumeRetransmitAndChangeREQ(void);
++void STWI_send_SystemConfigREQ(u16 availSlotFlag, u8 maxMFrame, u8 mcTimer);
++void STWI_send_SC_StartREQ(void);
++void STWI_send_SC_PollingREQ(void);
++void STWI_send_SC_EndREQ(void);
++void STWI_send_SP_StartREQ(void);
++void STWI_send_SP_PollingREQ(void);
++void STWI_send_SP_EndREQ(void);
++void STWI_send_CP_StartREQ(u16 unk1);
++void STWI_send_CP_PollingREQ(void);
++void STWI_send_CP_EndREQ(void);
++void STWI_send_DataTxREQ(const void *in, u8 size);
++void STWI_send_DataTxAndChangeREQ(const void *in, u8 size);
++void STWI_send_DataReadyAndChangeREQ(u8 unk);
++void STWI_send_DisconnectedAndChangeREQ(u8 unk0, u8 unk1);
++void STWI_send_DisconnectREQ(u8 unk);
++void STWI_send_TestModeREQ(u8 unk0, u8 unk1);
++void STWI_send_CPR_StartREQ(u16 unk0, u16 unk1, u8 unk2);
++void STWI_send_CPR_PollingREQ(void);
++void STWI_send_CPR_EndREQ(void);
++
++#endif // GUARD_LIBRFU_H
+diff --git a/include/sloopsvc.h b/include/sloopsvc.h
+new file mode 100644
+index 0000000..0c12579
+--- /dev/null
++++ b/include/sloopsvc.h
+@@ -0,0 +1,14 @@
++#ifndef GUARD_SLOOPSVC_H
++#define GUARD_SLOOPSVC_H
++
++#if REVISION >= 0xA
++
++void svc_WriteSector(u8 sector, u8 *data);
++void svc_ReplaceSector(u8 sector, u8 *data);
++void svc_FinishSave(void);
++u32 svc_BadWordCheck(u8 *str);
++void svc_SetSaveBlock2(struct SaveBlock2 *saveBlock2);
++void svc_SetStarter(u32 species);
++
++#endif
++#endif
+diff --git a/ld_script_switch.txt b/ld_script_switch.txt
+new file mode 100644
+index 0000000..8d57e15
+--- /dev/null
++++ b/ld_script_switch.txt
+@@ -0,0 +1,1265 @@
++ENTRY(Start)
++
++gNumMusicPlayers = 4;
++gMaxLines = 60;
++
++SECTIONS {
++    . = 0x2000000;
++
++    ewram (NOLOAD) :
++    ALIGN(4)
++    {
++        INCLUDE "sym_ewram.ld"
++
++        . = 0x40000;
++    }
++
++    . = 0x3000000;
++
++    iwram (NOLOAD) :
++    ALIGN(4)
++    {
++        /* .bss starts at 0x3000000 */
++        INCLUDE "sym_bss.ld"
++        *(.bss);
++
++        /* .bss.code starts at 0x3000F60 */
++        src/libs/m4a.o(.bss.code);
++
++        /* COMMON starts at 0x3001760 */
++        INCLUDE "sym_common.ld"
++        *libc.a:sbrkr.o(COMMON);
++        *(COMMON);
++        end = .;
++        . = 0x8000;
++    }
++
++    . = 0x8000000;
++
++    .text :
++    ALIGN(4)
++    {
++        src/crt0.o(.text);
++        src/main.o(.text);
++        src/sprite.o(.text);
++        src/text.o(.text);
++        src/string_util.o(.text);
++        src/link.o(.text);
++        src/rtc.o(.text);
++        src/main_menu.o(.text);
++        src/battle_controllers.o(.text);
++        src/decompress.o(.text);
++        src/battle_bg.o(.text);
++        src/battle_main.o(.text);
++        src/battle_util.o(.text);
++        src/battle_script_commands.o(.text);
++        src/battle_controller_player.o(.text);
++        src/battle_gfx_sfx_util.o(.text);
++        src/battle_controller_opponent.o(.text);
++        src/battle_ai_switch_items.o(.text);
++        src/battle_controller_link_opponent.o(.text);
++        src/pokemon_1.o(.text);
++        src/calculate_base_damage.o(.text);
++        src/pokemon_2.o(.text);
++        src/pokemon_item_effect.o(.text);
++        src/pokemon_3.o(.text);
++        src/de_rom_8040FE0.o(.text);
++        src/trig.o(.text);
++        src/random.o(.text);
++        src/util.o(.text);
++        src/blend_palette.o(.text);
++        src/daycare.o(.text);
++        src/egg_hatch.o(.text);
++        src/battle_interface.o(.text);
++        src/smokescreen.o(.text);
++        src/pokeball.o(.text);
++        src/load_save.o(.text);
++        src/trade.o(.text);
++        src/berry_blender.o(.text);
++        src/play_time.o(.text);
++        src/new_game.o(.text);
++        src/overworld.o(.text);
++        src/fieldmap.o(.text);
++        src/metatile_behavior.o(.text);
++        src/field_camera.o(.text);
++        src/field_door.o(.text);
++        src/field_player_avatar.o(.text);
++        src/event_object_movement.o(.text);
++        src/field_message_box.o(.text);
++        src/event_object_lock.o(.text);
++        src/text_window.o(.text);
++        src/script.o(.text);
++        src/scrcmd.o(.text);
++        src/field_control_avatar.o(.text);
++        src/event_data.o(.text);
++        src/coord_event_weather.o(.text);
++        src/field_tasks.o(.text);
++        src/clock.o(.text);
++        src/reset_rtc_screen.o(.text);
++        src/party_menu.o(.text);
++        src/start_menu.o(.text);
++        src/debug/start_menu_debug.o(.text);
++        src/menu.o(.text);
++        src/tileset_anim.o(.text);
++        src/palette.o(.text);
++        src/sound.o(.text);
++        src/battle_anim.o(.text);
++        src/rom_8077ABC.o(.text);
++        src/task.o(.text);
++        src/reshow_battle_screen.o(.text);
++        src/battle_anim_status_effects.o(.text);
++        src/title_screen.o(.text);
++        src/field_weather.o(.text);
++        src/field_weather_effects.o(.text);
++        src/field_fadetransition.o(.text);
++        src/field_screen_effect.o(.text);
++        src/battle_setup.o(.text);
++        src/cable_club.o(.text);
++        src/debug/tomomichi_debug_menu.o(.text);
++        src/debug/nohara_debug_menu.o(.text);
++        src/debug/mori_debug_menu.o(.text);
++        src/debug/taya_debug_window.o(.text);
++        src/trainer_see.o(.text);
++        src/wild_encounter.o(.text);
++        src/field_effect.o(.text);
++        src/scanline_effect.o(.text);
++        src/pokemon_menu.o(.text);
++        src/option_menu.o(.text);
++        src/pokedex.o(.text);
++        src/trainer_card.o(.text);
++        src/save_menu_util.o(.text);
++        src/battle_party_menu.o(.text);
++        src/unk_text_8095904.o(.text);
++        src/pokemon_storage_system.o(.text);
++        src/pokemon_storage_system_2.o(.text);
++        src/pokemon_storage_system_3.o(.text);
++        src/pokemon_storage_system_4.o(.text);
++        src/pokemon_icon.o(.text);
++        src/pokemon_summary_screen.o(.text);
++        src/script_movement.o(.text);
++        src/fldeff_cut.o(.text);
++        src/debug/kagaya_debug_menu.o(.text);
++        src/mail_data.o(.text);
++        src/map_name_popup.o(.text);
++        src/item_menu.o(.text);
++        src/battle_anim_mon_movement.o(.text);
++        src/item.o(.text);
++        src/debug/matsuda_debug_menu.o(.text);
++        src/debug/crash.o(.text);
++        src/contest.o(.text);
++        src/contest_2.o(.text);
++        src/shop.o(.text);
++        src/fldeff_escalator.o(.text);
++        src/berry.o(.text);
++        src/debug/watanabe_debug_menu.o(.text);
++        src/script_menu.o(.text);
++        src/naming_screen.o(.text);
++        src/money.o(.text);
++        src/contest_effect.o(.text);
++        src/record_mixing.o(.text);
++        src/debug/sound_check_menu.o(.text);
++        src/secret_base.o(.text);
++        src/tv.o(.text);
++        src/contest_link_util.o(.text);
++        src/contest_util.o(.text);
++        src/field_poison.o(.text);
++        src/pokemon_size_record.o(.text);
++        src/pc_screen_effect.o(.text);
++        src/fldeff_secretpower.o(.text);
++        src/fldeff_secret_base_pc.o(.text);
++        src/fldeff_decoration.o(.text);
++        src/fldeff_poison.o(.text);
++        src/fldeff_berrytree.o(.text);
++        src/fldeff_recordmixing.o(.text);
++        src/field_special_scene.o(.text);
++        src/rotating_gate.o(.text);
++        src/safari_zone.o(.text);
++        src/contest_link.o(.text);
++        src/item_use.o(.text);
++        src/battle/anim/powder.o(.text);
++        src/battle/anim/orbs.o(.text);
++        src/battle/anim/seed.o(.text);
++        src/battle/anim/orbit.o(.text);
++        src/battle/anim/leaf.o(.text);
++        src/battle/anim/tendrils.o(.text);
++        src/battle/anim/silhouette.o(.text);
++        src/battle/anim/copy_orb.o(.text);
++        src/battle/anim/roots.o(.text);
++        src/battle/anim/osmose.o(.text);
++        src/battle/anim/hop.o(.text);
++        src/battle/anim/heal.o(.text);
++        src/battle/anim/hop_2.o(.text);
++        src/battle/anim/switch.o(.text);
++        src/battle/anim/flying_path.o(.text);
++        src/battle/anim/flying_petals.o(.text);
++        src/battle/anim/shimmer.o(.text);
++        src/battle/anim/homing.o(.text);
++        src/battle/anim/whip.o(.text);
++        src/battle/anim/unused_1.o(.text);
++        src/battle/anim/slice.o(.text);
++        src/battle/anim/unused_2.o(.text);
++        src/battle/anim/shield.o(.text);
++        src/battle/anim/bottle.o(.text);
++        src/battle/anim/glitter.o(.text);
++        src/battle/anim/unused_3.o(.text);
++        src/battle/anim/sleep.o(.text);
++        src/battle/anim/scan.o(.text);
++        src/battle/anim/lunge.o(.text);
++        src/battle/anim/slash.o(.text);
++        src/battle/anim/brace.o(.text);
++        src/battle/anim/cube.o(.text);
++        src/battle/anim/tile.o(.text);
++        src/battle/anim/moon.o(.text);
++        src/battle/anim/twinkle.o(.text);
++        src/battle/anim/flash.o(.text);
++        src/battle/anim/strike.o(.text);
++        src/battle/anim/evasion.o(.text);
++        src/battle/anim/fang.o(.text);
++        src/battle/anim/musical.o(.text);
++        src/battle/anim/thought.o(.text);
++        src/battle/anim/finger.o(.text);
++        src/battle/anim/unused_5.o(.text);
++        src/battle/anim/unused_6.o(.text);
++        src/battle/anim/unused_7.o(.text);
++        src/battle/anim/unused_8.o(.text);
++        src/battle/anim/withdraw.o(.text);
++        src/battle/anim/alert.o(.text);
++        src/battle/anim/sword.o(.text);
++        src/battle/anim/sonic.o(.text);
++        src/battle/anim/unused_9.o(.text);
++        src/battle/anim/money.o(.text);
++        src/battle/anim/bullet.o(.text);
++        src/battle/anim/cyclone.o(.text);
++        src/battle/anim/grip.o(.text);
++        src/battle/anim/guillotine.o(.text);
++        src/battle/anim/shadow_enlarge.o(.text);
++        src/battle/anim/shadow_minimize.o(.text);
++        src/battle/anim/splash.o(.text);
++        src/battle/anim/grow.o(.text);
++        src/battle/anim/breath.o(.text);
++        src/battle/anim/anger.o(.text);
++        src/battle/anim/thrashing.o(.text);
++        src/battle/anim/draw.o(.text);
++        src/battle/anim/ring.o(.text);
++        src/battle/anim/espeed.o(.text);
++        src/battle/anim/heal_bell.o(.text);
++        src/battle/anim/heart_1.o(.text);
++        src/battle/anim/curtain.o(.text);
++        src/battle/anim/startle.o(.text);
++        src/battle/anim/blow_kiss.o(.text);
++        src/battle/anim/kiss_fountain.o(.text);
++        src/battle/anim/flying_hearts.o(.text);
++        src/battle/anim/love_bg.o(.text);
++        src/battle/anim/scary_face.o(.text);
++        src/battle/anim/hidden_power_orbit.o(.text);
++        src/battle/anim/spit.o(.text);
++        src/battle/anim/perceive.o(.text);
++        src/battle/anim/angel.o(.text);
++        src/battle/anim/angel_kiss.o(.text);
++        src/battle/anim/devil.o(.text);
++        src/battle/anim/swipe.o(.text);
++        src/battle/anim/struggle.o(.text);
++        src/battle/anim/uproar.o(.text);
++        src/battle/anim/noise.o(.text);
++        src/battle/anim/note_spin.o(.text);
++        src/battle/anim/guard.o(.text);
++        src/battle/anim/fury_cutter_count.o(.text);
++        src/battle/anim/rain.o(.text);
++        src/battle/anim/bubble.o(.text);
++        src/battle/anim/aurora.o(.text);
++        src/battle/anim/energy_wave.o(.text);
++        src/battle/anim/water.o(.text);
++        src/battle/anim/fire.o(.text);
++        src/battle/anim/sunlight.o(.text);
++        src/battle/anim/fire_2.o(.text);
++        src/battle/anim/wisp_orb.o(.text);
++        src/battle/anim/wisp_fire.o(.text);
++        src/battle/anim/thunder.o(.text);
++        src/battle/anim/beta_beat_up.o(.text);
++        src/battle/anim/shock.o(.text);
++        src/battle/anim/current.o(.text);
++        src/battle/anim/ice.o(.text);
++        src/battle/anim/fight.o(.text);
++        src/battle/anim/poison.o(.text);
++        src/battle/anim/flying.o(.text);
++        src/battle/anim/psychic.o(.text);
++        src/battle/anim/bug.o(.text);
++        src/battle/anim/rock.o(.text);
++        src/battle/anim/ghost.o(.text);
++        src/battle/anim/dragon.o(.text);
++        src/battle/anim/dark.o(.text);
++        src/battle/anim/ground.o(.text);
++        src/battle/anim/normal.o(.text);
++        src/battle/anim/battle_intro.o(.text);
++        src/bike.o(.text);
++        src/easy_chat_1.o(.text);
++        src/easy_chat_2.o(.text);
++        src/pokenav_before.o(.text);
++        src/pokenav.o(.text);
++        src/trainers_eye.o(.text);
++        src/mon_markings.o(.text);
++        src/mauville_man.o(.text);
++        src/mail.o(.text);
++        src/menu_helpers.o(.text);
++        src/script_pokemon_util_80F99CC.o(.text);
++        src/dewford_trend.o(.text);
++        src/heal_location.o(.text);
++        src/region_map.o(.text);
++        src/image_processing_effects.o(.text);
++        src/decoration.o(.text);
++        src/slot_machine.o(.text);
++        src/contest_painting.o(.text);
++        src/battle_ai_script_commands.o(.text);
++        src/trader.o(.text);
++        src/starter_choose.o(.text);
++        src/wallclock.o(.text);
++        src/rom6.o(.text);
++        src/pokeblock.o(.text);
++        src/fldeff_flash.o(.text);
++        src/post_battle_event_funcs.o(.text);
++        src/time_events.o(.text);
++        src/birch_pc.o(.text);
++        src/hof_pc.o(.text);
++        src/field_specials.o(.text);
++        src/battle_records.o(.text);
++        src/pokedex_area_screen.o(.text);
++        src/evolution_scene.o(.text);
++        src/roulette.o(.text);
++        src/roulette_gfx.o(.text);
++        src/pokedex_cry_screen.o(.text);
++        src/coins.o(.text);
++        src/landmark.o(.text);
++        src/fldeff_strength.o(.text);
++        src/battle_transition.o(.text);
++        src/battle_controller_link_partner.o(.text);
++        src/battle_message.o(.text);
++        src/choose_party.o(.text);
++        src/cable_car.o(.text);
++        src/roulette_util.o(.text);
++        src/cable_car_util.o(.text);
++        src/unused_8124F94.o(.text);
++        src/save.o(.text);
++        src/mystery_event_script.o(.text);
++        src/debug/ereader_debug_menu.o(.text);
++        src/field_effect_helpers.o(.text);
++        src/contest_ai.o(.text);
++        src/unused_81258BC.o(.text);
++        src/battle/anim/sfx.o(.text);
++        src/battle_controller_safari.o(.text);
++        src/fldeff_sweetscent.o(.text);
++        src/battle_anim_effects_3.o(.text);
++        src/move_tutor_menu.o(.text);
++        src/fldeff_softboiled.o(.text);
++        src/decoration_inventory.o(.text);
++        src/roamer.o(.text);
++        src/battle_tower.o(.text);
++        src/use_pokeblock.o(.text);
++        src/battle_controller_wally.o(.text);
++        src/player_pc.o(.text);
++        src/intro.o(.text);
++        src/field_region_map.o(.text);
++        src/battle_anim_special.o(.text);
++        src/hall_of_fame.o(.text);
++        src/credits.o(.text);
++        src/lottery_corner.o(.text);
++        src/diploma.o(.text);
++        src/berry_tag_screen.o(.text);
++        src/mystery_event_menu.o(.text);
++        src/save_failed_screen.o(.text);
++        src/braille_puzzles.o(.text);
++        src/pokeblock_feed.o(.text);
++        src/clear_save_data_menu.o(.text);
++        src/debug/nakamura_debug_menu.o(.text);
++        src/intro_credits_graphics.o(.text);
++        src/evolution_graphics.o(.text);
++        src/bard_music.o(.text);
++        src/fldeff_teleport.o(.text);
++        src/debug/unknown_debug_menu.o(.text);
++        src/name_string_util.o(.text);
++        src/menu_cursor.o(.text);
++        src/sloopsvc.o(.text);
++    } =0
++
++    script_data :
++    ALIGN(4)
++    {
++        data/event_scripts.o(script_data);
++        data/battle_anim_scripts.o(script_data);
++        data/battle_scripts_1.o(script_data);
++        data/field_effect_scripts.o(script_data);
++        data/battle_scripts_2.o(script_data);
++        data/battle_ai_scripts.o(script_data);
++        data/contest_ai_scripts.o(script_data);
++        data/mystery_event_script_cmd_table.o(script_data);
++    } =0
++
++    /* The FireRed wrapper patches Sio32IDMain and IntrSIO32 at the cartridge's own addresses. */
++    sloop_rfu SLOOP_RFU_ADDR :
++    ALIGN(4)
++    {
++        src/librfu_sio32id.o(.text);
++        src/librfu_intr.o(.text);
++    } =0
++
++    lib_text :
++    ALIGN(4)
++    {
++        src/libs/libgcnmultiboot.o(.text);
++        src/libs/m4a_1.o(.text);
++        src/libs/m4a.o(.text);
++        src/libs/agb_flash.o(.text);
++        src/libs/agb_flash_1m.o(.text);
++        src/libs/agb_flash_mx.o(.text);
++        src/libs/siirtc.o(.text);
++        src/libs/libagbsyscall.o(.text);
++        *libgcc.a:*_call_via_rX*.o(.text);
++        *libgcc.a:*_divsi3*.o(.text);
++        *libgcc.a:*_dvmd_tls*.o(.text);
++        *libgcc.a:*_fixunsdfsi*.o(.text);
++        *libgcc.a:*_fixunssfsi*.o(.text);
++        *libgcc.a:*_modsi3*.o(.text);
++        *libgcc.a:*_muldi3*.o(.text);
++        *libgcc.a:*_udivdi3*.o(.text);
++        *libgcc.a:*_udivsi3*.o(.text);
++        *libgcc.a:*_umodsi3*.o(.text);
++        *libgcc.a:*dp-bit*.o(.text);
++        *libgcc.a:*fp-bit*.o(.text);
++        *libgcc.a:*_lshrdi3*.o(.text);
++        *libgcc.a:*_negdi2*.o(.text);
++        *libgcc.a:*_arm_addsubdf3.o*(.text);
++        *libgcc.a:*_arm_addsubsf3.o*(.text);
++        *libgcc.a:*_arm_cmpsf2.o*(.text);
++        *libgcc.a:*_arm_fixsfsi.o*(.text);
++        *libgcc.a:*_arm_muldivdf3.o*(.text);
++        *libgcc.a:*_arm_muldivsf3.o*(.text);
++        *libgcc.a:*_arm_truncdfsf2.o*(.text);
++        *libgcc.a:*_clzdi2.o*(.text);
++        *libgcc.a:*_clzsi2.o*(.text);
++        *libc.a:*memcpy*.o(.text);
++        *libc.a:*memset*.o(.text);
++        *libc.a:*strcmp*.o(.text);
++        *libc.a:*vfprintf*.o(.text);
++        *libc.a:*vsprintf*.o(.text);
++        *libc.a:*fvwrite*.o(.text);
++        *libc.a:*locale*.o(.text);
++        *libc.a:*findfp*.o(.text);
++        *libc.a:*fflush*.o(.text);
++        *libc.a:*wsetup*.o(.text);
++        *libc.a:*mbtowc_r*.o(.text);
++        *libc.a:*s_isinf*.o(.text);
++        *libc.a:*s_isnan*.o(.text);
++        *libc.a:*memchr*.o(.text);
++        *libc.a:*strlen*.o(.text);
++        *libc.a:*dtoa*.o(.text);
++        *libc.a:*memmove*.o(.text);
++        *libc.a:*stdio*.o(.text);
++        *libc.a:*mprec*.o(.text);
++        *libc.a:*mallocr*.o(.text);
++        *libc.a:*fwalk*.o(.text);
++        *libc.a:*freer*.o(.text);
++        *libc.a:*makebuf*.o(.text);
++        *libc.a:*readr*.o(.text);
++        *libc.a:*writer*.o(.text);
++        *libc.a:*lseekr*.o(.text);
++        *libc.a:*closer*.o(.text);
++        *libc.a:*callocr*.o(.text);
++        *libc.a:*sbrkr*.o(.text);
++        *libc.a:*mlock*.o(.text);
++        *libc.a:*fstatr*.o(.text);
++        *libc.a:*libcfunc*.o(.text);
++        *libc.a:*syscalls*.o(.text);
++        *libc.a:*errno*.o(.text);
++        src/libs/libisagbprn.o(.text);
++    } =0
++
++    .rodata :
++    ALIGN(4)
++    {
++        src/main.o(.rodata);
++        src/librfu_sio32id.o(.rodata);
++        src/librfu_intr.o(.rodata);
++        src/sprite.o(.rodata);
++        . += 0x8; /* Why the gap? */
++        src/text.o(.rodata);
++        src/string_util.o(.rodata);
++        src/link.o(.rodata);
++        src/rtc.o(.rodata);
++        src/main_menu.o(.rodata);
++		src/battle_controllers.o(.rodata);
++        data/mon_attrs.o(.rodata);
++        src/battle/battle_1.o(.rodata);
++        src/battle_bg.o(.rodata);
++        data/btl_attrs.o(.rodata);
++        src/battle_script_commands.o(.rodata);
++        src/battle_controller_player.o(.rodata);
++        data/smokescreen.o(.rodata); /* why is smokescreen rodata way up here and not in the correct location? */
++        data/battle_7.o(.rodata);
++        src/battle_controller_opponent.o(.rodata);
++        src/battle_ai_switch_items.o(.rodata);
++        src/battle_controller_link_opponent.o(.rodata);
++        src/data/battle_moves.o(.rodata);
++		src/battle_main.o(.rodata);
++        src/battle_util.o(.rodata);
++        src/pokemon_1.o(.rodata);
++        src/pokemon_1.o(.data); /* gEvolutionTable needs to be non-const to match */
++        src/calculate_base_damage.o(.rodata);
++        src/pokemon_2.o(.rodata);
++        src/pokemon_item_effect.o(.rodata);
++        src/pokemon_3.o(.rodata);
++        . = ALIGN(4);
++        src/trig.o(.rodata);
++        src/util.o(.rodata);
++        src/daycare.o(.rodata);
++        src/egg_hatch.o(.rodata);
++        src/battle_gfx_sfx_util.o(.rodata);
++        src/battle_interface.o(.rodata);
++        src/pokeball.o(.rodata);
++        src/trade.o(.rodata);
++        src/berry_blender.o(.rodata);
++        src/new_game.o(.rodata);
++        src/overworld.o(.rodata);
++        data/tilesets.o(.rodata);
++        data/maps.o(.rodata);
++        src/fieldmap.o(.rodata);
++        src/metatile_behavior.o(.rodata);
++        src/field_door.o(.rodata);
++        src/field_player_avatar.o(.rodata);
++        src/event_object_movement.o(.rodata);
++        src/text_window.o(.rodata);
++        src/script.o(.rodata);
++        src/scrcmd.o(.rodata);
++        src/field_control_avatar.o(.rodata);
++        src/coord_event_weather.o(.rodata);
++        src/field_tasks.o(.rodata);
++        src/reset_rtc_screen.o(.rodata);
++        src/party_menu.o(.rodata);
++        src/start_menu.o(.rodata);
++        src/debug/start_menu_debug.o(.data);
++        src/debug/start_menu_debug.o(.rodata);
++        src/menu.o(.rodata);
++        src/tileset_anim.o(.rodata);
++        src/palette.o(.rodata);
++        src/sound.o(.rodata);
++        src/battle_anim.o(.rodata);
++        src/rom_8077ABC.o(.rodata);
++        data/map_events.o(.rodata);
++        data/unused_orb.o(.rodata); /* these files are clearly the rodata for latter part of rom_8077ABC, but the linker linked map_events before these objects for some reason. perhaps it was compiling and linking 2 folders at the same time? */
++        data/gray_sun.o(.rodata);
++        data/sparkle.o(.rodata);
++        data/unused_paw.o(.rodata);
++        data/unused_hit.o(.rodata);
++        data/unused_orb2.o(.rodata);
++        src/task.o(.rodata);
++        src/reshow_battle_screen.o(.rodata);
++        src/battle_anim_status_effects.o(.rodata);
++        src/title_screen.o(.rodata);
++        src/field_weather.o(.rodata);
++        src/field_weather_effects.o(.rodata);
++        src/field_fadetransition.o(.rodata);
++        src/field_screen_effect.o(.rodata);
++        src/battle_setup.o(.rodata);
++        src/cable_club.o(.rodata);
++        src/debug/tomomichi_debug_menu.o(.rodata);
++        src/debug/nohara_debug_menu.o(.rodata);
++        src/debug/mori_debug_menu.o(.rodata);
++        src/debug/taya_debug_window.o(.rodata);
++        src/trainer_see.o(.rodata);
++        src/wild_encounter.o(.rodata);
++        src/field_effect.o(.rodata);
++        src/scanline_effect.o(.rodata);
++        src/pokemon_menu.o(.rodata);
++        src/option_menu.o(.rodata);
++        src/pokedex.o(.rodata);
++        src/trainer_card.o(.rodata);
++        src/battle_party_menu.o(.rodata);
++        src/pokemon_storage_system.o(.rodata);
++        src/pokemon_storage_system_2.o(.rodata);
++        src/pokemon_storage_system_3.o(.rodata);
++        src/pokemon_storage_system_4.o(.rodata);
++        data/pokemon_storage_system.o(.rodata);
++        src/pokemon_icon.o(.rodata);
++        src/pokemon_summary_screen.o(.rodata);
++        src/fldeff_cut.o(.rodata);
++        src/debug/kagaya_debug_menu.o(.rodata);
++        src/item_menu.o(.rodata);
++        src/battle_anim_mon_movement.o(.rodata);
++        src/item.o(.rodata);
++        src/debug/matsuda_debug_menu.o(.rodata);
++		src/contest.o(.rodata);
++        src/contest_2.o(.rodata);
++        src/shop.o(.rodata);
++        src/fldeff_escalator.o(.rodata);
++        src/berry.o(.rodata);
++        src/debug/watanabe_debug_menu.o(.rodata);
++        src/debug/watanabe_debug_menu.o(.data);
++        src/script_menu.o(.rodata);
++        src/naming_screen.o(.rodata);
++        src/money.o(.rodata);
++        src/contest_effect.o(.rodata);
++        src/record_mixing.o(.data);
++        src/record_mixing.o(.rodata);
++        src/debug/sound_check_menu.o(.rodata);
++        src/secret_base.o(.rodata);
++        src/tv.o(.rodata);
++        src/contest_link_util.o(.rodata);
++        src/contest_util.o(.rodata);
++        src/pokemon_size_record.o(.rodata);
++        src/pc_screen_effect.o(.rodata);
++        src/pc_screen_effect.o(.data);
++        src/fldeff_secretpower.o(.rodata);
++        src/fldeff_secret_base_pc.o(.rodata);
++        src/fldeff_decoration.o(.rodata);
++        src/fldeff_recordmixing.o(.rodata);
++        src/field_special_scene.o(.rodata);
++        src/rotating_gate.o(.rodata);
++        src/contest_link.o(.rodata);
++        src/item_use.o(.rodata);
++        src/battle/anim/powder.o(.rodata);
++        src/battle/anim/orbs.o(.rodata);
++        src/battle/anim/seed.o(.rodata);
++        src/battle/anim/orbit.o(.rodata);
++        src/battle/anim/leaf.o(.rodata);
++        src/battle/anim/tendrils.o(.rodata);
++        src/battle/anim/copy_orb.o(.rodata);
++        src/battle/anim/roots.o(.rodata);
++        src/battle/anim/osmose.o(.rodata);
++        src/battle/anim/hop.o(.rodata);
++        src/battle/anim/heal.o(.rodata);
++        src/battle/anim/hop_2.o(.rodata);
++        src/battle/anim/switch.o(.rodata);
++        src/battle/anim/flying_path.o(.rodata);
++        src/battle/anim/flying_petals.o(.rodata);
++        src/battle/anim/shimmer.o(.rodata);
++        src/battle/anim/homing.o(.rodata);
++        src/battle/anim/whip.o(.rodata);
++        src/battle/anim/unused_1.o(.rodata);
++        src/battle/anim/slice.o(.rodata);
++        src/battle/anim/unused_2.o(.rodata);
++        src/battle/anim/shield.o(.rodata);
++        src/battle/anim/bottle.o(.rodata);
++        src/battle/anim/glitter.o(.rodata);
++        src/battle/anim/unused_3.o(.rodata);
++        src/battle/anim/sleep.o(.rodata);
++        src/battle/anim/scan.o(.rodata);
++        src/battle/anim/lunge.o(.rodata);
++        src/battle/anim/slash.o(.rodata);
++        src/battle/anim/brace.o(.rodata);
++        src/battle/anim/cube.o(.rodata);
++        src/battle/anim/tile.o(.rodata);
++        src/battle/anim/moon.o(.rodata);
++        src/battle/anim/twinkle.o(.rodata);
++        src/battle/anim/strike.o(.rodata);
++        src/battle/anim/fang.o(.rodata);
++        src/battle/anim/musical.o(.rodata);
++        src/battle/anim/thought.o(.rodata);
++        src/battle/anim/finger.o(.rodata);
++        src/battle/anim/unused_5.o(.rodata);
++        src/battle/anim/unused_6.o(.rodata);
++        src/battle/anim/unused_7.o(.rodata);
++        src/battle/anim/unused_8.o(.rodata);
++        src/battle/anim/alert.o(.rodata);
++        src/battle/anim/sword.o(.rodata);
++        src/battle/anim/sonic.o(.rodata);
++        src/battle/anim/egg.o(.rodata);
++        src/battle/anim/unused_9.o(.rodata);
++        src/battle/anim/money.o(.rodata);
++        src/battle/anim/bullet.o(.rodata);
++        src/battle/anim/cyclone.o(.rodata);
++        src/battle/anim/grip.o(.rodata);
++        src/battle/anim/guillotine.o(.rodata);
++        src/battle/anim/shadow_minimize.o(.rodata);
++        src/battle/anim/splash.o(.rodata);
++        src/battle/anim/grow.o(.rodata);
++        src/battle/anim/breath.o(.rodata);
++        src/battle/anim/anger.o(.rodata);
++        src/battle/anim/thrashing.o(.rodata);
++        src/battle/anim/draw.o(.rodata);
++        src/battle/anim/ring.o(.rodata);
++        src/battle/anim/espeed.o(.rodata);
++        src/battle/anim/heal_bell.o(.rodata);
++        src/battle/anim/heart_1.o(.rodata);
++        src/battle/anim/startle.o(.rodata);
++        src/battle/anim/blow_kiss.o(.rodata);
++        src/battle/anim/kiss_fountain.o(.rodata);
++        src/battle/anim/flying_hearts.o(.rodata);
++        src/battle/anim/love_bg.o(.rodata);
++        src/battle/anim/scary_face.o(.rodata);
++        src/battle/anim/hidden_power_orbit.o(.rodata);
++        src/battle/anim/spit.o(.rodata);
++        src/battle/anim/perceive.o(.rodata);
++        src/battle/anim/angel.o(.rodata);
++        src/battle/anim/angel_kiss.o(.rodata);
++        src/battle/anim/devil.o(.rodata);
++        src/battle/anim/swipe.o(.rodata);
++        src/battle/anim/struggle.o(.rodata);
++        src/battle/anim/uproar.o(.rodata);
++        src/battle/anim/noise.o(.rodata);
++        src/battle/anim/note_spin.o(.rodata);
++        src/battle/anim/guard.o(.rodata);
++        src/battle/anim/rain.o(.rodata);
++        src/battle/anim/bubble.o(.rodata);
++        src/battle/anim/aurora.o(.rodata);
++        src/battle/anim/energy_wave.o(.rodata);
++        src/battle/anim/water.o(.rodata);
++        src/battle/anim/fire.o(.rodata);
++        src/battle/anim/sunlight.o(.rodata);
++        src/battle/anim/fire_2.o(.rodata);
++        src/battle/anim/wisp_orb.o(.rodata);
++        src/battle/anim/wisp_fire.o(.rodata);
++        src/battle/anim/thunder.o(.rodata);
++        src/battle/anim/beta_beat_up.o(.rodata);
++        src/battle/anim/shock.o(.rodata);
++        src/battle/anim/current.o(.rodata);
++        src/battle/anim/ice.o(.rodata);
++        src/battle/anim/fight.o(.rodata);
++        src/battle/anim/poison.o(.rodata);
++        src/battle/anim/flying.o(.rodata);
++        src/battle/anim/psychic.o(.rodata);
++        src/battle/anim/bug.o(.rodata);
++        src/battle/anim/rock.o(.rodata);
++        src/battle/anim/ghost.o(.rodata);
++        src/battle/anim/dragon.o(.rodata);
++        src/battle/anim/dark.o(.rodata);
++        src/battle/anim/ground.o(.rodata);
++        src/battle/anim/normal.o(.rodata);
++        src/battle/anim/battle_intro.o(.rodata);
++        src/bike.o(.rodata);
++        src/easy_chat_1.o(.rodata);
++        src/easy_chat_2.o(.rodata);
++        src/easy_chat_2.o(.data);
++        src/pokenav_before.o(.rodata);
++        src/pokenav.o(.rodata);
++        src/trainers_eye.o(.rodata);
++        src/mon_markings.o(.rodata);
++        src/mauville_man.o(.rodata);
++        src/mail.o(.rodata);
++        src/menu_helpers.o(.rodata);
++        src/script_pokemon_util_80F99CC.o(.rodata);
++        src/heal_location.o(.rodata);
++        src/region_map.o(.rodata);
++        src/image_processing_effects.o(.rodata);
++        src/decoration.o(.rodata);
++        src/slot_machine.o(.rodata);
++        src/contest_painting.o(.rodata);
++        src/battle_ai_script_commands.o(.rodata);
++        src/trader.o(.rodata);
++        src/starter_choose.o(.rodata);
++        src/wallclock.o(.rodata);
++        src/pokeblock.o(.rodata);
++        src/fldeff_flash.o(.rodata);
++        src/time_events.o(.rodata);
++        src/field_specials.o(.rodata);
++        src/battle_records.o(.rodata);
++        src/pokedex_area_screen.o(.rodata);
++        src/evolution_scene.o(.rodata);
++        src/roulette.o(.rodata);
++        src/roulette_gfx.o(.rodata);
++        src/pokedex_cry_screen.o(.rodata);
++        src/pokedex_cry_screen.o(.data);
++        src/landmark.o(.rodata);
++        src/battle_transition.o(.rodata);
++        src/battle_controller_link_partner.o(.rodata);
++        src/battle_message.o(.rodata);
++        src/choose_party.o(.rodata);
++        src/cable_car.o(.rodata);
++        src/save.o(.rodata);
++        src/debug/ereader_debug_menu.o(.rodata);
++        src/field_effect_helpers.o(.rodata);
++        src/contest_ai.o(.rodata);
++        src/battle_controller_safari.o(.rodata);
++        src/battle_anim_effects_3.o(.rodata);
++        src/move_tutor_menu.o(.rodata);
++        src/decoration_inventory.o(.rodata);
++        src/roamer.o(.rodata);
++        src/battle_tower.o(.rodata);
++        src/use_pokeblock.o(.rodata);
++        src/battle_controller_wally.o(.rodata);
++        src/player_pc.o(.rodata);
++        src/intro.o(.rodata);
++        src/field_region_map.o(.rodata);
++        src/battle_anim_special.o(.rodata);
++        src/hall_of_fame.o(.rodata);
++        src/credits.o(.rodata);
++        src/lottery_corner.o(.rodata);
++        src/diploma.o(.rodata);
++        src/strings.o(.rodata);
++        src/berry_tag_screen.o(.rodata);
++        src/mystery_event_menu.o(.rodata);
++        src/save_failed_screen.o(.rodata);
++        src/braille_puzzles.o(.rodata);
++        src/pokeblock_feed.o(.rodata);
++        src/debug/nakamura_debug_menu.o(.rodata);
++        src/intro_credits_graphics.o(.rodata);
++        src/evolution_graphics.o(.rodata);
++        src/bard_music.o(.rodata);
++        src/debug/unknown_debug_menu.o(.rodata);
++        data/strings2.o(.rodata);
++        src/menu_cursor.o(.rodata);
++        src/mystery_event_msg.o(.rodata);
++        data/debug_mystery_event_scripts.o(.rodata);
++        src/libs/m4a_tables.o(.rodata);
++        data/sound_data.o(.rodata);
++    } =0
++
++    song_data :
++    ALIGN(4)
++    {
++        sound/songs/midi/mus_dummy.o(.rodata);
++        sound/songs/midi/se_use_item.o(.rodata);
++        sound/songs/midi/se_pc_login.o(.rodata);
++        sound/songs/midi/se_pc_off.o(.rodata);
++        sound/songs/midi/se_pc_on.o(.rodata);
++        sound/songs/midi/se_select.o(.rodata);
++        sound/songs/midi/se_win_open.o(.rodata);
++        sound/songs/midi/se_wall_hit.o(.rodata);
++        sound/songs/midi/se_door.o(.rodata);
++        sound/songs/midi/se_exit.o(.rodata);
++        sound/songs/midi/se_ledge.o(.rodata);
++        sound/songs/midi/se_bike_bell.o(.rodata);
++        sound/songs/midi/se_not_effective.o(.rodata);
++        sound/songs/midi/se_effective.o(.rodata);
++        sound/songs/midi/se_super_effective.o(.rodata);
++        sound/songs/midi/se_ball_open.o(.rodata);
++        sound/songs/midi/se_faint.o(.rodata);
++        sound/songs/midi/se_flee.o(.rodata);
++        sound/songs/midi/se_sliding_door.o(.rodata);
++        sound/songs/midi/se_ship.o(.rodata);
++        sound/songs/midi/se_bang.o(.rodata);
++        sound/songs/midi/se_pin.o(.rodata);
++        sound/songs/midi/se_boo.o(.rodata);
++        sound/songs/midi/se_ball.o(.rodata);
++        sound/songs/midi/se_contest_place.o(.rodata);
++        sound/songs/midi/se_a.o(.rodata);
++        sound/songs/midi/se_i.o(.rodata);
++        sound/songs/midi/se_u.o(.rodata);
++        sound/songs/midi/se_e.o(.rodata);
++        sound/songs/midi/se_o.o(.rodata);
++        sound/songs/midi/se_n.o(.rodata);
++        sound/songs/midi/se_success.o(.rodata);
++        sound/songs/midi/se_failure.o(.rodata);
++        sound/songs/midi/se_exp.o(.rodata);
++        sound/songs/midi/se_bike_hop.o(.rodata);
++        sound/songs/midi/se_switch.o(.rodata);
++        sound/songs/midi/se_click.o(.rodata);
++        sound/songs/midi/se_fu_zaku.o(.rodata);
++        sound/songs/midi/se_contest_condition_lose.o(.rodata);
++        sound/songs/midi/se_lavaridge_fall_warp.o(.rodata);
++        sound/songs/midi/se_ice_stairs.o(.rodata);
++        sound/songs/midi/se_ice_break.o(.rodata);
++        sound/songs/midi/se_ice_crack.o(.rodata);
++        sound/songs/midi/se_fall.o(.rodata);
++        sound/songs/midi/se_unlock.o(.rodata);
++        sound/songs/midi/se_warp_in.o(.rodata);
++        sound/songs/midi/se_warp_out.o(.rodata);
++        sound/songs/midi/se_repel.o(.rodata);
++        sound/songs/midi/se_rotating_gate.o(.rodata);
++        sound/songs/midi/se_truck_move.o(.rodata);
++        sound/songs/midi/se_truck_stop.o(.rodata);
++        sound/songs/midi/se_truck_unload.o(.rodata);
++        sound/songs/midi/se_truck_door.o(.rodata);
++        sound/songs/midi/se_berry_blender.o(.rodata);
++        sound/songs/midi/se_card.o(.rodata);
++        sound/songs/midi/se_save.o(.rodata);
++        sound/songs/midi/se_ball_bounce_1.o(.rodata);
++        sound/songs/midi/se_ball_bounce_2.o(.rodata);
++        sound/songs/midi/se_ball_bounce_3.o(.rodata);
++        sound/songs/midi/se_ball_bounce_4.o(.rodata);
++        sound/songs/midi/se_ball_trade.o(.rodata);
++        sound/songs/midi/se_ball_throw.o(.rodata);
++        sound/songs/midi/se_note_c.o(.rodata);
++        sound/songs/midi/se_note_d.o(.rodata);
++        sound/songs/midi/se_note_e.o(.rodata);
++        sound/songs/midi/se_note_f.o(.rodata);
++        sound/songs/midi/se_note_g.o(.rodata);
++        sound/songs/midi/se_note_a.o(.rodata);
++        sound/songs/midi/se_note_b.o(.rodata);
++        sound/songs/midi/se_note_c_high.o(.rodata);
++        sound/songs/midi/se_puddle.o(.rodata);
++        sound/songs/midi/se_bridge_walk.o(.rodata);
++        sound/songs/midi/se_itemfinder.o(.rodata);
++        sound/songs/midi/se_ding_dong.o(.rodata);
++        sound/songs/midi/se_balloon_red.o(.rodata);
++        sound/songs/midi/se_balloon_blue.o(.rodata);
++        sound/songs/midi/se_balloon_yellow.o(.rodata);
++        sound/songs/midi/se_breakable_door.o(.rodata);
++        sound/songs/midi/se_mud_ball.o(.rodata);
++        sound/songs/midi/se_field_poison.o(.rodata);
++        sound/songs/midi/se_escalator.o(.rodata);
++        sound/songs/midi/se_thunderstorm.o(.rodata);
++        sound/songs/midi/se_thunderstorm_stop.o(.rodata);
++        sound/songs/midi/se_downpour.o(.rodata);
++        sound/songs/midi/se_downpour_stop.o(.rodata);
++        sound/songs/midi/se_rain.o(.rodata);
++        sound/songs/midi/se_rain_stop.o(.rodata);
++        sound/songs/midi/se_thunder.o(.rodata);
++        sound/songs/midi/se_thunder2.o(.rodata);
++        sound/songs/midi/se_elevator.o(.rodata);
++        sound/songs/midi/se_low_health.o(.rodata);
++        sound/songs/midi/se_exp_max.o(.rodata);
++        sound/songs/midi/se_roulette_ball.o(.rodata);
++        sound/songs/midi/se_roulette_ball2.o(.rodata);
++        sound/songs/midi/se_taillow_wing_flap.o(.rodata);
++        sound/songs/midi/se_shop.o(.rodata);
++        sound/songs/midi/se_contest_heart.o(.rodata);
++        sound/songs/midi/se_contest_curtain_rise.o(.rodata);
++        sound/songs/midi/se_contest_curtain_fall.o(.rodata);
++        sound/songs/midi/se_contest_icon_change.o(.rodata);
++        sound/songs/midi/se_contest_icon_clear.o(.rodata);
++        sound/songs/midi/se_contest_mons_turn.o(.rodata);
++        sound/songs/midi/se_shiny.o(.rodata);
++        sound/songs/midi/se_intro_blast.o(.rodata);
++        sound/songs/midi/se_mugshot.o(.rodata);
++        sound/songs/midi/se_applause.o(.rodata);
++        sound/songs/midi/se_vend.o(.rodata);
++        sound/songs/midi/se_orb.o(.rodata);
++        sound/songs/midi/se_dex_scroll.o(.rodata);
++        sound/songs/midi/se_dex_page.o(.rodata);
++        sound/songs/midi/se_pokenav_on.o(.rodata);
++        sound/songs/midi/se_pokenav_off.o(.rodata);
++        sound/songs/midi/se_dex_search.o(.rodata);
++        sound/songs/midi/se_egg_hatch.o(.rodata);
++        sound/songs/midi/se_ball_tray_enter.o(.rodata);
++        sound/songs/midi/se_ball_tray_ball.o(.rodata);
++        sound/songs/midi/se_ball_tray_exit.o(.rodata);
++        sound/songs/midi/se_glass_flute.o(.rodata);
++        sound/songs/midi/se_m_thunderbolt.o(.rodata);
++        sound/songs/midi/se_m_thunderbolt2.o(.rodata);
++        sound/songs/midi/se_m_harden.o(.rodata);
++        sound/songs/midi/se_m_nightmare.o(.rodata);
++        sound/songs/midi/se_m_vital_throw.o(.rodata);
++        sound/songs/midi/se_m_vital_throw2.o(.rodata);
++        sound/songs/midi/se_m_bubble.o(.rodata);
++        sound/songs/midi/se_m_bubble2.o(.rodata);
++        sound/songs/midi/se_m_bubble3.o(.rodata);
++        sound/songs/midi/se_m_rain_dance.o(.rodata);
++        sound/songs/midi/se_m_cut.o(.rodata);
++        sound/songs/midi/se_m_string_shot.o(.rodata);
++        sound/songs/midi/se_m_string_shot2.o(.rodata);
++        sound/songs/midi/se_m_rock_throw.o(.rodata);
++        sound/songs/midi/se_m_gust.o(.rodata);
++        sound/songs/midi/se_m_gust2.o(.rodata);
++        sound/songs/midi/se_m_double_slap.o(.rodata);
++        sound/songs/midi/se_m_double_team.o(.rodata);
++        sound/songs/midi/se_m_razor_wind.o(.rodata);
++        sound/songs/midi/se_m_icy_wind.o(.rodata);
++        sound/songs/midi/se_m_thunder_wave.o(.rodata);
++        sound/songs/midi/se_m_comet_punch.o(.rodata);
++        sound/songs/midi/se_m_mega_kick.o(.rodata);
++        sound/songs/midi/se_m_mega_kick2.o(.rodata);
++        sound/songs/midi/se_m_crabhammer.o(.rodata);
++        sound/songs/midi/se_m_jump_kick.o(.rodata);
++        sound/songs/midi/se_m_flame_wheel.o(.rodata);
++        sound/songs/midi/se_m_flame_wheel2.o(.rodata);
++        sound/songs/midi/se_m_flamethrower.o(.rodata);
++        sound/songs/midi/se_m_fire_punch.o(.rodata);
++        sound/songs/midi/se_m_toxic.o(.rodata);
++        sound/songs/midi/se_m_sacred_fire.o(.rodata);
++        sound/songs/midi/se_m_sacred_fire2.o(.rodata);
++        sound/songs/midi/se_m_ember.o(.rodata);
++        sound/songs/midi/se_m_take_down.o(.rodata);
++        sound/songs/midi/se_m_blizzard.o(.rodata);
++        sound/songs/midi/se_m_blizzard2.o(.rodata);
++        sound/songs/midi/se_m_scratch.o(.rodata);
++        sound/songs/midi/se_m_vicegrip.o(.rodata);
++        sound/songs/midi/se_m_wing_attack.o(.rodata);
++        sound/songs/midi/se_m_fly.o(.rodata);
++        sound/songs/midi/se_m_sand_attack.o(.rodata);
++        sound/songs/midi/se_m_razor_wind2.o(.rodata);
++        sound/songs/midi/se_m_bite.o(.rodata);
++        sound/songs/midi/se_m_headbutt.o(.rodata);
++        sound/songs/midi/se_m_surf.o(.rodata);
++        sound/songs/midi/se_m_hydro_pump.o(.rodata);
++        sound/songs/midi/se_m_whirlpool.o(.rodata);
++        sound/songs/midi/se_m_horn_attack.o(.rodata);
++        sound/songs/midi/se_m_tail_whip.o(.rodata);
++        sound/songs/midi/se_m_mist.o(.rodata);
++        sound/songs/midi/se_m_poison_powder.o(.rodata);
++        sound/songs/midi/se_m_bind.o(.rodata);
++        sound/songs/midi/se_m_dragon_rage.o(.rodata);
++        sound/songs/midi/se_m_sing.o(.rodata);
++        sound/songs/midi/se_m_perish_song.o(.rodata);
++        sound/songs/midi/se_m_pay_day.o(.rodata);
++        sound/songs/midi/se_m_dig.o(.rodata);
++        sound/songs/midi/se_m_dizzy_punch.o(.rodata);
++        sound/songs/midi/se_m_self_destruct.o(.rodata);
++        sound/songs/midi/se_m_explosion.o(.rodata);
++        sound/songs/midi/se_m_absorb_2.o(.rodata);
++        sound/songs/midi/se_m_absorb.o(.rodata);
++        sound/songs/midi/se_m_screech.o(.rodata);
++        sound/songs/midi/se_m_bubble_beam.o(.rodata);
++        sound/songs/midi/se_m_bubble_beam2.o(.rodata);
++        sound/songs/midi/se_m_supersonic.o(.rodata);
++        sound/songs/midi/se_m_belly_drum.o(.rodata);
++        sound/songs/midi/se_m_metronome.o(.rodata);
++        sound/songs/midi/se_m_bonemerang.o(.rodata);
++        sound/songs/midi/se_m_lick.o(.rodata);
++        sound/songs/midi/se_m_psybeam.o(.rodata);
++        sound/songs/midi/se_m_faint_attack.o(.rodata);
++        sound/songs/midi/se_m_swords_dance.o(.rodata);
++        sound/songs/midi/se_m_leer.o(.rodata);
++        sound/songs/midi/se_m_swagger.o(.rodata);
++        sound/songs/midi/se_m_swagger2.o(.rodata);
++        sound/songs/midi/se_m_heal_bell.o(.rodata);
++        sound/songs/midi/se_m_confuse_ray.o(.rodata);
++        sound/songs/midi/se_m_snore.o(.rodata);
++        sound/songs/midi/se_m_brick_break.o(.rodata);
++        sound/songs/midi/se_m_giga_drain.o(.rodata);
++        sound/songs/midi/se_m_psybeam2.o(.rodata);
++        sound/songs/midi/se_m_solar_beam.o(.rodata);
++        sound/songs/midi/se_m_petal_dance.o(.rodata);
++        sound/songs/midi/se_m_teleport.o(.rodata);
++        sound/songs/midi/se_m_minimize.o(.rodata);
++        sound/songs/midi/se_m_sketch.o(.rodata);
++        sound/songs/midi/se_m_swift.o(.rodata);
++        sound/songs/midi/se_m_reflect.o(.rodata);
++        sound/songs/midi/se_m_barrier.o(.rodata);
++        sound/songs/midi/se_m_detect.o(.rodata);
++        sound/songs/midi/se_m_lock_on.o(.rodata);
++        sound/songs/midi/se_m_moonlight.o(.rodata);
++        sound/songs/midi/se_m_charm.o(.rodata);
++        sound/songs/midi/se_m_charge.o(.rodata);
++        sound/songs/midi/se_m_strength.o(.rodata);
++        sound/songs/midi/se_m_hyper_beam.o(.rodata);
++        sound/songs/midi/se_m_waterfall.o(.rodata);
++        sound/songs/midi/se_m_reversal.o(.rodata);
++        sound/songs/midi/se_m_acid_armor.o(.rodata);
++        sound/songs/midi/se_m_sandstorm.o(.rodata);
++        sound/songs/midi/se_m_tri_attack.o(.rodata);
++        sound/songs/midi/se_m_tri_attack2.o(.rodata);
++        sound/songs/midi/se_m_encore.o(.rodata);
++        sound/songs/midi/se_m_encore2.o(.rodata);
++        sound/songs/midi/se_m_baton_pass.o(.rodata);
++        sound/songs/midi/se_m_milk_drink.o(.rodata);
++        sound/songs/midi/se_m_attract.o(.rodata);
++        sound/songs/midi/se_m_attract2.o(.rodata);
++        sound/songs/midi/se_m_morning_sun.o(.rodata);
++        sound/songs/midi/se_m_flatter.o(.rodata);
++        sound/songs/midi/se_m_sand_tomb.o(.rodata);
++        sound/songs/midi/se_m_grasswhistle.o(.rodata);
++        sound/songs/midi/se_m_spit_up.o(.rodata);
++        sound/songs/midi/se_m_dive.o(.rodata);
++        sound/songs/midi/se_m_earthquake.o(.rodata);
++        sound/songs/midi/se_m_twister.o(.rodata);
++        sound/songs/midi/se_m_sweet_scent.o(.rodata);
++        sound/songs/midi/se_m_yawn.o(.rodata);
++        sound/songs/midi/se_m_sky_uppercut.o(.rodata);
++        sound/songs/midi/se_m_stat_increase.o(.rodata);
++        sound/songs/midi/se_m_heat_wave.o(.rodata);
++        sound/songs/midi/se_m_uproar.o(.rodata);
++        sound/songs/midi/se_m_hail.o(.rodata);
++        sound/songs/midi/se_m_cosmic_power.o(.rodata);
++        sound/songs/midi/se_m_teeter_dance.o(.rodata);
++        sound/songs/midi/se_m_stat_decrease.o(.rodata);
++        sound/songs/midi/se_m_haze.o(.rodata);
++        sound/songs/midi/se_m_hyper_beam2.o(.rodata);
++        sound/songs/midi/song_248.o(.rodata);
++        sound/songs/midi/song_249.o(.rodata);
++        sound/songs/midi/song_250.o(.rodata);
++        sound/songs/midi/song_251.o(.rodata);
++        sound/songs/midi/song_252.o(.rodata);
++        sound/songs/midi/song_253.o(.rodata);
++        sound/songs/midi/song_254.o(.rodata);
++        sound/songs/midi/song_255.o(.rodata);
++        sound/songs/midi/song_256.o(.rodata);
++        sound/songs/midi/song_257.o(.rodata);
++        sound/songs/midi/song_258.o(.rodata);
++        sound/songs/midi/song_259.o(.rodata);
++        sound/songs/midi/song_260.o(.rodata);
++        sound/songs/midi/song_261.o(.rodata);
++        sound/songs/midi/song_262.o(.rodata);
++        sound/songs/midi/song_263.o(.rodata);
++        sound/songs/midi/song_264.o(.rodata);
++        sound/songs/midi/song_265.o(.rodata);
++        sound/songs/midi/song_266.o(.rodata);
++        sound/songs/midi/song_267.o(.rodata);
++        sound/songs/midi/song_268.o(.rodata);
++        sound/songs/midi/song_269.o(.rodata);
++        sound/songs/midi/song_270.o(.rodata);
++        sound/songs/midi/song_271.o(.rodata);
++        sound/songs/midi/song_272.o(.rodata);
++        sound/songs/midi/song_273.o(.rodata);
++        sound/songs/midi/song_274.o(.rodata);
++        sound/songs/midi/song_275.o(.rodata);
++        sound/songs/midi/song_276.o(.rodata);
++        sound/songs/midi/song_277.o(.rodata);
++        sound/songs/midi/song_278.o(.rodata);
++        sound/songs/midi/song_279.o(.rodata);
++        sound/songs/midi/song_280.o(.rodata);
++        sound/songs/midi/song_281.o(.rodata);
++        sound/songs/midi/song_282.o(.rodata);
++        sound/songs/midi/song_283.o(.rodata);
++        sound/songs/midi/song_284.o(.rodata);
++        sound/songs/midi/song_285.o(.rodata);
++        sound/songs/midi/song_286.o(.rodata);
++        sound/songs/midi/song_287.o(.rodata);
++        sound/songs/midi/song_288.o(.rodata);
++        sound/songs/midi/song_289.o(.rodata);
++        sound/songs/midi/song_290.o(.rodata);
++        sound/songs/midi/song_291.o(.rodata);
++        sound/songs/midi/song_292.o(.rodata);
++        sound/songs/midi/song_293.o(.rodata);
++        sound/songs/midi/song_294.o(.rodata);
++        sound/songs/midi/song_295.o(.rodata);
++        sound/songs/midi/song_296.o(.rodata);
++        sound/songs/midi/song_297.o(.rodata);
++        sound/songs/midi/song_298.o(.rodata);
++        sound/songs/midi/mus_littleroot_test.o(.rodata);
++        sound/songs/midi/mus_gsc_route38.o(.rodata);
++        sound/songs/midi/mus_caught.o(.rodata);
++        sound/songs/midi/mus_victory_wild.o(.rodata);
++        sound/songs/midi/mus_victory_gym_leader.o(.rodata);
++        sound/songs/midi/mus_victory_league.o(.rodata);
++        sound/songs/midi/mus_c_comm_center.o(.rodata);
++        sound/songs/midi/mus_gsc_pewter.o(.rodata);
++        sound/songs/midi/mus_c_vs_legend_beast.o(.rodata);
++        sound/songs/midi/mus_route101.o(.rodata);
++        sound/songs/midi/mus_route110.o(.rodata);
++        sound/songs/midi/mus_route120.o(.rodata);
++        sound/songs/midi/mus_petalburg.o(.rodata);
++        sound/songs/midi/mus_oldale.o(.rodata);
++        sound/songs/midi/mus_gym.o(.rodata);
++        sound/songs/midi/mus_surf.o(.rodata);
++        sound/songs/midi/mus_petalburg_woods.o(.rodata);
++        sound/songs/midi/mus_level_up.o(.rodata);
++        sound/songs/midi/mus_heal.o(.rodata);
++        sound/songs/midi/mus_obtain_badge.o(.rodata);
++        sound/songs/midi/mus_obtain_item.o(.rodata);
++        sound/songs/midi/mus_evolved.o(.rodata);
++        sound/songs/midi/mus_obtain_tmhm.o(.rodata);
++        sound/songs/midi/mus_lilycove_museum.o(.rodata);
++        sound/songs/midi/mus_route122.o(.rodata);
++        sound/songs/midi/mus_oceanic_museum.o(.rodata);
++        sound/songs/midi/mus_evolution_intro.o(.rodata);
++        sound/songs/midi/mus_evolution.o(.rodata);
++        sound/songs/midi/mus_move_deleted.o(.rodata);
++        sound/songs/midi/mus_encounter_girl.o(.rodata);
++        sound/songs/midi/mus_encounter_male.o(.rodata);
++        sound/songs/midi/mus_abandoned_ship.o(.rodata);
++        sound/songs/midi/mus_fortree.o(.rodata);
++        sound/songs/midi/mus_birch_lab.o(.rodata);
++        sound/songs/midi/mus_b_tower.o(.rodata);
++        sound/songs/midi/mus_encounter_swimmer.o(.rodata);
++        sound/songs/midi/mus_cave_of_origin.o(.rodata);
++        sound/songs/midi/mus_obtain_berry.o(.rodata);
++        sound/songs/midi/mus_awaken_legend.o(.rodata);
++        sound/songs/midi/mus_slots_jackpot.o(.rodata);
++        sound/songs/midi/mus_slots_win.o(.rodata);
++        sound/songs/midi/mus_too_bad.o(.rodata);
++        sound/songs/midi/mus_roulette.o(.rodata);
++        sound/songs/midi/mus_link_contest_p1.o(.rodata);
++        sound/songs/midi/mus_link_contest_p2.o(.rodata);
++        sound/songs/midi/mus_link_contest_p3.o(.rodata);
++        sound/songs/midi/mus_link_contest_p4.o(.rodata);
++        sound/songs/midi/mus_encounter_rich.o(.rodata);
++        sound/songs/midi/mus_verdanturf.o(.rodata);
++        sound/songs/midi/mus_rustboro.o(.rodata);
++        sound/songs/midi/mus_poke_center.o(.rodata);
++        sound/songs/midi/mus_route104.o(.rodata);
++        sound/songs/midi/mus_route119.o(.rodata);
++        sound/songs/midi/mus_cycling.o(.rodata);
++        sound/songs/midi/mus_poke_mart.o(.rodata);
++        sound/songs/midi/mus_littleroot.o(.rodata);
++        sound/songs/midi/mus_mt_chimney.o(.rodata);
++        sound/songs/midi/mus_encounter_female.o(.rodata);
++        sound/songs/midi/mus_lilycove.o(.rodata);
++        sound/songs/midi/mus_route111.o(.rodata);
++        sound/songs/midi/mus_help.o(.rodata);
++        sound/songs/midi/mus_underwater.o(.rodata);
++        sound/songs/midi/mus_victory_trainer.o(.rodata);
++        sound/songs/midi/mus_title.o(.rodata);
++        sound/songs/midi/mus_intro.o(.rodata);
++        sound/songs/midi/mus_encounter_may.o(.rodata);
++        sound/songs/midi/mus_encounter_intense.o(.rodata);
++        sound/songs/midi/mus_encounter_cool.o(.rodata);
++        sound/songs/midi/mus_route113.o(.rodata);
++        sound/songs/midi/mus_encounter_aqua.o(.rodata);
++        sound/songs/midi/mus_follow_me.o(.rodata);
++        sound/songs/midi/mus_encounter_brendan.o(.rodata);
++        sound/songs/midi/mus_ever_grande.o(.rodata);
++        sound/songs/midi/mus_encounter_suspicious.o(.rodata);
++        sound/songs/midi/mus_victory_aqua_magma.o(.rodata);
++        sound/songs/midi/mus_cable_car.o(.rodata);
++        sound/songs/midi/mus_game_corner.o(.rodata);
++        sound/songs/midi/mus_dewford.o(.rodata);
++        sound/songs/midi/mus_safari_zone.o(.rodata);
++        sound/songs/midi/mus_victory_road.o(.rodata);
++        sound/songs/midi/mus_aqua_magma_hideout.o(.rodata);
++        sound/songs/midi/mus_sailing.o(.rodata);
++        sound/songs/midi/mus_mt_pyre.o(.rodata);
++        sound/songs/midi/mus_slateport.o(.rodata);
++        sound/songs/midi/mus_mt_pyre_exterior.o(.rodata);
++        sound/songs/midi/mus_school.o(.rodata);
++        sound/songs/midi/mus_hall_of_fame.o(.rodata);
++        sound/songs/midi/mus_fallarbor.o(.rodata);
++        sound/songs/midi/mus_sealed_chamber.o(.rodata);
++        sound/songs/midi/mus_contest_winner.o(.rodata);
++        sound/songs/midi/mus_contest.o(.rodata);
++        sound/songs/midi/mus_encounter_magma.o(.rodata);
++        sound/songs/midi/mus_intro_battle.o(.rodata);
++        sound/songs/midi/mus_weather_kyogre.o(.rodata);
++        sound/songs/midi/mus_weather_groudon.o(.rodata);
++        sound/songs/midi/mus_sootopolis.o(.rodata);
++        sound/songs/midi/mus_contest_results.o(.rodata);
++        sound/songs/midi/mus_hall_of_fame_room.o(.rodata);
++        sound/songs/midi/mus_trick_house.o(.rodata);
++        sound/songs/midi/mus_encounter_twins.o(.rodata);
++        sound/songs/midi/mus_encounter_elite_four.o(.rodata);
++        sound/songs/midi/mus_encounter_hiker.o(.rodata);
++        sound/songs/midi/mus_contest_lobby.o(.rodata);
++        sound/songs/midi/mus_encounter_interviewer.o(.rodata);
++        sound/songs/midi/mus_encounter_champion.o(.rodata);
++        sound/songs/midi/mus_credits.o(.rodata);
++        sound/songs/midi/mus_end.o(.rodata);
++        sound/songs/midi/mus_vs_wild.o(.rodata);
++        sound/songs/midi/mus_vs_aqua_magma.o(.rodata);
++        sound/songs/midi/mus_vs_trainer.o(.rodata);
++        sound/songs/midi/mus_vs_gym_leader.o(.rodata);
++        sound/songs/midi/mus_vs_champion.o(.rodata);
++        sound/songs/midi/mus_vs_regi.o(.rodata);
++        sound/songs/midi/mus_vs_kyogre_groudon.o(.rodata);
++        sound/songs/midi/mus_vs_rival.o(.rodata);
++        sound/songs/midi/mus_vs_elite_four.o(.rodata);
++        sound/songs/midi/mus_vs_aqua_magma_leader.o(.rodata);
++        sound/songs/midi/mus_radio_tower_takeover.o(.rodata);
++    } =0
++
++    lib_rodata :
++    ALIGN(4)
++    {
++		src/libs/m4a.o(.rodata);
++        src/libs/agb_flash.o(.rodata);
++        src/libs/agb_flash_1m.o(.rodata);
++        src/libs/agb_flash_mx.o(.rodata);
++        src/libs/agb_flash_le.o(.rodata);
++        src/libs/siirtc.o(.rodata);
++        *libgcc.a:_udivdi3.o(.rodata);
++        *libc.a(.rodata);
++        *libc.a(.data);
++        src/libs/libisagbprn.o(.rodata);
++    } =0
++
++    . = 0x8D00000;
++
++    gfx_data :
++    ALIGN(4)
++    {
++        src/data/graphics.o(.rodata);
++    } =0
++
++    /* DWARF 2 sections */
++    .debug_aranges  0 : { *(.debug_aranges) }
++    .debug_pubnames 0 : { *(.debug_pubnames) }
++    .debug_info     0 : { *(.debug_info) }
++    .debug_abbrev   0 : { *(.debug_abbrev) }
++    .debug_line     0 : { *(.debug_line) }
++    .debug_frame    0 : { *(.debug_frame) }
++    .debug_str      0 : { *(.debug_str) }
++    .debug_loc      0 : { *(.debug_loc) }
++    .debug_macinfo  0 : { *(.debug_macinfo) }
++
++    /* Discard everything not specifically mentioned above. */
++    /DISCARD/ :
++    {
++        *(*);
++    }
++}
+diff --git a/src/battle_setup.c b/src/battle_setup.c
+index a69260e..2aa746c 100644
+--- a/src/battle_setup.c
++++ b/src/battle_setup.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#if REVISION >= 0xA
++#include "sloopsvc.h"
++#endif
+ #include "battle_setup.h"
+ #include "battle.h"
+ #include "battle_transition.h"
+@@ -874,6 +877,9 @@ static void CB2_GiveStarter(void)
+ 
+     *GetVarPointer(VAR_STARTER_MON) = gSpecialVar_Result;
+     starterPoke = GetStarterPokemon(gSpecialVar_Result);
++#if REVISION >= 0xA
++    svc_SetStarter(starterPoke);
++#endif
+     ScriptGiveMon(starterPoke, 5, ITEM_NONE, 0, 0, 0);
+     ResetTasks();
+     sub_80408BC();
+diff --git a/src/librfu_intr.c b/src/librfu_intr.c
+new file mode 100644
+index 0000000..4c5f142
+--- /dev/null
++++ b/src/librfu_intr.c
+@@ -0,0 +1,421 @@
++#if REVISION >= 0xA
++#include "global.h"
++#include "librfu.h"
++
++static void sio32intr_clock_master(void);
++static void sio32intr_clock_slave(void);
++static u16 handshake_wait(u16 slot);
++static void STWI_set_timer_in_RAM(u8 count);
++static void STWI_stop_timer_in_RAM(void);
++static void STWI_init_slave(void);
++#if 1
++static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)());
++#else
++static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)(...));
++#endif
++static void Callback_Dummy_S(u16 reqCommandId, void (*callbackS)(u16));
++static void Callback_Dummy_ID(void (*callbackId)(void));
++
++void IntrSIO32(void)
++{
++    if (gSTWIStatus->state == 10)
++    {
++        if (gSTWIStatus->callbackID != NULL)
++            Callback_Dummy_ID(gSTWIStatus->callbackID);
++    }
++    else
++    {
++        if (gSTWIStatus->msMode == AGB_CLK_MASTER)
++            sio32intr_clock_master();
++        else
++            sio32intr_clock_slave();
++    }
++}
++
++static void sio32intr_clock_master(void)
++{
++    u32 regSIODATA32;
++    u32 ackLen;
++
++    STWI_set_timer_in_RAM(80);
++    regSIODATA32 = REG_SIODATA32;
++
++    if (gSTWIStatus->state == 0) // master send req
++    {
++        if (regSIODATA32 == 0x80000000)
++        {
++            if (gSTWIStatus->reqNext <= gSTWIStatus->reqLength)
++            {
++                REG_SIODATA32 = ((u32 *)gSTWIStatus->txPacket->rfuPacket8.data)[gSTWIStatus->reqNext];
++                gSTWIStatus->reqNext++;
++            }
++            else
++            {
++                gSTWIStatus->state = 1; // master wait ack
++                REG_SIODATA32 = 0x80000000;
++            }
++        }
++        else
++        {
++            STWI_stop_timer_in_RAM();
++            STWI_set_timer_in_RAM(130);
++            return;
++        }
++    }
++    else if (gSTWIStatus->state == 1) // master wait ack
++    {
++        if ((regSIODATA32 & 0xFFFF0000) == 0x99660000)
++        {
++            gSTWIStatus->ackNext = 0;
++            ((u32 *)gSTWIStatus->rxPacket)[gSTWIStatus->ackNext] = regSIODATA32;
++            gSTWIStatus->ackNext++;
++            gSTWIStatus->ackActiveCommand = regSIODATA32;
++            gSTWIStatus->ackLength = ackLen = regSIODATA32 >> 8;
++            if ((ackLen = gSTWIStatus->ackLength) >= gSTWIStatus->ackNext)
++            {
++                gSTWIStatus->state = 2; // master receive ack
++                REG_SIODATA32 = 0x80000000;
++            }
++            else
++            {
++                gSTWIStatus->state = 3; // master done ack
++            }
++        }
++        else
++        {
++            STWI_stop_timer_in_RAM();
++            STWI_set_timer_in_RAM(130);
++            return;
++        }
++    }
++    else if (gSTWIStatus->state == 2) // master receive ack
++    {
++        ((u32 *)gSTWIStatus->rxPacket)[gSTWIStatus->ackNext] = regSIODATA32;
++        gSTWIStatus->ackNext++;
++        if (gSTWIStatus->ackLength < gSTWIStatus->ackNext)
++            gSTWIStatus->state = 3; // master done ack
++        else
++            REG_SIODATA32 = 0x80000000;
++    }
++
++    if (handshake_wait(1) == 1)
++        return;
++
++    REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS | SIO_MULTI_SD;
++
++    if (handshake_wait(0) == 1)
++        return;
++
++    STWI_stop_timer_in_RAM();
++
++    if (gSTWIStatus->state == 3) // master done ack
++    {
++        if (
++            gSTWIStatus->ackActiveCommand == (0x80 | ID_MS_CHANGE_REQ)
++         || gSTWIStatus->ackActiveCommand == (0x80 | ID_DATA_TX_AND_CHANGE_REQ)
++         || gSTWIStatus->ackActiveCommand == (0x80 | ID_UNK35_REQ)
++         || gSTWIStatus->ackActiveCommand == (0x80 | ID_RESUME_RETRANSMIT_AND_CHANGE_REQ)
++        )
++        {
++
++            gSTWIStatus->msMode = AGB_CLK_SLAVE;
++            REG_SIODATA32 = 0x80000000;
++            REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS;
++            REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS | SIO_ENABLE;
++            gSTWIStatus->state = 5; // slave receive req init
++        }
++        else
++        {
++            if (gSTWIStatus->ackActiveCommand == 0xEE)
++            {
++                REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS;
++                gSTWIStatus->state = 4; // error
++                gSTWIStatus->error = ERR_REQ_CMD_ACK_REJECTION;
++            }
++            else
++            {
++                REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS;
++                gSTWIStatus->state = 4; // error
++            }
++        }
++        gSTWIStatus->sending = 0;
++        if (gSTWIStatus->callbackM != NULL)
++#if 1
++            Callback_Dummy_M(gSTWIStatus->reqActiveCommand, gSTWIStatus->error, gSTWIStatus->callbackM);
++#else
++            Callback_Dummy_M(gSTWIStatus->reqActiveCommand, gSTWIStatus->error, (void (*)(...))gSTWIStatus->callbackM);
++#endif
++    }
++    else
++    {
++        REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS;
++        REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS | SIO_ENABLE;
++    }
++}
++
++static void sio32intr_clock_slave(void)
++{
++    u32 regSIODATA32;
++    u32 r0;
++    u32 reqLen;
++
++    gSTWIStatus->timerActive = 0;
++    STWI_set_timer_in_RAM(100);
++    if (handshake_wait(0) == 1)
++        return;
++    REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS | SIO_MULTI_SD;
++    regSIODATA32 = REG_SIODATA32;
++    if (gSTWIStatus->state == 5) // slave receive req init
++    {
++        ((u32 *)gSTWIStatus->rxPacket)[0] = regSIODATA32;
++        gSTWIStatus->reqNext = 1;
++        r0 = 0x99660000;
++        // variable reuse required
++        reqLen = (regSIODATA32 >> 16);
++        if (reqLen == (r0 >> 16))
++        {
++            // only reqLen = regSIODATA32 >> 8 is needed to match, but it looks a bit
++            // more consistent when both lines update the variables. Might have been a macro?
++            gSTWIStatus->reqLength = reqLen = (regSIODATA32 >> 8);
++            gSTWIStatus->reqActiveCommand = reqLen = (regSIODATA32 >> 0);
++            if (gSTWIStatus->reqLength == 0)
++            {
++                if (
++                    gSTWIStatus->reqActiveCommand == ID_MS_CHANGE_REQ
++                 || gSTWIStatus->reqActiveCommand == ID_DATA_READY_AND_CHANGE_REQ
++                 || gSTWIStatus->reqActiveCommand == ID_DISCONNECTED_AND_CHANGE_REQ
++                 || gSTWIStatus->reqActiveCommand == ID_UNK36_REQ
++                )
++                {
++                    gSTWIStatus->ackActiveCommand = gSTWIStatus->reqActiveCommand + 0x80;
++                    ((u32 *)gSTWIStatus->txPacket)[0] = 0x99660000 + gSTWIStatus->ackActiveCommand;
++                    gSTWIStatus->ackLength = 0;
++                }
++                else
++                {
++                    ((u32 *)gSTWIStatus->txPacket)[0] = 0x996601EE;
++                    if (gSTWIStatus->reqActiveCommand >= 0x10 && gSTWIStatus->reqActiveCommand <= 0x3D)
++                    {
++                        ((u32 *)gSTWIStatus->txPacket)[1] = 1;
++                    }
++                    else
++                    {
++                        ((u32 *)gSTWIStatus->txPacket)[1] = 2;
++                    }
++                    gSTWIStatus->ackLength = 1;
++                    gSTWIStatus->error = ERR_REQ_CMD_ACK_REJECTION;
++                }
++                REG_SIODATA32 = ((u32 *)gSTWIStatus->txPacket)[0];
++                gSTWIStatus->ackNext = 1;
++                gSTWIStatus->state = 7; // slave send ack
++            }
++            else
++            {
++                REG_SIODATA32 = 0x80000000;
++                gSTWIStatus->reqNext = 1;
++                gSTWIStatus->state = 6; // slave receive req
++            }
++        }
++        else
++        {
++            STWI_stop_timer_in_RAM();
++            STWI_set_timer_in_RAM(100);
++            return;
++        }
++    }
++    else if (gSTWIStatus->state == 6) // slave receive req
++    {
++        ((u32 *)gSTWIStatus->rxPacket)[gSTWIStatus->reqNext] = regSIODATA32;
++        gSTWIStatus->reqNext++;
++        if (gSTWIStatus->reqLength < gSTWIStatus->reqNext)
++        {
++            if (
++                gSTWIStatus->reqActiveCommand == ID_DATA_READY_AND_CHANGE_REQ
++             || gSTWIStatus->reqActiveCommand == ID_DISCONNECTED_AND_CHANGE_REQ
++             || gSTWIStatus->reqActiveCommand == ID_UNK36_REQ
++            )
++            {
++                gSTWIStatus->ackActiveCommand = gSTWIStatus->reqActiveCommand + 0x80;
++                ((u32 *)gSTWIStatus->txPacket)[0] = 0x99660000 | gSTWIStatus->ackActiveCommand;
++                gSTWIStatus->ackLength = 0;
++            }
++            else
++            {
++                ((u32 *)gSTWIStatus->txPacket)[0] = 0x996601EE;
++                if (gSTWIStatus->reqActiveCommand >= 0x10 && gSTWIStatus->reqActiveCommand <= 0x3D)
++                {
++                    ((u32 *)gSTWIStatus->txPacket)[1] = 1;
++                }
++                else
++                {
++                    ((u32 *)gSTWIStatus->txPacket)[1] = 2;
++                }
++                gSTWIStatus->ackLength = 1;
++                gSTWIStatus->error = ERR_REQ_CMD_ACK_REJECTION;
++            }
++            REG_SIODATA32 = ((u32 *)gSTWIStatus->txPacket)[0];
++            gSTWIStatus->ackNext = 1;
++            gSTWIStatus->state = 7; // slave send ack
++        }
++        else
++        {
++            REG_SIODATA32 = 0x80000000;
++        }
++    }
++    else if (gSTWIStatus->state == 7) // slave send ack
++    {
++        if (regSIODATA32 == 0x80000000)
++        {
++            if (gSTWIStatus->ackLength < gSTWIStatus->ackNext)
++            {
++                gSTWIStatus->state = 8; // slave done ack
++            }
++            else
++            {
++                REG_SIODATA32 = ((u32 *)gSTWIStatus->txPacket)[gSTWIStatus->ackNext];
++                gSTWIStatus->ackNext++;
++            }
++        }
++        else
++        {
++            STWI_stop_timer_in_RAM();
++            STWI_set_timer_in_RAM(100);
++            return;
++        }
++    }
++    if (handshake_wait(1) == 1)
++        return;
++    if (gSTWIStatus->state == 8) // slave done ack
++    {
++        REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS;
++        STWI_stop_timer_in_RAM();
++        if (gSTWIStatus->error == ERR_REQ_CMD_ACK_REJECTION)
++        {
++            STWI_init_slave();
++            if (gSTWIStatus->callbackS != NULL)
++            {
++                Callback_Dummy_S(0x1EE, gSTWIStatus->callbackS);
++            }
++        }
++        else
++        {
++            REG_SIODATA32 = 0;
++            REG_SIOCNT = 0;
++            REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_115200_BPS;
++            gSTWIStatus->msMode = AGB_CLK_MASTER;
++            gSTWIStatus->state = 0; // master send req
++            if (gSTWIStatus->callbackS != NULL)
++            {
++                Callback_Dummy_S((gSTWIStatus->reqLength << 8) | (gSTWIStatus->reqActiveCommand), gSTWIStatus->callbackS);
++            }
++        }
++    }
++    else
++    {
++        REG_IME = 0;
++        if (REG_TM0CNT_H & TIMER_ENABLE)
++        {
++            if ((REG_TM0CNT_H & 0x03) == TIMER_1CLK)
++            {
++                while (REG_TM0CNT_L > 0xFF9B);
++            }
++            else
++            {
++                while (REG_TM0CNT_L > 0xFFFE);
++            }
++        }
++        REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS;
++        REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS | SIO_ENABLE;
++        REG_IME = 1;
++    }
++}
++
++static u16 handshake_wait(u16 slot)
++{
++    do
++    {
++        if ((gSTWIStatus->timerActive & 0xFF) == 1)
++        {
++            gSTWIStatus->timerActive = 0;
++            return 1;
++        }
++    } while ((REG_SIOCNT & SIO_MULTI_SI) != (slot << SIO_MULTI_SI_SHIFT));
++    return 0;
++}
++
++static void STWI_set_timer_in_RAM(u8 count)
++{
++    vu16 *regTMCNTL = &REG_TMCNT_L(gSTWIStatus->timerSelect);
++    vu16 *regTMCNTH = &REG_TMCNT_H(gSTWIStatus->timerSelect);
++    REG_IME = 0;
++    switch (count)
++    {
++    case 50:
++        *regTMCNTL = 0xFCCB;
++        gSTWIStatus->timerState = 1;
++        break;
++    case 80:
++        *regTMCNTL = 0xFAE0;
++        gSTWIStatus->timerState = 2;
++        break;
++    case 100:
++        *regTMCNTL = 0xF996;
++        gSTWIStatus->timerState = 3;
++        break;
++    case 130:
++        *regTMCNTL = 0xF7AD;
++        gSTWIStatus->timerState = 4;
++        break;
++    }
++    *regTMCNTH = TIMER_ENABLE | TIMER_64CLK | TIMER_256CLK | TIMER_INTR_ENABLE;
++    REG_IF = INTR_FLAG_TIMER0 << gSTWIStatus->timerSelect;
++    REG_IME = 1;
++}
++
++static void STWI_stop_timer_in_RAM(void)
++{
++    gSTWIStatus->timerState = 0;
++    REG_TMCNT_L(gSTWIStatus->timerSelect) = 0;
++    REG_TMCNT_H(gSTWIStatus->timerSelect) = 0;
++}
++
++static void STWI_init_slave(void)
++{
++    gSTWIStatus->state = 5; // slave receive req init
++    gSTWIStatus->msMode = AGB_CLK_SLAVE;
++    gSTWIStatus->reqLength = 0;
++    gSTWIStatus->reqNext = 0;
++    gSTWIStatus->reqActiveCommand = 0;
++    gSTWIStatus->ackLength = 0;
++    gSTWIStatus->ackNext = 0;
++    gSTWIStatus->ackActiveCommand = 0;
++    gSTWIStatus->timerState = 0;
++    gSTWIStatus->timerActive = 0;
++    gSTWIStatus->error = 0;
++    gSTWIStatus->recoveryCount = 0;
++    REG_SIOCNT = SIO_INTR_ENABLE | SIO_32BIT_MODE | SIO_57600_BPS | SIO_ENABLE;
++}
++
++NAKED
++#if 1
++static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)())
++#else
++static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)(...))
++#endif
++{
++    asm("bx r2");
++}
++
++NAKED
++static void Callback_Dummy_S(u16 reqCommandId, void (*callbackS)(u16))
++{
++    asm("bx r1");
++}
++
++NAKED
++static void Callback_Dummy_ID(void (*callbackId)(void))
++{
++    asm("bx r0");
++}
++
++#endif
+diff --git a/src/librfu_sio32id.c b/src/librfu_sio32id.c
+new file mode 100644
+index 0000000..505dca6
+--- /dev/null
++++ b/src/librfu_sio32id.c
+@@ -0,0 +1,174 @@
++#if REVISION >= 0xA
++#include "librfu.h"
++
++static void Sio32IDIntr(void);
++static void Sio32IDInit(void);
++static s32 Sio32IDMain(void);
++
++struct RfuSIO32Id
++{
++    u8 MS_mode;
++    u8 state;
++    u16 count;
++    u16 send_id;
++    u16 recv_id;
++    u16 unk8; // unused
++    u16 lastId;
++};
++
++COMMON_DATA struct RfuSIO32Id gRfuSIO32Id = {0};
++
++static const u16 Sio32ConnectionData[] = { 0x494e, 0x544e, 0x4e45, 0x4f44 }; // NINTENDO
++static const char Sio32IDLib_Var[] = "Sio32ID_030820";
++
++s32 AgbRFU_checkID(u8 maxTries)
++{
++    u16 ieBak;
++    vu16 *regTMCNTL;
++    s32 id;
++
++    // Interrupts must be enabled
++    if (REG_IME == 0)
++        return -1;
++    ieBak = REG_IE;
++    gSTWIStatus->state = 10;
++    STWI_set_Callback_ID(Sio32IDIntr);
++    Sio32IDInit();
++    regTMCNTL = &REG_TMCNT_L(gSTWIStatus->timerSelect);
++    maxTries *= 8;
++    while (--maxTries != 0xFF)
++    {
++        id = Sio32IDMain();
++        if (id != 0)
++            break;
++        regTMCNTL[1] = 0;
++        regTMCNTL[0] = 0;
++        regTMCNTL[1] = TIMER_1024CLK | TIMER_ENABLE;
++        while (regTMCNTL[0] < 32)
++            ;
++        regTMCNTL[1] = 0;
++        regTMCNTL[0] = 0;
++    }
++    REG_IME = 0;
++    REG_IE = ieBak;
++    REG_IME = 1;
++    gSTWIStatus->state = 0;
++    STWI_set_Callback_ID(NULL);
++    return id;
++}
++
++static void Sio32IDInit(void)
++{
++    REG_IME = 0;
++    REG_IE &= ~((8 << gSTWIStatus->timerSelect) | INTR_FLAG_SERIAL);
++    REG_IME = 1;
++    REG_RCNT = 0;
++    REG_SIOCNT = SIO_32BIT_MODE;
++    REG_SIOCNT |= SIO_INTR_ENABLE | SIO_ENABLE;
++    CpuFill32(0, &gRfuSIO32Id, sizeof(struct RfuSIO32Id));
++    REG_IF = INTR_FLAG_SERIAL;
++}
++
++static s32 Sio32IDMain(void)
++{
++    switch (gRfuSIO32Id.state)
++    {
++    case 0:
++        gRfuSIO32Id.MS_mode = AGB_CLK_MASTER;
++        REG_SIOCNT |= SIO_38400_BPS;
++        REG_IME = 0;
++        REG_IE |= INTR_FLAG_SERIAL;
++        REG_IME = 1;
++        gRfuSIO32Id.state = 1;
++        *(vu8 *)&REG_SIOCNT |= SIO_ENABLE;
++        break;
++    case 1:
++        if (gRfuSIO32Id.lastId == 0)
++        {
++            if (gRfuSIO32Id.MS_mode == AGB_CLK_MASTER)
++            {
++                if (gRfuSIO32Id.count == 0)
++                {
++                    REG_IME = 0;
++                    REG_SIOCNT |= SIO_ENABLE;
++                    REG_IME = 1;
++                }
++            }
++            else if (gRfuSIO32Id.send_id != RFU_ID && !gRfuSIO32Id.count)
++            {
++                REG_IME = 0;
++                REG_IE &= ~INTR_FLAG_SERIAL;
++                REG_IME = 1;
++                REG_SIOCNT = 0;
++                REG_SIOCNT = SIO_32BIT_MODE;
++                REG_IF = INTR_FLAG_SERIAL;
++                REG_SIOCNT |= SIO_INTR_ENABLE | SIO_ENABLE;
++                REG_IME = 0;
++                REG_IE |= INTR_FLAG_SERIAL;
++                REG_IME = 1;
++            }
++            break;
++        }
++        else
++        {
++            gRfuSIO32Id.state = 2;
++            // fallthrough
++        }
++    default:
++        return gRfuSIO32Id.lastId;
++    }
++    return 0;
++}
++
++static void Sio32IDIntr(void)
++{
++    u32 regSIODATA32;
++    u16 delay;
++    u32 rfuSIO32IdUnk0_times_16;
++
++    regSIODATA32 = REG_SIODATA32;
++    if (gRfuSIO32Id.MS_mode != AGB_CLK_MASTER)
++        REG_SIOCNT |= SIO_ENABLE;
++    rfuSIO32IdUnk0_times_16 = (regSIODATA32 << (16 * gRfuSIO32Id.MS_mode)) >> 16;
++    regSIODATA32 = (regSIODATA32 << 16 * (1 - gRfuSIO32Id.MS_mode)) >> 16;
++    if (gRfuSIO32Id.lastId == 0)
++    {
++        u16 backup = rfuSIO32IdUnk0_times_16;
++        if (backup == gRfuSIO32Id.recv_id)
++        {
++            if (gRfuSIO32Id.count < 4)
++            {
++                backup = (u16)~gRfuSIO32Id.send_id;
++                if (gRfuSIO32Id.recv_id == backup)
++                {
++                    if (regSIODATA32 == (u16)~gRfuSIO32Id.recv_id)
++                        ++gRfuSIO32Id.count;
++                }
++            }
++            else
++            {
++                gRfuSIO32Id.lastId = regSIODATA32;
++            }
++        }
++        else
++        {
++            gRfuSIO32Id.count = 0;
++        }
++    }
++    if (gRfuSIO32Id.count < 4)
++        gRfuSIO32Id.send_id = *(gRfuSIO32Id.count + Sio32ConnectionData);
++    else
++        gRfuSIO32Id.send_id = RFU_ID;
++    gRfuSIO32Id.recv_id = ~regSIODATA32;
++    REG_SIODATA32 = (gRfuSIO32Id.send_id << 16 * (1 - gRfuSIO32Id.MS_mode))
++                  + (gRfuSIO32Id.recv_id << 16 * gRfuSIO32Id.MS_mode);
++    if (gRfuSIO32Id.MS_mode == AGB_CLK_MASTER && (gRfuSIO32Id.count != 0 || regSIODATA32 == 0x494e))
++    {
++        for (delay = 0; delay < 600; ++delay)
++            ;
++        if (gRfuSIO32Id.lastId == 0)
++            REG_SIOCNT |= SIO_ENABLE;
++    }
++}
++
++#endif
+diff --git a/src/main.c b/src/main.c
+index 33b560c..78f1a79 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -14,6 +14,10 @@
+ #include "siirtc.h"
+ #include "sound.h"
+ #include "scanline_effect.h"
++#if REVISION >= 0xA
++#include "constants/rgb.h"
++#include "sloopsvc.h"
++#endif
+ 
+ extern struct SoundInfo gSoundInfo;
+ extern u32 IntrMain[];
+@@ -104,6 +108,9 @@ void AgbMain()
+ #else
+     RegisterRamReset(RESET_ALL);
+ #endif //MODERN
++#if REVISION >= 0xA
++    *(vu16 *)BG_PLTT = RGB_BLACK;
++#endif
+     REG_WAITCNT = WAITCNT_PREFETCH_ENABLE | WAITCNT_WS0_S_1 | WAITCNT_WS0_N_3;
+     InitKeys();
+     InitIntrHandlers();
+@@ -181,6 +188,9 @@ static void InitMainCallbacks(void)
+     gMain.vblankCounter2 = 0;
+     gMain.callback1 = NULL;
+     SetMainCallback2(CB2_InitCopyrightScreenAfterBootup);
++#if REVISION >= 0xA
++    svc_SetSaveBlock2(&gSaveBlock2);
++#endif
+ }
+ 
+ static void CallCallbacks(void)
+diff --git a/src/naming_screen.c b/src/naming_screen.c
+index f386001..27eec3a 100644
+--- a/src/naming_screen.c
++++ b/src/naming_screen.c
+@@ -10,6 +10,9 @@
+ #include "palette.h"
+ #include "pokemon_icon.h"
+ #include "constants/songs.h"
++#if REVISION >= 0xA
++#include "sloopsvc.h"
++#endif
+ #include "sound.h"
+ #include "sprite.h"
+ #include "string_util.h"
+@@ -1578,6 +1581,10 @@ static void sub_80B74B0(void)
+ {
+     u8 i;
+ 
++#if REVISION >= 0xA
++    if (svc_BadWordCheck(namingScreenDataPtr->textBuffer))
++        return;
++#endif
+     for (i = 0; i < namingScreenDataPtr->template->maxChars; i++)
+     {
+         if (namingScreenDataPtr->textBuffer[i] != 0 && namingScreenDataPtr->textBuffer[i] != 0xFF)
+diff --git a/src/rtc.c b/src/rtc.c
+index 5462298..75749b5 100644
+--- a/src/rtc.c
++++ b/src/rtc.c
+@@ -7,6 +7,9 @@ static u16 sErrorStatus;
+ static struct SiiRtcInfo sRtc;
+ static u8 sProbeResult;
+ static u16 sSavedIme;
++#if REVISION >= 0xA
++static bool8 sSoftClock;
++#endif
+ 
+ struct Time gLocalTime;
+ 
+@@ -28,6 +31,42 @@ static const s32 sNumDaysInMonths[12] =
+     31,
+ };
+ 
++
++#if REVISION >= 0xA
++// The Switch application attaches its clock only to a ROM it loaded at launch; a ROM streamed into a
++// session has none, and the time is the save's play time [docs/rse_switch_build.md, The real-time clock].
++#define GPIO_READ_ENABLE_PORT (*(vu16 *)0x80000C8)
++#define SOFT_CLOCK_YEAR 1
++#define SOFT_CLOCK_MAX_HOURS 999
++
++static u8 BinaryToBcd(u32 value)
++{
++    return ((value / 10) << 4) | (value % 10);
++}
++
++static void SoftClockGetDateTime(struct SiiRtcInfo *rtc)
++{
++    u32 seconds = 0, days;
++    s32 month = 0;
++    u32 hours = gSaveBlock2.playTimeHours;
++
++    if (hours > SOFT_CLOCK_MAX_HOURS)
++        hours = SOFT_CLOCK_MAX_HOURS;
++    seconds = hours * 3600 + gSaveBlock2.playTimeMinutes * 60 + gSaveBlock2.playTimeSeconds;
++    days = seconds / 86400;
++    seconds %= 86400;
++    rtc->dayOfWeek = (1 + days) % 7;    // 2001 Jan 1 was a Monday
++    while (days >= sNumDaysInMonths[month])
++        days -= sNumDaysInMonths[month++];
++    rtc->year = BinaryToBcd(SOFT_CLOCK_YEAR);
++    rtc->month = BinaryToBcd(month + 1);
++    rtc->day = BinaryToBcd(days + 1);
++    rtc->hour = BinaryToBcd(seconds / 3600);
++    rtc->minute = BinaryToBcd(seconds / 60 % 60);
++    rtc->second = BinaryToBcd(seconds % 60);
++}
++#endif
++
+ void RtcDisableInterrupts()
+ {
+     sSavedIme = REG_IME;
+@@ -108,6 +147,14 @@ void RtcInit()
+ 
+     RtcDisableInterrupts();
+     SiiRtcUnprotect();
++#if REVISION >= 0xA
++    sSoftClock = GPIO_READ_ENABLE_PORT != TRUE;
++    if (sSoftClock)
++    {
++        RtcRestoreInterrupts();
++        return;
++    }
++#endif
+     sProbeResult = SiiRtcProbe();
+     RtcRestoreInterrupts();
+ 
+@@ -141,6 +188,13 @@ void RtcGetInfo(struct SiiRtcInfo *rtc)
+ 
+ void RtcGetDateTime(struct SiiRtcInfo *rtc)
+ {
++#if REVISION >= 0xA
++    if (sSoftClock)
++    {
++        SoftClockGetDateTime(rtc);
++        return;
++    }
++#endif
+     RtcDisableInterrupts();
+     SiiRtcGetDateTime(rtc);
+     RtcRestoreInterrupts();
+@@ -148,6 +202,13 @@ void RtcGetDateTime(struct SiiRtcInfo *rtc)
+ 
+ void RtcGetStatus(struct SiiRtcInfo *rtc)
+ {
++#if REVISION >= 0xA
++    if (sSoftClock)
++    {
++        rtc->status = SIIRTCINFO_24HOUR;
++        return;
++    }
++#endif
+     RtcDisableInterrupts();
+     SiiRtcGetStatus(rtc);
+     RtcRestoreInterrupts();
+diff --git a/src/save.c b/src/save.c
+index c03f334..466674c 100644
+--- a/src/save.c
++++ b/src/save.c
+@@ -7,6 +7,9 @@
+ #include "pokemon.h"
+ #include "save_failed_screen.h"
+ #include "ewram.h"
++#if REVISION >= 0xA
++#include "sloopsvc.h"
++#endif
+ 
+ #define FILE_SIGNATURE 0x08012025  // signature value to determine if a sector is in use
+ 
+@@ -69,6 +72,19 @@ u16 gSaveFileStatus;
+ u32 gGameContinueCallback;
+ 
+ static EWRAM_DATA u32 gLastSaveSectorStatus = 0; // used but in an unferenced function, so unused
++#if REVISION >= 0xA
++#define FRLG_SAVEBLOCK2_CHUNK 0xF24
++#define FRLG_SAVEBLOCK1_END_CHUNK 0xEE8
++#define RS_SAVEBLOCK2_SENTINEL_OFFSET 0xF20
++#define RS_SAVEBLOCK2_SENTINEL 0x57535352
++// The newest FireRed/LeafGreen copy's slot plus one: Ruby/Sapphire never loads or writes it,
++// so the title keeps its way back [docs/rse_switch_build.md, The FireRed copy].
++static EWRAM_DATA u8 sFireRedSlot = 0;
++static void IncrementSaveCounter(void);
++#define INCREMENT_SAVE_COUNTER() IncrementSaveCounter()
++#else
++#define INCREMENT_SAVE_COUNTER() gSaveCounter++
++#endif
+ 
+ // Each 4 KiB flash sector contains 3968 bytes of actual data followed by a 128 byte footer
+ #define SECTOR_DATA_SIZE 3968
+@@ -193,7 +209,7 @@ static u8 WriteSaveBlockChunks(u16 chunkId, const struct SaveBlockChunk *chunks)
+         gPrevSaveCounter = gSaveCounter;
+         gFirstSaveSector++;
+         gFirstSaveSector %= NUM_SECTORS_PER_SAVE_SLOT;
+-        gSaveCounter++;
++        INCREMENT_SAVE_COUNTER();
+         retVal = SAVE_STATUS_OK;
+ 
+         for (i = 0; i < NUM_SECTORS_PER_SAVE_SLOT; i++)
+@@ -237,6 +253,10 @@ static u8 WriteSingleChunk(u16 chunkId, const struct SaveBlockChunk *chunks)
+     for (i = 0; i < chunkSize; i++)
+         gFastSaveSection->data[i] = chunkData[i];
+     gFastSaveSection->checksum = CalculateChecksum(chunkData, chunkSize);
++#if REVISION >= 0xA
++    if (chunkId == 0)
++        *(u32 *)&gFastSaveSection->data[RS_SAVEBLOCK2_SENTINEL_OFFSET] = RS_SAVEBLOCK2_SENTINEL;
++#endif
+ 
+     return TryWriteSector(sectorNum, gFastSaveSection->data);
+ }
+@@ -259,6 +279,11 @@ static u8 HandleWriteSectorNBytes(u8 sectorNum, u8 *data, u16 size)
+ 
+ static u8 TryWriteSector(u8 sectorNum, u8 *data)
+ {
++#if REVISION >= 0xA
++    svc_WriteSector(sectorNum, data);
++    SetSectorDamagedStatus(SECTOR_OK, sectorNum);
++    return SAVE_STATUS_OK;
++#else
+     if (ProgramFlashSectorAndVerify(sectorNum, data) != 0) // is damaged?
+     {
+         SetSectorDamagedStatus(SECTOR_DAMAGED, sectorNum); // set damaged sector bits.
+@@ -269,6 +294,7 @@ static u8 TryWriteSector(u8 sectorNum, u8 *data)
+         SetSectorDamagedStatus(SECTOR_OK, sectorNum); // unset damaged sector bits. it's safe now.
+         return SAVE_STATUS_OK;
+     }
++#endif
+ }
+ 
+ static u32 RestoreSaveBackupVarsAndIncrement(const struct SaveBlockChunk *chunk) // chunk is unused
+@@ -278,7 +304,7 @@ static u32 RestoreSaveBackupVarsAndIncrement(const struct SaveBlockChunk *chunk)
+     gPrevSaveCounter = gSaveCounter;
+     gFirstSaveSector++;
+     gFirstSaveSector %= NUM_SECTORS_PER_SAVE_SLOT;
+-    gSaveCounter++;
++    INCREMENT_SAVE_COUNTER();
+     gUnknown_03005EB4 = 0;
+     gDamagedSaveSectors = 0;
+     return 0;
+@@ -339,7 +365,9 @@ static u8 sub_81255B8(u16 chunkId, const struct SaveBlockChunk *chunks)
+     u16 sector;
+     u8 *data;
+     u16 size;
++#if REVISION < 0xA
+     u8 status;
++#endif
+ 
+     // select sector number
+     sector = chunkId + gFirstSaveSector;
+@@ -364,7 +392,13 @@ static u8 sub_81255B8(u16 chunkId, const struct SaveBlockChunk *chunks)
+ 
+     // calculate checksum.
+     gFastSaveSection->checksum = CalculateChecksum(data, size);
+-
++#if REVISION >= 0xA
++    if (chunkId == 0)
++        *(u32 *)&gFastSaveSection->data[RS_SAVEBLOCK2_SENTINEL_OFFSET] = RS_SAVEBLOCK2_SENTINEL;
++    svc_ReplaceSector(sector, gFastSaveSection->data);
++    SetSectorDamagedStatus(SECTOR_OK, sector);
++    return SAVE_STATUS_OK;
++#else
+     EraseFlashSector(sector);
+ 
+     status = SAVE_STATUS_OK;
+@@ -407,6 +441,7 @@ static u8 sub_81255B8(u16 chunkId, const struct SaveBlockChunk *chunks)
+             return SAVE_STATUS_OK;
+         }
+     }
++#endif
+ }
+ 
+ static u8 WriteSomeFlashByteToPrevSector(u16 a1, const struct SaveBlockChunk *chunk)
+@@ -500,6 +535,33 @@ static u8 sub_81258BC(u16 a1, const struct SaveBlockChunk *chunks)
+     return 1;
+ }
+ 
++#if REVISION >= 0xA
++static void IncrementSaveCounter(void)
++{
++    gSaveCounter++;
++    if (sFireRedSlot != 0 && gSaveCounter % 2 == sFireRedSlot - 1)
++        gSaveCounter++;
++}
++
++static bool8 IsFireRedSector(struct SaveSector *sector, const struct SaveBlockChunk *chunks)
++{
++    u16 size;
++    if (sector->id >= NUM_SECTORS_PER_SAVE_SLOT)
++        return FALSE;
++    size = chunks[sector->id].size;
++    if (sector->id == 0)
++        size = FRLG_SAVEBLOCK2_CHUNK;
++    else if (sector->id == 4)
++        size = FRLG_SAVEBLOCK1_END_CHUNK;
++    return sector->checksum == CalculateChecksum(sector->data, size);
++}
++
++static u32 CounterWithNoCopy(void)
++{
++    return sFireRedSlot == 1 ? 1 : 0;
++}
++#endif
++
+ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+ {
+     u16 sector;
+@@ -511,6 +573,15 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+     u8 slot2Status;
+     u32 validSectors;
+     const u32 ALL_SECTORS = (1 << NUM_SECTORS_PER_SAVE_SLOT) - 1;  // bitmask of all saveblock sectors
++#if REVISION >= 0xA
++    u32 fireRedSectorFlags = 0;
++    u32 slot1FireRedCounter = 0;
++    u32 slot2FireRedCounter = 0;
++    bool8 slot1IsFireRed = FALSE;
++    bool8 slot2IsFireRed = FALSE;
++
++    sFireRedSlot = 0;
++#endif
+ 
+     // check save slot 1.
+     validSectors = 0;
+@@ -527,6 +598,13 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+                 slot1saveCounter = gFastSaveSection->counter;
+                 validSectors |= 1 << gFastSaveSection->id;
+             }
++#if REVISION >= 0xA
++            if (IsFireRedSector(gFastSaveSection, chunks))
++            {
++                slot1FireRedCounter = gFastSaveSection->counter;
++                fireRedSectorFlags |= 1 << gFastSaveSection->id;
++            }
++#endif
+         }
+     }
+ 
+@@ -541,10 +619,20 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+     {
+         slot1Status = SAVE_STATUS_EMPTY;
+     }
++#if REVISION >= 0xA
++    if (fireRedSectorFlags == ALL_SECTORS && validSectors != ALL_SECTORS)
++    {
++        slot1IsFireRed = TRUE;
++        slot1Status = SAVE_STATUS_EMPTY;
++    }
++#endif
+ 
+     // check save slot 2.
+     validSectors = 0;
+     signatureValid = FALSE;
++#if REVISION >= 0xA
++    fireRedSectorFlags = 0;
++#endif
+     for (sector = 0; sector < NUM_SECTORS_PER_SAVE_SLOT; sector++)
+     {
+         DoReadFlashWholeSection(NUM_SECTORS_PER_SAVE_SLOT + sector, gFastSaveSection);
+@@ -557,6 +645,13 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+                 slot2saveCounter = gFastSaveSection->counter;
+                 validSectors |= 1 << gFastSaveSection->id;
+             }
++#if REVISION >= 0xA
++            if (IsFireRedSector(gFastSaveSection, chunks))
++            {
++                slot2FireRedCounter = gFastSaveSection->counter;
++                fireRedSectorFlags |= 1 << gFastSaveSection->id;
++            }
++#endif
+         }
+     }
+ 
+@@ -571,6 +666,24 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+     {
+         slot2Status = SAVE_STATUS_EMPTY;
+     }
++#if REVISION >= 0xA
++    if (fireRedSectorFlags == ALL_SECTORS && validSectors != ALL_SECTORS)
++    {
++        slot2IsFireRed = TRUE;
++        slot2Status = SAVE_STATUS_EMPTY;
++    }
++    if (slot1IsFireRed && slot2IsFireRed)
++    {
++        if ((slot1FireRedCounter == -1 && slot2FireRedCounter == 0) || (slot1FireRedCounter == 0 && slot2FireRedCounter == -1))
++            sFireRedSlot = ((unsigned)(slot1FireRedCounter + 1) < (unsigned)(slot2FireRedCounter + 1)) ? 2 : 1;
++        else
++            sFireRedSlot = (slot1FireRedCounter < slot2FireRedCounter) ? 2 : 1;
++    }
++    else if (slot1IsFireRed)
++        sFireRedSlot = 1;
++    else if (slot2IsFireRed)
++        sFireRedSlot = 2;
++#endif
+ 
+     if (slot1Status == SAVE_STATUS_OK && slot2Status == SAVE_STATUS_OK)
+     {
+@@ -612,12 +725,20 @@ static u8 GetSaveValidStatus(const struct SaveBlockChunk *chunks)
+ 
+     if (slot1Status == SAVE_STATUS_EMPTY && slot2Status == SAVE_STATUS_EMPTY)
+     {
++#if REVISION >= 0xA
++        gSaveCounter = CounterWithNoCopy();
++#else
+         gSaveCounter = 0;
++#endif
+         gFirstSaveSector = 0;
+         return SAVE_STATUS_EMPTY;
+     }
+ 
++#if REVISION >= 0xA
++    gSaveCounter = CounterWithNoCopy();
++#else
+     gSaveCounter = 0;
++#endif
+     gFirstSaveSector = 0;
+     return 2;
+ }
+@@ -737,6 +858,9 @@ u8 Save_WriteDataInternal(u8 saveType)
+         WriteSaveBlockChunks(0xFFFF, sSaveBlockChunks);
+         break;
+     }
++#if REVISION >= 0xA
++    svc_FinishSave();
++#endif
+     return 0;
+ }
+ 
+@@ -792,6 +916,9 @@ u8 sub_8125DDC(void) // trade.s save
+ u8 sub_8125E04(void) // trade.s save
+ {
+     WriteSomeFlashByteToPrevSector(ARRAY_COUNT(sSaveBlockChunks), sSaveBlockChunks);
++#if REVISION >= 0xA
++    svc_FinishSave();
++#endif
+     if (gDamagedSaveSectors)
+         DoSaveFailedScreen(0);
+     return 0;
+@@ -822,6 +949,9 @@ bool8 sub_8125E6C(void)
+     {
+         WriteSomeFlashByte0x25ToPrevSector(val, sSaveBlockChunks);
+         retVal = TRUE;
++#if REVISION >= 0xA
++        svc_FinishSave();
++#endif
+     }
+     if (gDamagedSaveSectors)
+         DoSaveFailedScreen(1);
+diff --git a/src/sloopsvc.c b/src/sloopsvc.c
+new file mode 100644
+index 0000000..831c8a2
+--- /dev/null
++++ b/src/sloopsvc.c
+@@ -0,0 +1,80 @@
++#include "global.h"
++#if REVISION >= 0xA
++#include "sloopsvc.h"
++#include "librfu.h"
++
++#define SLOOP_SVC_CLOBBERS "r0", "r1", "r2", "r3", "memory"
++
++struct STWIStatus *gSTWIStatus;
++
++void STWI_set_Callback_ID(void (*callbackId)(void))
++{
++    gSTWIStatus->callbackID = callbackId;
++}
++
++void svc_WriteSector(u8 sector, u8 *data)
++{
++    asm volatile(
++        "movs r0, %0\n"
++        "movs r1, %1\n"
++        "swi 0x48\n"
++        :
++        : "l"(sector), "l"(data)
++        : SLOOP_SVC_CLOBBERS
++    );
++}
++
++void svc_ReplaceSector(u8 sector, u8 *data)
++{
++    asm volatile(
++        "movs r0, %0\n"
++        "movs r1, %1\n"
++        "swi 0x56\n"
++        :
++        : "l"(sector), "l"(data)
++        : SLOOP_SVC_CLOBBERS
++    );
++}
++
++void svc_FinishSave(void)
++{
++    asm volatile("swi 0x4c" : : : SLOOP_SVC_CLOBBERS);
++}
++
++u32 svc_BadWordCheck(u8 *str)
++{
++    u32 ret;
++    asm volatile(
++        "movs r0, %1\n"
++        "swi 0x4d\n"
++        "movs %0, r0\n"
++        : "=l"(ret)
++        : "l"(str)
++        : SLOOP_SVC_CLOBBERS
++    );
++    return ret;
++}
++
++void svc_SetSaveBlock2(struct SaveBlock2 *saveBlock2)
++{
++    asm volatile(
++        "movs r0, %0\n"
++        "swi 0x55\n"
++        :
++        : "l"(saveBlock2)
++        : SLOOP_SVC_CLOBBERS
++    );
++}
++
++void svc_SetStarter(u32 species)
++{
++    asm volatile(
++        "movs r0, %0\n"
++        "swi 0x57\n"
++        :
++        : "l"(species)
++        : SLOOP_SVC_CLOBBERS
++    );
++}
++
++#endif
+diff --git a/src/task.c b/src/task.c
+index 2956bf8..c25104f 100644
+--- a/src/task.c
++++ b/src/task.c
+@@ -97,6 +97,10 @@ static void InsertTask(u8 newTaskId)
+ 
+ void DestroyTask(u8 taskId)
+ {
++#if REVISION >= 0xA
++    if (taskId >= NUM_TASKS)
++        return;
++#endif
+     if (gTasks[taskId].isActive)
+     {
+         gTasks[taskId].isActive = FALSE;
+diff --git a/sym_common.txt b/sym_common.txt
+index b673d10..741ffa3 100644
+--- a/sym_common.txt
++++ b/sym_common.txt
+@@ -393,3 +393,8 @@ SYMBOL(gFlashNumRemainingBytes, 4)
+ SYMBOL(EraseFlashChip, 4)
+ SYMBOL(EraseFlashSector, 4)
+ SYMBOL(gFlashMaxTime, 4)
++
++#if REVISION >= 0xA
++SYMBOL(gSTWIStatus, 4)
++SYMBOL(gRfuSIO32Id, 16)
++#endif

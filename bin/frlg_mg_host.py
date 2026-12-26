@@ -88,6 +88,11 @@ def build_parser(file_config=None, *, shared_path=None, local_path=None):
               "Emerald ROM transfer after it; the running game keeps its own save "
               "[docs/rse_switch_build.md, Delivery without Atmosphere]"))
     payload_group.add_argument(
+        "--save-restore-rs", metavar="FILE",
+        help=("write the Ruby or Sapphire .sav FILE beside the console's newest save and stop there, "
+              "for a Ruby or Sapphire ROM transfer after it; the running game keeps its own save "
+              "[docs/rse_switch_build.md, Delivery without Atmosphere]"))
+    payload_group.add_argument(
         "--bad-apple", nargs="?", const="hq", default=None, metavar="PAYLOAD",
         help=("write a Bad Apple!! payload (bundled 248 KiB hq by default, compact for 56 KiB, or a .bada from "
               "tools/frlg/bad_apple.py) into 0x08F40000 and bind Mom's RAM script in one Mystery Gift session"))
@@ -704,9 +709,9 @@ def build_run_config(parser, args):
         parser.error("Ruby and Sapphire have no Mystery Gift menu, only the e-Reader's Mystery "
                      "Event (docs/rse.md)")
     save_session = args.save_backup or args.save_restore
-    if emerald and args.save_restore_emerald:
-        parser.error("--save-restore-emerald runs from FireRed or LeafGreen; under Emerald, --save-restore puts "
-                     "a FireRed save back")
+    if emerald and (args.save_restore_emerald or args.save_restore_rs):
+        parser.error("--save-restore-emerald / --save-restore-rs runs from FireRed or LeafGreen; under Emerald, "
+                     "--save-restore puts a FireRed save back")
     if emerald and not args.gift_file and not save_session and (args.news is not None or args.buffer_script is not None
                                            or args.gift != wonder_card_events.GIFT_EVENT_POKEMON):
         parser.error("an Emerald console takes an Emerald --gift-file or --gift event-pokemon; the "
@@ -976,6 +981,13 @@ def _save_session(parser, args, config):
                 sav.emerald_first(handle.read())
         except (OSError, sav.SaveError) as exc:
             parser.error(f"--save-restore-emerald: {exc}")
+    if args.save_restore_rs:
+        from pokeldn.frlg.save import sav
+        try:
+            with open(args.save_restore_rs, "rb") as handle:
+                sav.rs_first(handle.read())
+        except (OSError, sav.SaveError) as exc:
+            parser.error(f"--save-restore-rs: {exc}")
     if args.save_restore:
         from pokeldn.frlg.save import sav
         try:
@@ -986,8 +998,9 @@ def _save_session(parser, args, config):
         if not summary.sound:
             parser.error("--save-restore: the save has no whole copy of a game in it")
     app = SaveTransferHostApplication(
-        config, backup=args.save_backup, restore=args.save_restore or args.save_restore_emerald,
-        emerald=bool(args.save_restore_emerald),
+        config, backup=args.save_backup,
+        restore=args.save_restore or args.save_restore_emerald or args.save_restore_rs,
+        emerald=bool(args.save_restore_emerald), rs=bool(args.save_restore_rs),
         resume_dir=args.save_resume_dir, transport_factory=host_cli.transport_factory(parser, args),
         log=trade_runtime.ConsoleLog(args.verbose))
     return _finish(app)
@@ -1137,7 +1150,8 @@ def main(argv=None):
     program = next((name for name in PROGRAMS if getattr(args, name)), None)
     runs_session = (
         program or args.rom_transfer
-        or args.save_backup or args.save_restore or args.save_restore_emerald or not (args.export_gift or args.save_to_board)
+        or args.save_backup or args.save_restore or args.save_restore_emerald or args.save_restore_rs
+        or not (args.export_gift or args.save_to_board)
     )
     if args.verbose and runs_session and not args.over_ip and not args.print_effective_config:
         parser.error("--verbose is unavailable in live mode; use --capture")
@@ -1153,7 +1167,8 @@ def main(argv=None):
         parser.error("--rom-live, --rom-base, --rom-no-boot and --rom-homebrew go with --rom-transfer")
     placed = args.trigger not in (None, places.PERSON)
     if placed and (args.news is not None or args.buffer_script is not None or args.rom_transfer or args.save_backup
-                   or args.save_restore or args.save_restore_emerald or args.export_gift or args.save_to_board):
+                   or args.save_restore or args.save_restore_emerald or args.save_restore_rs
+                   or args.export_gift or args.save_to_board):
         parser.error("--trigger goes with a gift someone hands over, sent from here")
     if placed and (args.version == "emerald" or args.expect_console == "emerald"):
         parser.error("--trigger knows the house of FireRed and LeafGreen only")
@@ -1162,7 +1177,7 @@ def main(argv=None):
         return _program_session(parser, args, config, program)
     if args.rom_transfer:
         return _rom_session(parser, args, config)
-    if args.save_backup or args.save_restore or args.save_restore_emerald:
+    if args.save_backup or args.save_restore or args.save_restore_emerald or args.save_restore_rs:
         if args.save_to_board:
             parser.error("--save-to-board keeps a gift; a save session sends none")
         return _save_session(parser, args, config)

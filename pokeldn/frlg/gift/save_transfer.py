@@ -47,6 +47,7 @@ NOT_RESTORED = _encode_message("The save could not be written.\nNothing was save
 FIRERED_BACK = _encode_message("Your FireRed save is back.\nClose the game now.", None)
 FIRERED_NOT_BACK = _encode_message("The save could not be written.\nDo not save. Try it again.", None)
 EMERALD_WRITTEN = _encode_message("The Emerald save is written.\nThis game keeps its own.", None)
+RS_WRITTEN = _encode_message("The Ruby/Sapphire save is in.\nThis game keeps its own.", None)
 REFUSED = _encode_message("This save is for another\ncartridge. Nothing changed.", None)
 
 
@@ -327,13 +328,14 @@ class SaveRestoreServer(_Server):
     """Write `save` beside the chip's newest copy, check each sector, then load it; the success
     message makes the game save it [docs/frlg_gift.md, Save backup and restore].
 
-    `emerald`: `save` is Emerald's and FireRed runs. `under_emerald`: `save` is FireRed's and Emerald
-    runs; the copy goes beside Emerald's own and the chip is stored with no save by the game
-    [docs/rse_switch_build.md, Returning to FireRed]."""
+    `emerald`: `save` is Emerald's and FireRed runs. `rs`: `save` is Ruby or Sapphire's and FireRed
+    runs. `under_emerald`: `save` is FireRed's and Emerald runs; the copy goes beside Emerald's own
+    and the chip is stored with no save by the game [docs/rse_switch_build.md, Returning to FireRed]."""
 
-    def __init__(self, save, *, emerald=False, **kwargs):
+    def __init__(self, save, *, emerald=False, rs=False, **kwargs):
         self.save = sav.normalize(save)
         self.emerald = emerald
+        self.rs = rs
         self.failed = None
         self.loaded = None
         super().__init__(**kwargs)
@@ -345,6 +347,8 @@ class SaveRestoreServer(_Server):
         try:
             if self.emerald:
                 first = sav.emerald_first(self.save)
+            elif self.rs:
+                first = sav.rs_first(self.save)
             else:
                 first = None
                 sav.check_restorable(self.save, japanese=build.language == "japanese")
@@ -362,7 +366,8 @@ class SaveRestoreServer(_Server):
         self.info("The chip's newest copy is " + (f"slot {newest[0]}, counter {newest[1]}"
                                                   if newest else "missing") + ".")
         plan = sav.sectors_to_write(self.save, footers, first,
-                                    keep_game_copy=self.emerald or self.under_emerald)
+                                    keep_game_copy=self.emerald or self.rs or self.under_emerald,
+                                    rs_sentinel=self.rs)
         self.progress(0, len(plan))
         written = 0
         for batch in restore_batches(plan):
@@ -383,12 +388,13 @@ class SaveRestoreServer(_Server):
                 yield from self._end(FIRERED_NOT_BACK if self.under_emerald else NOT_RESTORED,
                                      False, SVR_MSG_NOTHING_SENT)
                 yield from self._finished()
-        if self.emerald:
-            # FireRed's load fails on Emerald's checksums and its save would destroy the copy.
+        if self.emerald or self.rs:
+            # FireRed's load fails on Emerald/R/S checksums and its save would destroy the copy.
             self.outcome = "written"
+            target = "Emerald" if self.emerald else "Ruby/Sapphire"
             self.info(f"All {len(plan)} sectors written and read back; the running game keeps its own "
-                      "save, and Emerald loads this one at its boot.")
-            yield from self._end(EMERALD_WRITTEN, False, SVR_MSG_NOTHING_SENT)
+                      f"save, and {target} loads this one at its boot.")
+            yield from self._end(EMERALD_WRITTEN if self.emerald else RS_WRITTEN, False, SVR_MSG_NOTHING_SENT)
             yield from self._finished()
         yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*_reporting(MG_LINKID_NEWS)))
         yield self.send(MG_LINKID_NEWS, finish_message())

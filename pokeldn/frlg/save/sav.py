@@ -25,6 +25,12 @@ CHUNK_SIZES = {"latin": (3876, 3968, 3968, 3968, 3816, 3968, 3968, 3968, 3968, 3
 
 # Emerald's chunks by id [pokeemerald save.c]; pokeldn.rse.constants holds the same table.
 EMERALD_CHUNK_SIZES = (0xF2C, *(0xF80,) * 3, 0xF08, *(0xF80,) * 8, 0x7D0)
+# Ruby/Sapphire's chunks by id [pokeruby src/save.c]: SaveBlock2 is 0x890, SaveBlock1 is 0x3AC0.
+RS_CHUNK_SIZES = (0x890, *(0xF80,) * 3, 0xC40, *(0xF80,) * 8, 0x7D0)
+# Non-zero word written at 0xF20 (inside FireRed's 0xF24 SaveBlock2 chunk, past R/S's 0x890) so
+# stock FireRed always rejects an R/S slot and loads its own copy [docs/rse_switch_build.md].
+RS_SENTINEL_OFFSET = 0xF20
+RS_SENTINEL = bytes.fromhex("52535357")
 
 
 class SaveError(ValueError):
@@ -230,7 +236,26 @@ def emerald_first(data):
     return (whole[0] if len(whole) == 1 else _newer(*whole)).first
 
 
-def sectors_to_write(data, footers, first=None, keep_game_copy=False):
+def rs_first(data):
+    """-> the first physical sector of the copy Ruby or Sapphire loads; SaveError with no whole copy."""
+    data = normalize(data)
+    whole = []
+    for index in (0, 1):
+        ids, counter = set(), None
+        for n in range(index * SLOT_SECTORS, (index + 1) * SLOT_SECTORS):
+            ident, checksum, signature, counter_here = footer(data, n)
+            if (signature == SECTOR_SIGNATURE and ident < SLOT_SECTORS
+                    and sector_checksum(sector(data, n), RS_CHUNK_SIZES[ident]) == checksum):
+                ids.add(ident)
+                counter = counter_here
+        if len(ids) == SLOT_SECTORS:
+            whole.append(Slot(index, True, counter, ()))
+    if not whole:
+        raise SaveError("the save has no whole copy of a Ruby or Sapphire game in it")
+    return (whole[0] if len(whole) == 1 else _newer(*whole)).first
+
+
+def sectors_to_write(data, footers, first=None, keep_game_copy=False, rs_sentinel=False):
     """-> [(physical sector, 4096 bytes)] in write order; `first` is the file's copy to write, by
     default the one this game loads.
 
@@ -240,8 +265,9 @@ def sectors_to_write(data, footers, first=None, keep_game_copy=False):
     copy's id 0 there is erased first and the new id 0 written last.
 
     `keep_game_copy`: the slot beside the running game's own copy instead, by the gSaveCounter
-    save-restore.s reports. An Emerald copy already on the chip can be the newest, and FireRed's copy
-    is the title's way back [docs/rse_switch_build.md, The FireRed copy]."""
+    save-restore.s reports. An Emerald/R/S copy already on the chip can be the newest, and FireRed's copy
+    is the title's way back [docs/rse_switch_build.md, The FireRed copy].
+    `rs_sentinel`: stamp RS_SENTINEL at 0xF20 in sector 0 so stock FireRed rejects the R/S slot."""
     data = normalize(data)
     if first is None:
         summary = describe(data)
@@ -259,6 +285,8 @@ def sectors_to_write(data, footers, first=None, keep_game_copy=False):
     for i in range(SLOT_SECTORS):
         raw = bytearray(sector(data, first + i))
         raw[SECTOR_COUNTER_OFF:SECTOR_COUNTER_OFF + 4] = counter.to_bytes(4, "little")
+        if rs_sentinel and _u16(raw, SECTOR_ID_OFF) == SECTOR_ID_SAVEBLOCK2:
+            raw[RS_SENTINEL_OFFSET:RS_SENTINEL_OFFSET + 4] = RS_SENTINEL
         copy.append((target * SLOT_SECTORS + i, bytes(raw)))
     out = []
     for i in range(SLOT_SECTORS):

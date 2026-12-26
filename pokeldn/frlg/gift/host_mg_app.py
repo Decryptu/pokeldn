@@ -862,9 +862,10 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
 
     ACTIVITY_NOUN = "save transfer"
 
-    def __init__(self, config, *, backup=None, restore=None, resume_dir=None, emerald=False, **kwargs):
+    def __init__(self, config, *, backup=None, restore=None, resume_dir=None, emerald=False, rs=False, **kwargs):
         super().__init__(config, **kwargs)
         self.emerald = emerald
+        self.rs = rs
         self.under_emerald = config.profile.version == "emerald"
         if (backup is None) == (restore is None):
             raise ValueError("a save session either backs up or restores")
@@ -893,7 +894,7 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
             server = save_transfer.SaveBackupServer(resume_dir=self.resume_dir, **common)
         else:
             with open(self.restore_path, "rb") as handle:
-                server = save_transfer.SaveRestoreServer(handle.read(), emerald=self.emerald, **common)
+                server = save_transfer.SaveRestoreServer(handle.read(), emerald=self.emerald, rs=self.rs, **common)
         return HostMysteryGiftEngine(server=server, link_player=link_player,
                                      trust_pia=self.config.trust_pia, timing=timing, log=self.log)
 
@@ -903,8 +904,9 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
         if self.backup_path:
             self.info(f"Save backup: the console sends its whole 128 KB save; it goes to "
                       f"{self.backup_path}. The console's save is not changed.")
-        elif self.emerald:
-            self.info(f"Emerald save: {self.restore_path} goes beside the console's newest save, every "
+        elif self.emerald or self.rs:
+            game = "Emerald" if self.emerald else "Ruby/Sapphire"
+            self.info(f"{game} save: {self.restore_path} goes beside the console's newest save, every "
                       "sector is read back, and the game does not load it.")
         elif self.under_emerald:
             self.info(f"FireRed save: {self.restore_path} goes beside Emerald's save, every sector is read "
@@ -941,7 +943,8 @@ class SaveTransferHostApplication(MysteryGiftHostApplication):
             show_done("restore")
             print("Save restored. Let the console finish saving; CONTINUE then loads it.")
         elif outcome == "written":
-            print("Emerald save written. Run the ROM transfer in this same launch or the next one.")
+            game = "Emerald" if self.emerald else "Ruby/Sapphire"
+            print(f"{game} save written. Run the ROM transfer in this same launch or the next one.")
         elif outcome == "put-back":
             show_done("restore")
             print("The FireRed save is back on the console. Close the game now: FireRed loads it at the next launch.")
