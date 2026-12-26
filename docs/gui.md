@@ -719,7 +719,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r gui/requirements.txt
 dotnet build -c Release services/pkhex -warnaserror
-python scripts/build_client.py    # optional: file drops; needs Flutter
+python scripts/build_client.py    # optional: file drops, chained scrolling; needs Flutter
 python gui/main.py
 ```
 

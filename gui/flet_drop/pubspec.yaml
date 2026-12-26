@@ -1,5 +1,5 @@
 name: flet_drop
-description: Files dragged from the desktop onto a Flet control.
+description: What the app adds to Flet's client, file drops and chained scrolling.
 version: 0.1.0
 publish_to: none
 
@@ -13,3 +13,4 @@ dependencies:
   desktop_drop: ^0.7.0
   # The client pins it with a dependency override (scripts/build_client.py).
   flet: any
+  material_ui: any

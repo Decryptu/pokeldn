@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build Flet's desktop client with gui/flet_drop, so files dragged from the desktop reach the app.
+"""Build Flet's desktop client with gui/flet_drop: files dragged from the desktop reach the app, and
+scrolling goes on in the outer column at the end of an inner box.
 
-Flet's own client takes no file drops. This checks out Flet's source at the installed version, adds
+Flet's own client does neither. This checks out Flet's source at the installed version, adds
 the extension, and builds the client into gui/client/<platform>; gui/main.py runs it and
 scripts/pack_app.py bundles it. Needs Flutter on PATH, the version `flet --version --json` names.
 """
@@ -65,6 +66,18 @@ def skip_rive_setup(client: Path) -> None:
     project.write_text(text)
 
 
+def chain_scrolling(page: Path, main: Path) -> None:
+    """Gives every scrollable gui/flet_drop/lib/scroll_chain.dart; Flet has no hook for its MaterialApp."""
+    text, count = re.subn(r"\bMaterialApp(\.router)?\(\n", r"\g<0>scrollBehavior: const ChainedScrollBehavior(),\n",
+                          page.read_text())
+    assert count == 2, "Flet's page.dart changed shape"
+    page.write_text("import 'package:flet_drop/scroll_chain.dart';\n" + text)
+    text = main.read_text()
+    assert "    runApp(app);\n" in text, "Flet's client main.dart changed shape"
+    main.write_text("import 'package:flet_drop/scroll_chain.dart';\n"
+                    + text.replace("    runApp(app);\n", "    runApp(ScrollChain(child: app));\n"))
+
+
 def thin(app: Path) -> None:
     """Flutter builds a universal client; the release is per architecture, so keep this machine's half."""
     arch = os.uname().machine
@@ -76,8 +89,9 @@ def thin(app: Path) -> None:
 
 
 def patch(client: Path) -> None:
+    page = client.parent / "packages/flet/lib/src/controls/page.dart"
     subprocess.run(["git", "checkout", "--", "pubspec.yaml", "lib/main.dart", "macos/Podfile",
-                    "macos/Runner.xcodeproj/project.pbxproj"], cwd=client, check=True)
+                    "macos/Runner.xcodeproj/project.pbxproj", str(page)], cwd=client, check=True)
     if sys.platform == "darwin":
         raise_macos_floor(client)
         skip_rive_setup(client)
@@ -92,6 +106,7 @@ def patch(client: Path) -> None:
     assert anchor in text, "Flet's client main.dart changed shape"
     text = text.replace(anchor, anchor + "    flet_drop.Extension(),\n", 1)
     main.write_text("import 'package:flet_drop/flet_drop.dart' as flet_drop;\n" + text)
+    chain_scrolling(page, main)
 
 
 def main() -> int:
