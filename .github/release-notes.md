@@ -1,12 +1,15 @@
-# pokeldn 0.78.2
+# pokeldn 0.79.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Plugins on Windows** now displays the USB Wi-Fi adapter picker correctly. In narrow windows,
-  the USB ID field sits on its own line so the picker has room.
+- **Ruby and Sapphire Switch build and save restore:** `tools/rse/ruby_switch_build.py` and
+  `tools/rse/pokeruby_switch.patch` build Pokemon Ruby and Sapphire for the ten Latin Switch
+  FireRed/LeafGreen cartridges with Sloop save syscalls, FireRed save-slot preservation, and a
+  software clock. `bin/frlg_mg_host.py --save-restore-rs` writes a Ruby or Sapphire `.sav` beside
+  the console's FireRed save without overwriting it.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
