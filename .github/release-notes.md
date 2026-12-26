@@ -1,18 +1,12 @@
-# pokeldn 0.81.0
+# pokeldn 0.81.1
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Sending mods is fixed**: small FireRed/LeafGreen mods, such as Nuzlocke, Randomizer and Quality of Life, and
-  homebrew ROMs stopped with an error before they reached the console.
-- **Survivors**, a new mod for FireRed and LeafGreen: your first Pokemon holds out for ten minutes against waves of
-  wild ones, then fights a boss. Its moves fire by themselves; dash, pick an upgrade at each level and
-  evolve the moves over five places. Coins buy upgrades that stay in your save.
-- **Mods page**: Minecraft, Roaming Pokemon and Linux have pictures, and DOOM a second one.
-
-Back up your save (Your save) before you send a mod.
+- **Scrolling** on Windows, macOS and Linux: when a box reaches its top or bottom, the same swipe or wheel turn goes on in
+  the column around it.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
