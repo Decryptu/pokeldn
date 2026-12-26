@@ -8,6 +8,7 @@ description = "In the grass, caves and water, each with the species, level and n
 icon = "leaf"
 color = "teal"
 minutes = 2
+screenshots = ["roaming-pokemon-1.png", "roaming-pokemon-2.png", "roaming-pokemon-3.png"]
 controls = [
     { press = "Walk into one", does = "Battle it" },
     { press = "A", does = "Battle the one in front of you" },

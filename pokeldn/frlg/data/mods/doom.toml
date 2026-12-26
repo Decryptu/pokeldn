@@ -9,7 +9,7 @@ icon = "skull"
 color = "red"
 place = "console"
 minutes = 40
-screenshots = ["doom-1.png"]
+screenshots = ["doom-1.png", "doom-2.png"]
 controls = [
     { press = "D-Pad", does = "Move" },
     { press = "B", does = "Fire" },

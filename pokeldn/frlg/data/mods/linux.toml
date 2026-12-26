@@ -9,6 +9,7 @@ icon = "terminal"
 color = "yellow"
 place = "pc"
 minutes = 45
+screenshots = ["linux-1.png", "linux-2.png"]
 controls = [
     { press = "D-Pad and A", does = "Type" },
     { press = "B", does = "Erase" },

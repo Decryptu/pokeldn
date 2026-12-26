@@ -8,6 +8,7 @@ description = "Trees, cliffs, fences and the ground come apart in blocks, and bl
 icon = "blocks"
 color = "orange"
 minutes = 3
+screenshots = ["minecraft-1.png", "minecraft-2.png", "minecraft-3.png"]
 controls = [
     { press = "R", does = "Bring out the hotbar" },
     { press = "L / R", does = "Choose a block" },
