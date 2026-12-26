@@ -1,0 +1,32 @@
+schema = 1
+id = "survivors"
+name = "Survivors"
+version = "1.0"
+author = "pokeldn"
+summary = "One Pokémon of yours against waves of wild ones"
+description = "Hold out for ten minutes while your moves fire by themselves. Choose an upgrade at each level, open the balls and use the shrines you find, evolve your moves and beat the boss of five places. The coins you bring back buy upgrades for good, kept in your save."
+icon = "skull"
+color = "purple"
+screenshots = ["swarm.png", "levelup.png", "boss.png"]
+license = "MIT"
+controls = [{ press = "D-Pad", does = "Move" }, { press = "A or B", does = "Dash through your foes" }, { press = "START", does = "Pause, your build, give up" }]
+
+[program]
+kind = "resident"
+file = "program.bin"
+source = "mod.c"
+question = "Play SURVIVORS?"
+off = "SURVIVORS is off."
+
+[[options]]
+key = "button"
+label = "Play again from anywhere"
+help = "Buttons to press together on the map"
+values = ["L+R", "L+SELECT", "Off"]
+default = "L+R"
+
+[[options]]
+key = "rewards"
+label = "Items and money for your game"
+help = "Some money after a run, and an item for each place you clear"
+default = true

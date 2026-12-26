@@ -28,7 +28,8 @@ ADDRESSES = {
         learnsets=0x08255E2C, evolutions=0x08251DCC, battle_moves=0x0824927C, exp_tables=0x0824C15C,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x08247684,
         trades=0x08265604, trainers=0x082370FC, species_names=0x0823E514, bag_again=0x0810DCA1,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822D6E0, mon_palettes=0x0822F940, item_icons=0x083CC33C,
+        effect_pics=0x083A51A8, effect_palettes=0x083A5AB0),
     "BPGF": dict(
         play_starts=0x0805814C, new_game=0x08059F64, field_input=0x0807033C, repel_step=0x080868F8,
         running_disallowed=0x080C0E60, text_printers=0x08002D50, remove_bag_item=0x0809DB98, check_party_move=0x0806F91C,
@@ -56,7 +57,8 @@ ADDRESSES = {
         learnsets=0x08255E0C, evolutions=0x08251DAC, battle_moves=0x08249258, exp_tables=0x0824C138,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x08247660,
         trades=0x082655E4, trainers=0x082370D8, species_names=0x0823E4F0, bag_again=0x0810DC79,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822D6BC, mon_palettes=0x0822F91C, item_icons=0x083CC178,
+        effect_pics=0x083A5188, effect_palettes=0x083A5A90),
     "BPRE": dict(
         play_starts=0x08057FF0, new_game=0x08059E08, field_input=0x08070234, repel_step=0x0808681C,
         running_disallowed=0x080C0BFC, text_printers=0x08002D68, remove_bag_item=0x0809D93C, check_party_move=0x0806F814,
@@ -84,7 +86,8 @@ ADDRESSES = {
         learnsets=0x0825B380, evolutions=0x08257320, battle_moves=0x0824E7D0, exp_tables=0x082516B0,
         battle_busy=0x02023BC4, battle_controllers=0x030042B0, battle_outcome=0x02023E86, type_chart=0x0824CC1C,
         trades=0x0826AB58, trainers=0x0823C694, species_names=0x08243AAC, bag_again=0x0810DA89,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x08232C78, mon_palettes=0x08234ED8, item_icons=0x083D1D90,
+        effect_pics=0x083AA704, effect_palettes=0x083AB00C),
     "BPGE": dict(
         play_starts=0x08057FF0, new_game=0x08059E08, field_input=0x08070234, repel_step=0x080867F0,
         running_disallowed=0x080C0BD0, text_printers=0x08002D68, remove_bag_item=0x0809D910, check_party_move=0x0806F814,
@@ -112,7 +115,8 @@ ADDRESSES = {
         learnsets=0x0825B360, evolutions=0x08257300, battle_moves=0x0824E7AC, exp_tables=0x0825168C,
         battle_busy=0x02023BC4, battle_controllers=0x030042B0, battle_outcome=0x02023E86, type_chart=0x0824CBF8,
         trades=0x0826AB38, trainers=0x0823C670, species_names=0x08243A88, bag_again=0x0810DA61,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x08232C54, mon_palettes=0x08234EB4, item_icons=0x083D1BCC,
+        effect_pics=0x083AA6E4, effect_palettes=0x083AAFEC),
     "BPRS": dict(
         play_starts=0x08058160, new_game=0x08059F78, field_input=0x08070350, repel_step=0x08086938,
         running_disallowed=0x080C0E94, text_printers=0x08002D50, remove_bag_item=0x0809DBD8, check_party_move=0x0806F930,
@@ -140,7 +144,8 @@ ADDRESSES = {
         learnsets=0x082571A4, evolutions=0x08253144, battle_moves=0x0824A5F4, exp_tables=0x0824D4D4,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x082489E4,
         trades=0x0826697C, trainers=0x0823845C, species_names=0x0823F874, bag_again=0x0810DD0D,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822EA40, mon_palettes=0x08230CA0, item_icons=0x083CD6B4,
+        effect_pics=0x083A6520, effect_palettes=0x083A6E28),
     "BPGS": dict(
         play_starts=0x08058160, new_game=0x08059F78, field_input=0x08070350, repel_step=0x0808690C,
         running_disallowed=0x080C0E68, text_printers=0x08002D50, remove_bag_item=0x0809DBAC, check_party_move=0x0806F930,
@@ -168,7 +173,8 @@ ADDRESSES = {
         learnsets=0x08257184, evolutions=0x08253124, battle_moves=0x0824A5D0, exp_tables=0x0824D4B0,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x082489C0,
         trades=0x0826695C, trainers=0x08238438, species_names=0x0823F850, bag_again=0x0810DCE5,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822EA1C, mon_palettes=0x08230C7C, item_icons=0x083CD4F0,
+        effect_pics=0x083A6500, effect_palettes=0x083A6E08),
     "BPRD": dict(
         play_starts=0x0805808C, new_game=0x08059EA4, field_input=0x0807027C, repel_step=0x08086864,
         running_disallowed=0x080C0DCC, text_printers=0x08002D64, remove_bag_item=0x0809DB04, check_party_move=0x0806F85C,
@@ -196,7 +202,8 @@ ADDRESSES = {
         learnsets=0x0825B900, evolutions=0x082578A0, battle_moves=0x0824ED50, exp_tables=0x08251C30,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x0824D148,
         trades=0x0826B0D8, trainers=0x0823CBC0, species_names=0x08243FD8, bag_again=0x0810DBE1,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x082331A4, mon_palettes=0x08235404, item_icons=0x083D1E10,
+        effect_pics=0x083AAC7C, effect_palettes=0x083AB584),
     "BPGD": dict(
         play_starts=0x0805808C, new_game=0x08059EA4, field_input=0x0807027C, repel_step=0x08086838,
         running_disallowed=0x080C0DA0, text_printers=0x08002D64, remove_bag_item=0x0809DAD8, check_party_move=0x0806F85C,
@@ -224,7 +231,8 @@ ADDRESSES = {
         learnsets=0x0825B8E0, evolutions=0x08257880, battle_moves=0x0824ED2C, exp_tables=0x08251C0C,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x0824D124,
         trades=0x0826B0B8, trainers=0x0823CB9C, species_names=0x08243FB4, bag_again=0x0810DBB9,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x08233180, mon_palettes=0x082353E0, item_icons=0x083D1C4C,
+        effect_pics=0x083AAC5C, effect_palettes=0x083AB564),
     "BPRI": dict(
         play_starts=0x08058078, new_game=0x08059E90, field_input=0x08070268, repel_step=0x08086850,
         running_disallowed=0x080C0DAC, text_printers=0x08002D64, remove_bag_item=0x0809DAF0, check_party_move=0x0806F848,
@@ -252,7 +260,8 @@ ADDRESSES = {
         learnsets=0x08254ABC, evolutions=0x08250A5C, battle_moves=0x08247F0C, exp_tables=0x0824ADEC,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x0824631C,
         trades=0x08264294, trainers=0x08235D94, species_names=0x0823D1AC, bag_again=0x0810DC25,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822C378, mon_palettes=0x0822E5D8, item_icons=0x083CAFCC,
+        effect_pics=0x083A3E38, effect_palettes=0x083A4740),
     "BPGI": dict(
         play_starts=0x08058078, new_game=0x08059E90, field_input=0x08070268, repel_step=0x08086824,
         running_disallowed=0x080C0D80, text_printers=0x08002D64, remove_bag_item=0x0809DAC4, check_party_move=0x0806F848,
@@ -280,7 +289,8 @@ ADDRESSES = {
         learnsets=0x08254A9C, evolutions=0x08250A3C, battle_moves=0x08247EE8, exp_tables=0x0824ADC8,
         battle_busy=0x02023BC4, battle_controllers=0x03004200, battle_outcome=0x02023E86, type_chart=0x082462F8,
         trades=0x08264274, trainers=0x08235D70, species_names=0x0823D188, bag_again=0x0810DBFD,
-        shared_exp=0x02023F4E),
+        shared_exp=0x02023F4E, front_pics=0x0822C354, mon_palettes=0x0822E5B4, item_icons=0x083CAE08,
+        effect_pics=0x083A3E18, effect_palettes=0x083A4720),
     "BPRJ": dict(
         play_starts=0x0805790C, new_game=0x08059720, field_input=0x0806FA84, repel_step=0x080864C8,
         running_disallowed=0x080C1F64, text_printers=0x08002D38, remove_bag_item=0x0809D3EC, check_party_move=0x0806F064,
@@ -308,7 +318,8 @@ ADDRESSES = {
         learnsets=0x08213AC4, evolutions=0x0820FA64, battle_moves=0x08206F14, exp_tables=0x08209DF4,
         battle_busy=0x02023B24, battle_controllers=0x03004210, battle_outcome=0x02023DE6, type_chart=0x0820582C,
         trades=0x08226C00, trainers=0x081F78E0, species_names=0x081FD5C0, bag_again=0x0810E66D,
-        shared_exp=0x02023EAE),
+        shared_exp=0x02023EAE, front_pics=0x081EDF98, mon_palettes=0x081F01F8, item_icons=0x0839604C,
+        effect_pics=0x0836A4E8, effect_palettes=0x0836ADF0),
     "BPGJ": dict(
         play_starts=0x0805790C, new_game=0x08059720, field_input=0x0806FA84, repel_step=0x0808649C,
         running_disallowed=0x080C1F38, text_printers=0x08002D38, remove_bag_item=0x0809D3C0, check_party_move=0x0806F064,
@@ -336,7 +347,8 @@ ADDRESSES = {
         learnsets=0x08213AA4, evolutions=0x0820FA44, battle_moves=0x08206EF0, exp_tables=0x08209DD0,
         battle_busy=0x02023B24, battle_controllers=0x03004210, battle_outcome=0x02023DE6, type_chart=0x08205808,
         trades=0x08226BE0, trainers=0x081F78BC, species_names=0x081FD59C, bag_again=0x0810E645,
-        shared_exp=0x02023EAE),
+        shared_exp=0x02023EAE, front_pics=0x081EDF74, mon_palettes=0x081F01D4, item_icons=0x08395EBC,
+        effect_pics=0x0836A4C8, effect_palettes=0x0836ADD0),
 }
 
 # What each hook moves out of the way: (code, {offset: what it calls or loads})

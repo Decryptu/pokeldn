@@ -8,7 +8,7 @@ nav_order: 3
 A mod is a program that runs inside FireRed or LeafGreen on the Switch. The app's **Mods** page sends
 the ones that come with it (DOOM, Linux, Kanto 3D, [Roaming Pokemon](frlg_gift.md#roaming-pokemon),
 [Minecraft](frlg_gift.md#minecraft), Bad Apple!!, [Quality of Life](#quality-of-life), [Nuzlocke](#nuzlocke),
-[Randomizer](#randomizer), Kanto by Night, Pocket Nurse) and any `.pokemod` file. Plugins extend the app ([Plugins](plugins.md)); mods run in the game.
+[Randomizer](#randomizer), [Survivors](#survivors), Kanto by Night, Pocket Nurse) and any `.pokemod` file. Plugins extend the app ([Plugins](plugins.md)); mods run in the game.
 
 ## Use a mod
 
@@ -107,6 +107,55 @@ moves; its stats follow the new numbers when they are next worked out.
 
 Turning the mod off at Mom puts the game's own tables back.
 
+## Survivors
+
+A game of its own inside FireRed and LeafGreen, after Vampire Survivors: the first Pokémon of the party against waves of
+wild ones, for ten minutes, then a boss. L and R together on the map open it (an option: L and SELECT, or no buttons), and so
+does the answer YES to its question. The Pokémon's level, stats and type set how it starts and its first move; nothing
+happens to it or to the party.
+
+| | |
+|---|---|
+| D-Pad | move; the moves fire by themselves |
+| A or B | dash through the foes |
+| START | pause, the build, give up |
+| SELECT | other cards at a level up |
+
+- **Level up**: three or four cards, a new move, a held item or a better level of one. Rarer ones give more. Four moves and
+  four items at most.
+- **Evolve**: a move at level 8 evolves in the next ball opened, if its item is held.
+- **On the ground**: Poké Balls (the first is free, each costs more coins), shrines (stand in one for a bonus, call strong
+  foes, or trade tougher foes for more coins), berries, magnets that call every gem. An arrow points to the nearest.
+- **Bosses**: at 2:30, 5:00 and 7:30, and the last at 10:00. Once it is beaten, stop there or go on against tougher and
+  tougher foes.
+
+| move | evolves with | into |
+|---|---|---|
+| EMBER | CHARCOAL | FIRE BLAST |
+| RAZOR LEAF | QUICK CLAW | PETAL DANCE |
+| BUBBLE | MYSTIC WATER | SURF |
+| THUNDERSHOCK | MAGNET | THUNDER |
+| ROLLOUT | HARD STONE | ANCIENTPOWER |
+| SMOG | LEFTOVERS | TOXIC |
+| BONEMERANG | CARBOS | BONE RUSH |
+| PSYWAVE | SCOPE LENS | SHADOW BALL |
+
+Clearing a place opens the next and gives an item once:
+
+| place | last boss | item |
+|---|---|---|
+| Route 1 | SNORLAX | RARE CANDY |
+| Mt. Moon | ONIX | MOON STONE |
+| Pokémon Tower | GENGAR | LEFTOVERS |
+| Seafoam Islands | ARTICUNO | PP MAX |
+| Cerulean Cave | MEWTWO | MASTER BALL |
+
+A run also pays up to $5000. The option **Items and money for your game** turns the items and the money off. The coins of a
+run buy upgrades for good, and SELECT gives them all back.
+
+Coins, upgrades, best times and cleared places are in the save: 40 bytes at `0x3AAC` of SaveBlock1, which the game never
+uses. They are kept once the player saves in the game. The pictures and the music are the cartridge's own.
+
 ## Make a mod
 
 **Make a mod** writes a folder in `Mods/Projects` with a mod that works: `mod.toml`, `mod.c` and `pokeldn.h`. Change
@@ -123,7 +172,7 @@ Building needs the GNU Arm tools ([Console code](gifts.md#desktop-app)) and eith
 An assistant connected to the app can write and build a mod too ([AI assistants](ai_assistants.md)).
 
 `examples/mods` holds the sources of the small mods that come with the app: `nurse` is the shortest, `night` changes
-colours, `qol`, `nuzlocke` and `randomizer` use options and hooks. A mod of your own needs another `id`: the ones that come with the app are taken.
+colours, `qol`, `nuzlocke` and `randomizer` use options and hooks, `survivors` takes the whole screen for a game of its own. A mod of your own needs another `id`: the ones that come with the app are taken.
 
 ### mod.c
 

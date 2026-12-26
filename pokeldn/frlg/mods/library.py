@@ -7,7 +7,7 @@ from importlib import resources
 from pokeldn.frlg.mods import manifest, package
 from pokeldn.frlg.mods.manifest import BUILTIN, RESIDENT, ModError
 
-PACKAGED = ("quality-of-life", "nuzlocke", "randomizer", "kanto-night", "pocket-nurse")
+PACKAGED = ("quality-of-life", "nuzlocke", "randomizer", "kanto-night", "pocket-nurse", "survivors")
 BUNDLED = ("doom", "linux", "kanto-3d", "roaming-pokemon", "minecraft", "bad-apple", *PACKAGED)
 # What each writes, as [first block, end): two of them that meet cannot be on the console together. A mod with a hook of
 # its own stops small mods until someone who starts one is asked again.

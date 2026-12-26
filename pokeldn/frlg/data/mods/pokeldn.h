@@ -49,6 +49,7 @@ struct BattleMon {
     u8 nickname[11], pp_bonuses, ot_name[8];
     u32 experience, personality, status1, status2, ot_id;
 };
+struct Picture { const u32 *data; u16 size, tag; };
 
 struct Game {
     volatile u8 *main;                  /* gMain */
@@ -153,6 +154,15 @@ struct Game {
     u8 *battle_outcome;                 /* 1 won, 2 lost, 4 ran, 7 caught */
     void (*bag_again)(u8 task);         /* back to the bag: what bag_message() does then */
     const struct WildMap *wild_headers;
+    /* Pictures. "Packed" is what the BIOS unpacks: swi 0x11 to memory, swi 0x12 to video memory */
+    const u8 *(*mon_icon)(u16 species, u32 personality, u32 deoxys);    /* 32x32, two of 0x200 bytes */
+    const u16 *icon_palettes;           /* 3 of 16 colours */
+    const u8 *icon_palette_of;          /* [species] */
+    const struct Picture *front_pics;   /* [species]: 64x64, packed */
+    const struct Picture *mon_palettes; /* [species]: 16 colours, packed */
+    const u32 *const (*item_icons)[2];  /* [item]: 24x24 and its 16 colours, packed */
+    const struct Picture *effect_pics;  /* 289, what the moves show in battle, packed; tagged from 10000 */
+    const struct Picture *effect_palettes;      /* the same for their 16 colours: the tag is in `size` */
 };
 struct Slot { u32 magic; void *frame, *talk; u32 *state; u32 id, state_bytes, blocks; const void *hooks; struct Game game;
     u8 rest[0x220 - sizeof(struct Game)]; u16 options[16]; };

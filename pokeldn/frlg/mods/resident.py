@@ -44,6 +44,8 @@ GAME_VARIABLES = (
     "species_names", "battle_busy", "shared_exp", "battle_controllers", "battle_outcome", "bag_again",
 )
 
+GAME_PICTURES = ("front_pics", "mon_palettes", "item_icons", "effect_pics", "effect_palettes")
+
 
 def slot_block(slot):
     return FIRST_BLOCK + slot * SLOT_BLOCKS
@@ -86,6 +88,9 @@ def game_table(build):
         ("cartridge", int.from_bytes(build.game_code.encode(), "little")),
         ("rom_write", hooks.rom_write_address()), *((name, ADDRESSES[build.game_code][name] | 1) for name in GAME_FUNCTIONS),
         *((name, ADDRESSES[build.game_code][name]) for name in GAME_VARIABLES), ("wild_headers", more["wild_headers"]),
+        ("mon_icon", build.get_mon_icon | 1), ("icon_palettes", build.mon_icon_palettes),
+        ("icon_palette_of", build.mon_icon_pal_indices),
+        *((name, ADDRESSES[build.game_code][name]) for name in GAME_PICTURES),
     )
 
 

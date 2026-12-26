@@ -55,7 +55,7 @@ def test_the_mods_that_come_with_the_app_have_their_pictures():
 
 
 @pytest.mark.parametrize("name, folder", [("kanto-night", "night"), ("pocket-nurse", "nurse"), ("quality-of-life", "qol"),
-                                          ("nuzlocke", "nuzlocke"), ("randomizer", "randomizer")])
+                                          ("nuzlocke", "nuzlocke"), ("randomizer", "randomizer"), ("survivors", "survivors")])
 def test_a_bundled_package_is_its_example(name, folder):
     """Built again after a change: python -m pokeldn.frlg.mods.kit build examples/mods/FOLDER -o pokeldn/frlg/data/mods/ID.pokemod"""
     from pathlib import Path

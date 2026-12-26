@@ -222,6 +222,29 @@ def read_variables(code, french, french_loads):
     return out, wrong
 
 
+def read_pictures(code, rom):
+    """The tables of pictures, by what they hold: gMonFrontPicTable is the first whose sheets are 0x800 bytes and tagged 0, 1,
+    2; the palettes are past it, its coordinates, the back pictures and theirs [src/data.c]. sItemIconTable is a run of
+    packed 24x24 pictures and palettes, gBattleAnimPicTable 289 sheets tagged from 10000, their palettes behind it."""
+    def packed(at, size):
+        at -= ROM
+        return 0 <= at < len(rom) - 4 and rom[at] == 0x10 and int.from_bytes(rom[at + 1:at + 4], "little") == size
+    words = struct.unpack_from(f"<{0x800000 // 4}I", rom)
+    front = next((i for i in range(len(words) - 5) if words[i + 1:i + 6:2] == (0x800, 0x10800, 0x20800)), 0) * 4 + ROM
+    palettes, items = front + 0x2260, []
+    icon = lambda i: words[i] >> 24 == 8 and packed(words[i], 0x120) and packed(words[i + 1], 0x20)
+    for i in range(len(words) - 1):
+        if icon(i) and not (i > 1 and icon(i - 2)) and all(icon(i + 2 * n) for n in range(376)):
+            items.append(i * 4 + ROM)
+    effect = next((i for i in range(len(words) - 41) if all(words[i + 2 * n + 1] >> 16 == 10000 + n for n in range(20))), 0)
+    effect = effect * 4 + ROM
+    if front == ROM or len(items) != 1 or not all(packed(word(rom, palettes + 8 * n), 0x20) for n in range(252)) \
+            or effect == ROM or not all(word(rom, effect + 8 * (289 + n) + 4) == 10000 + n for n in range(20)):
+        raise SystemExit(f"{code}: the tables of pictures were not found")
+    return {"front_pics": front, "mon_palettes": palettes, "item_icons": items[0], "effect_pics": effect,
+            "effect_palettes": effect + 8 * 289}
+
+
 def read_addresses(build, french, french_calls):
     finder, out = Finder(french, build), {}
     for name, (at, size, *which) in FUNCTIONS.items():
@@ -247,6 +270,7 @@ def render():
         rom = roamers.cartridge(build).read_bytes()
         found |= {name: roamers.literals(rom, found[function], 0x140)[n] for name, (function, n) in LITERALS.items()}
         found |= {name: found[other] + far for name, (other, far) in PAST.items()}
+        found |= read_pictures(build.game_code, rom)
         items = [f"{k}=0x{v:08X}" for k, v in found.items()]
         hooked.append(f'    "{build.game_code}": {{')
         for name in HOOKS:
