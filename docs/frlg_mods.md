@@ -196,6 +196,8 @@ void mod_frame(void) {                  /* every frame */
 
 - `mod_frame` runs in the game's V-blank interrupt, after the game's own work. Keep it to a few thousand instructions.
 - `mod_talk(u32 yes)` is optional: it runs once the player has answered the mod's question.
+- A mod that draws many sprites puts those that matter first in OAM: a line of the screen has room for about 1210 pixels of
+  them, and the last ones vanish on it ([the rule](frlg_rom.md)).
 - `game->` holds the game's functions and addresses for the cartridge the mod is sent to. One build serves all twelve.
 - No global variable can change. `STATE(struct ...)` gives 100 bytes, zeroed when the game starts, and 128 more for each
   further 112 KiB of code. The save moves in memory: read `*game->save1` again each time.

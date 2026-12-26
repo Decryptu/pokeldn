@@ -148,7 +148,7 @@ struct Shot {
     u16 tile;
     u8 kind, weapon, pierce, radius;
     u8 hit[4], hits, age, angle;
-    u8 frames, shift, big, palette, spin;        /* how it looks; spin: its turn, + 1 */
+    u8 frames, shift, big, palette, spin;        /* how it looks: as in LOOK */
     u8 push, flags;
 };
 enum { EXPLODES = 1, SLOWS = 2, FAINT_LOOK = 4 };
@@ -202,6 +202,9 @@ struct World {
     u16 icon_key[5];
     u8 icon_age[5], icon_clock;
     char line[34];
+    s16 room[20];                       /* for sprites, on each 8 lines of the screen */
+    u8 spare, turn, counted;            /* what comes now may be left out; which foe comes first when they do not fit;
+                                         * the numbers added in this frame */
     struct Kind kinds[KINDS + 1];       /* the last: the boss with its big picture */
     struct Number numbers[NUMBERS];
     struct Thing things[THINGS];
@@ -266,11 +269,12 @@ enum { T_HERO = 0, T_KINDS = 32, T_BOSS = 288, T_DIGITS = 352, T_GOLD = 362, T_C
        T_HP = 384, T_PUFF = 388, T_WEAPONS = 400, WEAPON_TILES = 96, T_BLAST = 784, T_ICONS = 848, T_NUMBERS = 928 };
 enum { P_WHITE = 3, P_BOSS, P_WEAPONS, P_BLAST = 9, P_MISC, P_ICONS };
 
-/* The effects of the moves used: sheet, first tile, frames, 32x32 or 16x16, 1/60 s a frame as a shift, spin. */
+/* The effects of the moves used: sheet, first tile, frames, 32x32 or 16x16, 1/60 s a frame as a shift, and if it
+ * turns, up to which area (in %) it does so within its own square, without a wider and dearer one around. */
 static const struct Look { u8 sheet, first, frames, big, shift, spin; } LOOK[WEAPONS * 2] = {
     {29, 16, 2, 1, 3, 0}, {33, 0, 4, 1, 2, 0}, {63, 0, 8, 0, 2, 0}, {96, 0, 4, 0, 3, 0}, {146, 0, 1, 0, 3, 0}, {107, 64, 2, 1, 3, 0},
-    {37, 0, 5, 1, 2, 0}, {37, 0, 5, 1, 2, 0}, {58, 32, 1, 1, 3, 1}, {58, 0, 1, 1, 3, 1}, {242, 0, 1, 1, 3, 0}, {150, 0, 2, 0, 4, 0},
-    {0, 0, 1, 1, 3, 1}, {0, 0, 1, 1, 3, 1}, {231, 0, 4, 0, 2, 0}, {176, 0, 1, 1, 3, 1},
+    {37, 0, 5, 1, 2, 0}, {37, 0, 5, 1, 2, 0}, {58, 32, 1, 1, 3, 140}, {58, 0, 1, 1, 3, 105}, {242, 0, 1, 1, 3, 0}, {150, 0, 2, 0, 4, 0},
+    {0, 0, 1, 1, 3, 100}, {0, 0, 1, 1, 3, 100}, {231, 0, 4, 0, 2, 0}, {176, 0, 1, 1, 3, 255},
 };
 
 static void load_effect(u32 sheet, u32 first, u32 tiles, u32 to, u32 palette) {
@@ -413,6 +417,7 @@ static void make_letters(void) {
 #define BLEND           0x400
 #define FRONT           0x0000          /* over the menus, or the field's own place */
 #define FIELD           0x0400
+#define BELOW           0x0800          /* foes, and what must not hide them */
 enum { M_ELITE, M_MINI, M_SPIN, M_BACK, M_CLOUD, M_ARROW, M_PULSE };
 
 static void on_vblank(void) {
@@ -432,8 +437,19 @@ static void on_vblank(void) {
     W->ready = 0;
 }
 
+/* A line has 1210 cycles for its sprites, in the order of the list: one costs its width, 10 + twice its width with a
+ * matrix, and in the Switch's emulator 2 when it is not on the line [main 0x28b40]. The ones after that are not drawn on
+ * that line. `room` is what is left on each 8 lines, were all the others beside it; once `spare` is set, what does not fit
+ * is left out whole. */
 static void sprite(s32 x, s32 y, u32 a0, u32 a1, u32 a2) {
-    if (W->nobj >= 128 || x <= -64 || x >= 240 || y <= -64 || y >= 160) return;
+    static const u8 wide[12] = {8, 16, 32, 64, 16, 32, 32, 64, 8, 8, 16, 32}, tall[12] = {8, 16, 32, 64, 8, 8, 16, 32, 16, 32, 32, 64};
+    const u32 shape = a0 >> 12 & 12 | a1 >> 14, twice = (a0 & DOUBLE) == DOUBLE;
+    const s32 w = wide[shape] << twice, h = tall[shape] << twice;
+    if (W->nobj >= 128 || x <= -w || x >= 240 || y <= -h || y >= 160) return;
+    s16 *band = &W->room[y < 0 ? 0 : y >> 3], *const last = &W->room[y + h > 160 ? 19 : (y + h - 1) >> 3];
+    if (W->spare) for (const s16 *b = band; b <= last; b++) if (*b <= 2 * W->nobj) return;
+    const s32 cost = a0 & AFFINE ? 8 + 2 * w : w - 2;
+    for (; band <= last; band++) *band = (s16)(*band - cost);
     u32 *o = &W->oam[W->nobj++ * 2];
     o[0] = ((u32)y & 255) | a0 | (((u32)x & 511) | a1) << 16;
     *(half *)(o + 1) = (half)a2;
@@ -443,10 +459,15 @@ static void matrix(u32 n, s32 a, s32 b, s32 c, s32 d) {
     at[3] = (half)a, at[7] = (half)b, at[11] = (half)c, at[15] = (half)d;
 }
 
+static void clear_room(void) {
+    for (u32 i = 0; i < 20; i++) W->room[i] = 1210;
+    W->nobj = 0, W->spare = 0, W->counted = 0;
+}
+
 /* Show the frame that was drawn, and read the buttons for the next one. */
 static void present(void) {
     for (u32 i = W->nobj; i < 128; i++) W->oam[i * 2] = 0x200;
-    W->nobj = 0;
+    clear_room();
     W->ready = 1;
     if (W->ticks != W->shown) W->late++;
     while (W->ready) {}
@@ -673,9 +694,10 @@ static struct Foe *add_around(u32 kind, u32 rank) {             /* just out of t
 }
 
 static void add_number_at(s32 x, s32 y, u32 value, u32 gold) {
-    static u8 const room = NUMBERS;
+    if (W->counted >= 4) return;        /* one blow on a horde: a few tell enough, and each takes time */
+    W->counted++;
     u32 at = 0;
-    for (u32 i = 0; i < room; i++) if (W->numbers[i].left < W->numbers[at].left) at = i;
+    for (u32 i = 0; i < NUMBERS; i++) if (W->numbers[i].left < W->numbers[at].left) at = i;
     struct Number *n = &W->numbers[at];
     if (value > 9999) value = 9999;
     u32 wide = value > 999 ? 4 : value > 99 ? 3 : value > 9 ? 2 : 1;
@@ -683,8 +705,9 @@ static void add_number_at(s32 x, s32 y, u32 value, u32 gold) {
     const u32 to = T_NUMBERS + at * 4;
     for (u32 i = wide; i < 4; i++) fill((void *)OBJ_TILE(to + i), 0, 32);
     while (wide--) {
-        copy((void *)OBJ_TILE(to + wide), (const void *)OBJ_TILE((gold ? T_GOLD : T_DIGITS) + value % 10), 32);
-        value /= 10;
+        const u32 tenth = value * 6554 >> 16;                   /* right up to 16388 */
+        copy((void *)OBJ_TILE(to + wide), (const void *)OBJ_TILE((gold ? T_GOLD : T_DIGITS) + value - tenth * 10), 32);
+        value = tenth;
     }
 }
 
@@ -718,11 +741,11 @@ static void drop(u32 kind, s32 x, s32 y) {
 }
 static void add_gem(s32 x, s32 y, u32 value) {
     const s16 gx = (s16)((x >> 8) & ~7), gy = (s16)((y >> 8) & ~7);
+    const u32 place = (u16)gx | (u32)(u16)gy << 16;             /* both at once: a horde that falls asks this often */
     struct Gem *free = 0;
-    for (u32 i = 0; i < GEMS; i++) {
-        struct Gem *g = &W->gems[i];
+    for (struct Gem *g = W->gems, *const end = g + GEMS; g < end; g++) {
         if (!g->live) { if (!free) free = g; continue; }
-        if (g->x == gx && g->y == gy && g->state != 2) {
+        if (*(const word *)g == place && g->state != 2) {
             g->value = (u16)(g->value + value), g->live = g->value > 11 ? 3 : g->value > 2 ? 2 : 1;
             if (g->state == 1) g->state = 0;
             return;
@@ -1138,7 +1161,8 @@ static void gems(void) {
                 sound_of(30);
                 continue;
             }
-            g->x = (s16)(g->x + dx * 5 / d), g->y = (s16)(g->y + dy * 5 / d);
+            const s32 k = 5 * 4096 / d;
+            g->x = (s16)(g->x + dx * k / 4096), g->y = (s16)(g->y + dy * k / 4096);
             continue;
         }
         if (dx < reach && dx > -reach && dy < reach && dy > -reach) {
@@ -1333,7 +1357,6 @@ static void draw_hp(void) {
 }
 static void draw_things(void) {
     static const u8 items[THINGS_KINDS] = {0, 4, 3, 2, 93, 213, 110, 208, 142, 194, 189};
-    const struct Thing *near = 0;
     s32 near_d = 1400, near_x = 0, near_y = 0;
     for (u32 i = 0; i < THINGS; i++) {
         const struct Thing *t = &W->things[i];
@@ -1358,13 +1381,59 @@ static void draw_things(void) {
             }
         }
     }
-    if (near) return;
     if (near_d < 1400) {                /* the way to the nearest */
         s16 c, s;
         toward(near_x, near_y, 256, &c, &s);
         matrix(M_ARROW, c, s, -s, c);
         sprite(HERO_X + c * 50 / 256 - 8, HERO_Y + s * 50 / 256 - 8, AFFINE, 0x4000 | M_ARROW << 9, T_ARROW | FIELD | P_MISC << 12);
     }
+}
+/* 1: what hurts the hero, 0: the moves, 2: clouds and explosions, under the foes. */
+static void draw_shots(u32 part) {
+    const s32 area = W->stat[AREA];
+    for (u32 i = 0; i < SHOTS; i++) {
+        const struct Shot *t = &W->shots[i];
+        if (!t->kind || (t->kind == HOSTILE ? 1u : t->kind == CLOUD || t->kind == SHOW || (t->weapon == SMOG && t->kind == ORBIT) ? 2u : 0u) != part) continue;
+        const s32 x = (t->x >> 8) - W->cam_x, y = (t->y >> 8) - W->cam_y;
+        const u32 at = t->frames > 1 ? (u32)(t->age >> t->shift) % t->frames : 0;
+        const u32 tile = (t->tile + at * (t->big ? 16 : 4)) | (part == 2 ? BELOW : FIELD) | (u32)t->palette << 12;
+        if (t->kind == CLOUD) sprite(x - 32, y - 32, DOUBLE | BLEND, 0x8000 | M_CLOUD << 9, tile);
+        else if (t->kind == SHOW && t->big) sprite(x - 32, y - 32, DOUBLE, 0x8000 | M_MINI << 9, tile);
+        else if (t->spin >= area) sprite(x - 16, y - 16, AFFINE, 0x8000 | (t->weapon == PSYWAVE ? M_PULSE : M_SPIN) << 9, tile);
+        else if (t->spin) sprite(x - 32, y - 32, DOUBLE, 0x8000 | M_SPIN << 9, tile);
+        else sprite(x - (t->big ? 16 : 8), y - (t->big ? 16 : 8), 0, t->big ? 0x8000 : 0x4000, tile);
+    }
+}
+static void draw_foe(const struct Foe *f) {
+    const u32 white = f->flash > 2 ? P_WHITE : W->kinds[f->kind].palette, frame = W->frame;
+    const u32 turned = f->vx > 0 ? 0x1000 : 0, at = T_KINDS + f->kind * 32u + ((frame + f->phase) >> 4 & 1) * 16;
+    if (!f->rank) sprite(f->sx - 16, f->sy - 18, 0, 0x8000 | turned, at | BELOW | white << 12);
+    else if (f->rank != BOSS) sprite(f->sx - 32, f->sy - 34, DOUBLE, 0x8000 | (f->rank == ELITE ? M_ELITE : M_MINI) << 9, at | BELOW | white << 12);
+    else sprite(f->sx - 32, f->sy - 36 + sine(frame * 3) / 80, 0, 0xC000 | turned, T_BOSS | BELOW | (f->flash > 2 ? P_WHITE : P_BOSS) << 12);
+}
+/* The lowest on the screen are in front. When a line cannot hold them all, they take turns, whole: a shimmer, with
+ * the great ones and those near the hero first. */
+static u32 is_close(const struct Foe *f) {
+    return f->rank > ELITE || (absolute(f->sx - HERO_X) < 52 && absolute(f->sy - HERO_Y) < 52);
+}
+static void draw_foes(void) {
+    const u32 from = W->nobj;
+    s16 room[20];
+    u32 crowded = 0;
+    for (u32 i = 0; i < 20; i++) room[i] = W->room[i];
+    for (s32 b = 13; b >= 0; b--) for (u32 i = W->heads[b]; i != 0xFF; i = W->foes[i].next)
+        if (W->foes[i].live) draw_foe(&W->foes[i]);
+    for (u32 i = 0; i < 20; i++) crowded |= W->room[i] < 2 * W->nobj;
+    if (!crowded && W->nobj < 128) return;
+    for (u32 i = 0; i < 20; i++) W->room[i] = room[i];
+    W->nobj = (u8)from;
+    W->spare = 1;
+    for (u32 near = 2; near--; ) for (u32 n = 0; n < FOES; n++) {
+        const struct Foe *f = &W->foes[W->turn];
+        W->turn = W->turn + 1 < FOES ? W->turn + 1 : 0;
+        if (f->live && is_close(f) == near) draw_foe(f);
+    }
+    W->turn = W->turn + 7 < FOES ? W->turn + 7 : W->turn + 7 - FOES;
 }
 static void draw(void) {
     const s32 cam_x = (W->x >> 8) - HERO_X, cam_y = (W->y >> 8) - HERO_Y;
@@ -1379,46 +1448,31 @@ static void draw(void) {
     matrix(M_SPIN, c, s, -s, c), matrix(M_CLOUD, cloud, 0, 0, cloud);
     matrix(M_PULSE, c * 5 / 3, s * 5 / 3, -s * 5 / 3, c * 5 / 3);           /* SHADOW BALL, not to hide everything */
 
+    /* The first of the list are in front, and sure to be drawn: the hero, what hurts, the foes, then the rest. */
+    if (!W->hero_drawn) draw_hp();
+    sprite(HERO_X - 16, HERO_Y + 14, 0x4000, 0x4000, T_HP | FIELD | P_MISC << 12);
+    const u32 step = W->walking ? frame >> 3 & 1 : frame >> 5 & 1, turn = 0x8000 | (W->mirrored ? 0x1000 : 0);
+    const u32 look = (T_HERO + step * 16) | (u32)game->icon_palette_of[W->hero_species] << 12;
+    if (!(W->safe & 4) || W->dash) sprite(HERO_X - 16, HERO_Y - 18, 0, turn, look | FIELD);
+    draw_shots(1);
+    draw_foes();
+    W->spare = 1;
+    draw_things();
+    draw_shots(0);
     for (u32 i = 0; i < NUMBERS; i++) {
         struct Number *n = &W->numbers[i];
         if (!n->left) continue;
         if (!W->panels) { if (--n->left > 20 || n->left & 1) n->y--; }
         sprite(n->x, n->y, 0x4000, 0x4000, (T_NUMBERS + i * 4) | FIELD | P_MISC << 12);
     }
-    if (!W->hero_drawn) draw_hp();
-    sprite(HERO_X - 16, HERO_Y + 14, 0x4000, 0x4000, T_HP | FIELD | P_MISC << 12);
-    const u32 step = W->walking ? frame >> 3 & 1 : frame >> 5 & 1;
-    const u32 look = (T_HERO + step * 16) | FIELD | (u32)game->icon_palette_of[W->hero_species] << 12;
-    if (!(W->safe & 4) || W->dash) sprite(HERO_X - 16, HERO_Y - 18, 0, 0x8000 | (W->mirrored ? 0x1000 : 0), look);
     if (W->dash) for (s32 i = 1; i < 4; i++)
-        sprite(HERO_X - 16 - W->face_x * i * 9 / 256, HERO_Y - 18 - W->face_y * i * 9 / 256, BLEND, 0x8000 | (W->mirrored ? 0x1000 : 0), look);
-
-    for (u32 i = 0; i < SHOTS; i++) {
-        const struct Shot *t = &W->shots[i];
-        if (!t->kind) continue;
-        const s32 x = (t->x >> 8) - cam_x, y = (t->y >> 8) - cam_y;
-        const u32 at = t->frames > 1 ? (u32)(t->age >> t->shift) % t->frames : 0;
-        const u32 tile = (t->tile + at * (t->big ? 16 : 4)) | FIELD | (u32)t->palette << 12;
-        if (t->kind == CLOUD) sprite(x - 32, y - 32, DOUBLE | BLEND, 0x8000 | M_CLOUD << 9, tile);
-        else if (t->kind == SHOW && t->big) sprite(x - 32, y - 32, DOUBLE, 0x8000 | M_MINI << 9, tile);
-        else if (t->spin) sprite(x - 32, y - 32, DOUBLE, 0x8000 | (t->weapon == PSYWAVE ? M_PULSE : M_SPIN) << 9, tile);
-        else sprite(x - (t->big ? 16 : 8), y - (t->big ? 16 : 8), 0, t->big ? 0x8000 : 0x4000, tile);
-    }
+        sprite(HERO_X - 16 - W->face_x * i * 9 / 256, HERO_Y - 18 - W->face_y * i * 9 / 256, BLEND, turn, look | BELOW);
+    draw_shots(2);
     for (u32 i = 0; i < GEMS; i++) {
         const struct Gem *g = &W->gems[i];
         if (g->live && g->state == 2) sprite((s16)(g->x - (s16)cam_x), (s16)(g->y - (s16)cam_y), 0, 0, T_DOT | FIELD | P_MISC << 12);
     }
-    draw_things();
-
-    for (s32 b = 13; b >= 0; b--) for (u32 i = W->heads[b]; i != 0xFF; i = W->foes[i].next) {
-        const struct Foe *f = &W->foes[i];
-        if (!f->live) continue;
-        const u32 white = f->flash > 2 ? P_WHITE : W->kinds[f->kind].palette;
-        const u32 turned = f->vx > 0 ? 0x1000 : 0, at = T_KINDS + f->kind * 32u + ((frame + f->phase) >> 4 & 1) * 16;
-        if (!f->rank) sprite(f->sx - 16, f->sy - 18, 0, 0x8000 | turned, at | FIELD | white << 12);
-        else if (f->rank != BOSS) sprite(f->sx - 32, f->sy - 34, DOUBLE, 0x8000 | (f->rank == ELITE ? M_ELITE : M_MINI) << 9, at | FIELD | white << 12);
-        else sprite(f->sx - 32, f->sy - 36 + sine(frame * 3) / 80, 0, 0xC000 | turned, T_BOSS | FIELD | (f->flash > 2 ? P_WHITE : P_BOSS) << 12);
-    }
+    W->spare = 0;
 }
 
 static void bar(u32 x, u32 y, u32 cells, u32 part, u32 whole, u32 tiles) {
@@ -1856,7 +1910,7 @@ static void results(void) {
             else full = 1;
         }
     }
-    W->nobj = 0;
+    clear_room();
     for (u32 i = 0; i < FOES; i++) W->foes[i].live = 0;
     for (u32 i = 0; i < SHOTS; i++) W->shots[i].kind = NONE;
     for (u32 i = 0; i < THINGS; i++) W->things[i].kind = 0;

@@ -1,6 +1,9 @@
 """Survivors, on the 12 cartridges [examples/mods/survivors]."""
 
+import pathlib
+import re
 import struct
+import subprocess
 
 import pytest
 
@@ -15,6 +18,44 @@ A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 WORLD, TICKS, READY, OAM = 0x0201C000, 8, 12, 0x07000000
 RECORD, RETURN = SAVE1 + 0x3AAC, 0x354
 STAGES, WEAPONS = 5, 8
+
+
+def places(*names):
+    """Where the fields of the mod's structs are: "Foe.x", or "Foe" for its size."""
+    folder = pathlib.Path(kit.__file__).parents[3] / "examples/mods/survivors"
+    ask = "".join(f'__asm__("@AT {name} %0"::"i"(' + ("__builtin_offsetof(struct {}, {})".format(*name.split(".")) if "." in name
+                                                      else f"sizeof(struct {name})") + "));" for name in names)
+    source = "enum { OPTION_button, OPTION_rewards };\n" + kit.with_text((folder / "mod.c").read_text()) + f"\nvoid offsets(void) {{{ask}}}"
+    compiler, flags = kit.compiler()
+    header = pathlib.Path(kit.__file__).parents[1] / "data/mods"
+    out = subprocess.run([compiler, *flags, *kit.FLAGS, "-w", f"-I{header}", "-x", "c", "-S", "-", "-o", "-"], input=source,
+                         capture_output=True, text=True, check=True).stdout
+    return {name: int(value) for name, value in re.findall(r"@AT (\S+) #?(\d+)", out)}
+
+
+def cut(oam):
+    """The sprites a line has no cycles left for, by the rule of the Switch's emulator [frlg_rom.md] -> {index: lines}."""
+    sizes = ((8, 16, 32, 64), (16, 32, 32, 64), (8, 8, 16, 32)), ((8, 16, 32, 64), (8, 8, 16, 32), (16, 32, 32, 64))
+    sprites, lost = [], {}
+    for y, x, _, _ in struct.iter_unpack("<4H", oam):
+        turned, twice = y >> 8 & 1, y >> 9 & 1
+        if twice and not turned:
+            sprites.append((0, 0, 0))
+            continue
+        wide, tall = (size[y >> 14][x >> 14] << (turned and twice) for size in sizes)
+        top, left = (y & 255) - (256 if y & 255 >= 160 else 0), (x & 511) - (512 if x & 511 >= 240 else 0)
+        wide += min(left, 0)
+        sprites.append((top, top + tall, 10 + 2 * wide if turned else wide))
+    for line in range(160):
+        room = 1210
+        for index, (top, bottom, cost) in enumerate(sprites):
+            if not top <= line < bottom:
+                room -= 2
+                continue
+            if room <= 0:
+                lost[index] = lost.get(index, 0) + 1
+            room -= cost
+    return lost
 
 
 def lz77(data):
@@ -167,3 +208,44 @@ def test_the_sheets_of_the_moves_are_where_the_table_says(code):
         assert tag == 10000 + sheet and game.word(data) & 0xFF == 0x10 and size
         palette, tag = struct.unpack("<IH", game.read("effect_palettes", 6, sheet * 8))
         assert tag == 10000 + sheet - (sheet == 47) and game.word(palette) & 0xFF == 0x10       # the game tags 47 as 46
+
+
+def test_no_foe_is_cut_by_what_else_is_on_its_lines():
+    game, seen = begin("BPRF"), []
+    at = places("World.oam", "World.foes", "World.shots", "World.x", "World.foe_count", "World.safe", "Foe", "Foe.x", "Foe.hp",
+                "Foe.live", "Foe.radius", "Shot", "Shot.x", "Shot.life", "Shot.kind", "Shot.frames")
+    write = lambda where, form, *values: game.uc.mem_write(WORLD + where, struct.pack("<" + form, *values))
+
+    def keys():
+        for held, count in ((0, 4), (A, 3), (0, 60)):
+            yield from [held] * count
+        x, y = struct.unpack("<2i", game.uc.mem_read(WORLD + at["World.x"], 8))
+        for n in range(48):                                     # 48 foes left and right of the hero, 12 on a line
+            foe = at["World.foes"] + n * at["Foe"]
+            write(foe, f"{at['Foe']}x")
+            write(foe + at["Foe.x"], "2i", x + (n % 12 * 18 - 108 + (n % 12 > 5) * 30) * 256, y + (n // 12 * 14 - 21) * 256)
+            write(foe + at["Foe.hp"], "2i", 30000, 30000)
+            write(foe + at["Foe.live"], "4B", 1, 0, 255, 0)
+            write(foe + at["Foe.radius"], "B", 9)
+        write(at["World.foe_count"], "B", 48)
+        for n in range(40):                                     # explosions, clouds and rocks over them
+            shot = at["World.shots"] + n * at["Shot"]
+            write(shot, f"{at['Shot']}x")
+            write(shot + at["Shot.x"], "2i", x + (n % 10 * 20 - 90) * 256, y + (n // 10 * 12 - 18) * 256)
+            write(shot + at["Shot.life"], "h", 90)
+            write(shot + at["Shot.kind"], "2B", (7, 5)[n & 1], 5)                           # SHOW, CLOUD; SMOG
+            write(shot + at["Shot.frames"], "5B", 1, 3, 1, 9, 0)
+        write(at["World.safe"], "B", 0x81)
+        for _ in range(12):
+            yield 0
+            seen.append(bytes(game.uc.mem_read(WORLD + at["World.oam"], 1024)))
+        for held, count in ((START, 3), (0, 8), (RIGHT, 3), (0, 8), (A, 3), (0, 60), (A, 3), (0, 30), (B, 3), (0, 4)):
+            yield from [held] * count
+
+    game.keys = keys()
+    game.call(game.word(game.build.gmain))
+    assert len(seen) == 12
+    for oam in seen[2:]:
+        tiles = [tile & 1023 for _, _, tile, _ in struct.iter_unpack("<4H", oam)]
+        shown = [index for index, tile in enumerate(tiles) if 32 <= tile < 352 and oam[index * 8 + 1] & 3 != 2]
+        assert len(shown) >= 48 and not set(shown) & set(cut(oam))

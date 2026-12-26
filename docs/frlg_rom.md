@@ -503,6 +503,12 @@ the table is the memory bus: the top byte selects the region and slot 9 is its a
 | 0x0F | the SRAM mirror | its own | |
 | 0x10 to 0xFF | unmapped | the default | `and w0, w1, #0xffffff` |
 
+Sprites are drawn a line at a time (`0x28B40`, and `0x28F80` for one-dimensional tiles off), entry 0 of OAM first, while the
+line has cycles left: 1210, or 954 with DISPCNT bit 5 (`0x28B68`, `0x28B70`). An entry on the line costs its width (the part
+right of the left edge), or 10 plus twice that with a matrix, the square of a double-size one counted whole; an entry that is not
+on the line, hidden ones included, costs 2 (`0x28C1C`). The entries after the last cycle are missing from that line. The limit
+is on: the emulator's constructor sets its flag (`0x35F08`).
+
 Entries 0 to 15 give 14 objects and 11 vtables. The VRAM fold is the hardware mirror (`0x18000`
 reads `0x10000`, `0x1FFFF` reads `0x17FFF`). The default object is `0x655DB09918`, vtable
 `main + 0x1C1FB0`, slot 9 `main + 0x01F7D8`; its slot 10 is `mov x0, xzr ; ret`, 11 a bare `ret`,
