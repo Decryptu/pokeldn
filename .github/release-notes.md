@@ -1,15 +1,21 @@
-# pokeldn 0.79.1
+# pokeldn 0.80.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Ruby and Sapphire Switch build and save restore:** `tools/rse/ruby_switch_build.py` and
-  `tools/rse/pokeruby_switch.patch` build Pokemon Ruby and Sapphire for the ten Latin Switch
-  FireRed/LeafGreen cartridges with Sloop save syscalls, FireRed save-slot preservation, and a
-  software clock. `bin/frlg_mg_host.py --save-restore-rs` writes a Ruby or Sapphire `.sav` beside
-  the console's FireRed save without overwriting it.
+- **Safer plugins**: a running plugin can no longer change another plugin, add files that start with your
+  computer, or replace pokeldn's settings or update. The install screen spots more hidden code and names
+  the sign-in and autostart files a plugin mentions.
+- **Plugin sources**: a plugin from the built-in source installs only if its author's key signed it.
+- **Safer mods**: a FireRed/LeafGreen mod that seems to write to the save memory itself shows a red warning, and an
+  update by another author says so.
+- **Mods page**: the list is more compact.
+- **Poke Ball icons** are redrawn for FireRed/LeafGreen, Ruby/Sapphire/Emerald, Sword/Shield, Brilliant
+  Diamond/Shining Pearl and Scarlet/Violet.
+
+These checks are not a sandbox. Install only plugins and mods you trust.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
