@@ -10,6 +10,7 @@ through an ESP32 radio connected by USB. Nothing is installed on the console.
 - **Survivors**, a new mod for FireRed and LeafGreen: your first Pokemon holds out for ten minutes against waves of
   wild ones, then fights a boss. Its moves fire by themselves; dash, pick an upgrade at each level and
   evolve the moves over five places. Coins buy upgrades that stay in your save.
+- **Mods page**: Minecraft, Roaming Pokemon and Linux have pictures, and DOOM a second one.
 
 Back up your save (Your save) before you send a mod.
 
