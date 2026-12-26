@@ -185,6 +185,23 @@ def test_mods_go_beside_each_other_and_an_update_takes_the_place_of_the_old():
 
 
 @emulated
+@pytest.mark.parametrize("rom", [False, True])
+def test_the_host_of_a_mod_goes_on_the_air_and_keeps_the_mods_options_apart_from_its_own(rom):
+    from pokeldn.frlg.config import LdnConfig, MysteryGiftRunConfig
+    from pokeldn.frlg.gift import host_mg_app
+    config, on_air = MysteryGiftRunConfig(ldn=LdnConfig(phy="phy7", keys_path=__file__)), {}
+    kwargs = {"transport_factory": lambda **asked: on_air.update(asked), "log": lambda *_: None}
+    if rom:
+        meta = dataclasses.replace(manifest.parse(TOML.replace('"resident"', '"rom"')), id="pong")
+        app = host_mg_app.RomModHostApplication(config, mod=package.build(meta, {"program.gba": _rom()}), **kwargs)
+    else:
+        app = host_mg_app.ModHostApplication(config, mod=library.find("survivors"), options={"rewards": 0}, **kwargs)
+    app._log_identity(app._build_components())
+    assert on_air["channel"] == config.role.channel and on_air["scene_id"] == config.role.scene_id
+    if not rom:
+        assert app.session.activity.server.options[-1] == 0
+
+
 def test_a_mod_for_another_cartridge_writes_nothing():
     rom = b"\xff" * (rom_transfer.BLOCKS * rom_transfer.BLOCK)
     server, after, _ = _session(_mod(cartridges=("BPRE",)), rom)
