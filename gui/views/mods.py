@@ -29,14 +29,14 @@ RISKS = (
 )
 
 
-def cartridge(icon: str, color: str, scale: int = 2) -> ft.Stack:
+def cartridge(icon: str, color: str, scale: float = 2) -> ft.Stack:
     """A mod's icon: the label of a cartridge of its own colour, `scale` points to a pixel."""
     tint = manifest.COLORS.get(color, manifest.COLORS[manifest.DEFAULT_COLOR])
     width, height = 34 * scale, 39 * scale
     return ft.Stack([
         ft.Image(src="cartridge.svg", width=width, height=height, color=tint, color_blend_mode=ft.BlendMode.SRC_IN),
         ft.Image(src="cartridge-shade.svg", width=width, height=height),
-        t.pixel_icon(icon, size=24 * scale, color=tint, left=5 * scale, top=7 * scale),
+        t.pixel_icon(icon, size=int(24 * scale), color=tint, left=5 * scale, top=7 * scale),
     ], width=width, height=height)
 
 
@@ -120,10 +120,10 @@ class ModsPanel:
         self.builder.value["mod"] = chosen.id
         add = t.secondary_button(tr('mods.add', 'Add a mod'), lambda e: self.page.run_task(self._choose), "plus")
         make = t.secondary_button(tr('mods.make', 'Make a mod'), lambda e: self.new_project(), "code")
-        self.tiles = t.Flow([self._tile(m, m is chosen) for m in every], 230, 10)
+        self.tiles = t.Flow([self._tile(m, m is chosen) for m in every], 230, 8)
         tiles, self.detail = self.tiles.control, ft.Container(self._detail(chosen, every))
         body = [ft.Row([modes, ft.Row([add] if PHONE else [make, add], spacing=8, tight=True)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=t.compact, run_spacing=10),
-                tiles if len(every) <= 8 else ft.Container(t.fade(ft.Column([tiles], scroll=ft.ScrollMode.AUTO, expand=True)), height=400)]
+                tiles if len(every) <= 8 else ft.Container(t.fade(ft.Column([tiles], scroll=ft.ScrollMode.AUTO, expand=True)), height=424)]
         for path, why in mods.broken():
             body.append(t.badge(f"{path.name}: {translate(why)}", t.AMBER, "warning-diamond"))
         gallery = drop.target(t.card_box(ft.Column(body, spacing=14)), self._dropped)
@@ -141,12 +141,13 @@ class ModsPanel:
     def _tile(self, mod, selected: bool) -> ft.Control:
         m = mod.manifest
         return ft.Container(ft.Row([
-            ft.Column([cartridge(m.icon, m.color)]),
+            ft.Column([cartridge(m.icon, m.color, 1.5)], alignment=ft.MainAxisAlignment.CENTER),
             ft.Column([ft.Column([
                 t.text(m.name, 14, weight=ft.FontWeight.W_600, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                t.text(translate(m.summary), 12, t.MUTED, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)], spacing=2),
-                t.text(duration(mod), 11, t.FAINT)], spacing=6, expand=True, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-        ], spacing=12, vertical_alignment=ft.CrossAxisAlignment.STRETCH), padding=12, border_radius=14,
+                t.text(translate(m.summary), 12, t.MUTED, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+                       style=ft.TextStyle(height=1.25, font_family_fallback=t.FALLBACK_FONTS))], spacing=2),
+                t.text(duration(mod), 11, t.FAINT)], spacing=2, expand=True, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.STRETCH), padding=ft.Padding(10, 7, 10, 7), border_radius=12,
             border=ft.Border.all(1, t.BLUE if selected else t.BORDER), bgcolor=t.SELECTED if selected else None,
             on_click=lambda e: self.pick(mod.id))
 
