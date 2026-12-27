@@ -245,7 +245,7 @@ def parse(text, *, builtin=False):
     options = tuple(map(_option, options))
     if len({o.key for o in options}) != len(options):
         raise ModError("options: two of them have the same key.")
-    if options and kind != RESIDENT:
+    if options and kind not in (RESIDENT, BUILTIN):
         raise ModError("options go with kind = \"resident\".")
     if "talk" in data:
         raise ModError("mod.toml: question, on, off and gone go in [program].")

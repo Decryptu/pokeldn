@@ -1061,13 +1061,14 @@ def _mod(args):
     from pokeldn.frlg.mods import library, manifest
     mod = library.find(args.mod)
     options = manifest.options_of(args.mod_options)
-    manifest.choose(mod.manifest.options, options)
+    chosen = manifest.choose(mod.manifest.options, options)
     if mod.manifest.kind == manifest.RESIDENT:
         return ModHostApplication, {"mod": mod, "options": options}
     if mod.manifest.kind == manifest.ROM:
         return RomModHostApplication, {"mod": mod}
     args.bad_apple, args.kanto3d = "hq", "default"
-    return PROGRAMS[mod.manifest.program.replace("-", "_")](args)
+    application, what = PROGRAMS[mod.manifest.program.replace("-", "_")](args)
+    return application, {**what, "options": chosen} if chosen else what
 
 
 # The flags that send a program instead of a gift: each gives the application and what it is made with.

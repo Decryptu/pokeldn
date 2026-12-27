@@ -100,6 +100,21 @@ def payload_blocks(payload):
     return [raw[i * BLOCK:(i + 1) * BLOCK] for i in range(count)]
 
 
+def _call_rom(address):
+    """A buffer script that calls the Thumb function at `address` and answers what it returned."""
+    words = (0xE92D4010,                # push {r4, lr}
+             0xE1A04000,                # mov r4, r0
+             0xE59F3014,                # ldr r3, [pc, #20]
+             0xE1A0E00F,                # mov lr, pc
+             0xE12FFF13,                # bx r3
+             0xE5840000,                # str r0, [r4]
+             0xE3A00001,                # mov r0, #1
+             0xE8BD4010,                # pop {r4, lr}
+             0xE12FFF1E,                # bx lr
+             address | 1)
+    return b"".join(word.to_bytes(4, "little") for word in words)
+
+
 class Kanto3DTransferServer(save_transfer._Server):
     """Write Kanto 3D to 0x08F40000, install the resident hook, and bind Mom's RAM script. A subclass sends another
     payload the same way [roamers_transfer.py]."""
@@ -107,6 +122,8 @@ class Kanto3DTransferServer(save_transfer._Server):
     NAME = "Kanto 3D"
     FIRST_BLOCK = FIRST_BLOCK
     HOOK = "kanto3d-hook"
+    OPTION_HOOK = "noencounter"         # what its option adds behind HOOK; None: the payload's header takes the options
+    BESIDE_MODS = True                  # the small mods on the console go on
     READY_MSG, FAILED_MSG = READY_MSG, FAILED_MSG
     payload_blocks = staticmethod(payload_blocks)
     patch_for_build = staticmethod(patch_header_for_build)
@@ -115,7 +132,8 @@ class Kanto3DTransferServer(save_transfer._Server):
     def mom_script():
         return wonder_card_events.build_kanto3d_script()
 
-    def __init__(self, payload, **kwargs):
+    def __init__(self, payload, options=(), **kwargs):
+        self.option_values = tuple(options)     # of its mod.toml, in order
         self._raw_payload = bytes(payload)
         self.blocks = self.payload_blocks(self._raw_payload)
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
@@ -125,6 +143,37 @@ class Kanto3DTransferServer(save_transfer._Server):
         self.mevent_status = None
         self._tags = itertools.count(1)
         super().__init__(**kwargs)
+
+    def _hook(self):
+        return f"{self.HOOK}{bs.CHAIN}{self.OPTION_HOOK}" if self.OPTION_HOOK and any(self.option_values) else self.HOOK
+
+    def _patched(self, build):
+        return self.patch_for_build(self._raw_payload, build, *(() if self.OPTION_HOOK else self.option_values))
+
+    def _call(self, address):
+        """Call a Thumb function of the ROM. -> what it returned."""
+        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
+        yield self.send(MG_LINKID_RAM_SCRIPT, _call_rom(address))
+        return int.from_bytes((yield ("recv", MG_LINKID_RESPONSE))[:4], "little")
+
+    def _read_slots(self, build):
+        """-> the first bytes of each small mod's slot."""
+        from pokeldn.frlg.mods import resident
+        size, headers = 0x20, []
+        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script_dump_memory(resident.SLOTS))
+        yield self.send(MG_LINKID_RAM_SCRIPT, bs.build_memory_dump_scatter(
+            [resident.slot_base(slot) for slot in range(resident.SLOTS)], size, build=build))
+        for _ in range(resident.SLOTS):
+            headers.append(bytes((yield ("recv", MG_LINKID_RESPONSE))[:size]))
+        return headers
+
+    def _keep_mods(self, build):
+        """The small mods on the console go on in front of the hook just installed."""
+        from pokeldn.frlg.mods import resident
+        headers = yield from self._read_slots(build)
+        slot = next((n for n, header in enumerate(headers) if resident.read_slot(header)), None)
+        if slot is not None:
+            yield from self._call(resident.install_address(slot))
 
     def _survey_tail(self):
         tag = next(self._tags)
@@ -201,7 +250,7 @@ class Kanto3DTransferServer(save_transfer._Server):
             return
 
         # The addresses of this console's cartridge (all 12 FRLG versions).
-        patched = self.patch_for_build(self._raw_payload, build)
+        patched = self._patched(build)
         self.blocks = self.payload_blocks(patched)
         self.hashes = [rom_transfer.block_hash(b) for b in self.blocks]
         yield from self._install_writer()
@@ -224,10 +273,12 @@ class Kanto3DTransferServer(save_transfer._Server):
             yield from self._finished()
             return
 
-        install_hook = bs.build_install_resident(self.HOOK, build=build)
+        install_hook = bs.build_install_resident(self._hook(), build=build)
         yield self.send(MG_LINKID_CLIENT_SCRIPT,
                         C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
         yield self.send(MG_LINKID_RAM_SCRIPT, install_hook)
         hook_resp = yield ("recv", MG_LINKID_RESPONSE)
         self.hook_status = int.from_bytes(hook_resp[:4], "little")
+        if self.BESIDE_MODS:
+            yield from self._keep_mods(build)
         yield from self._bind(build)

@@ -22,6 +22,8 @@ MAGIC = b"PKMD"
 GAME_OFFSET, OPTIONS_OFFSET, OFF_OFFSET, HOOK_OFFSET, CODE_OFFSET = 0x20, 0x240, 0x27C, 0x280, 0x400
 HOOK_DEST = 0x03002980                  # IWRAM past the game's IntrMain, before the other hooks' place
 HOOK_ROOM = 0x03002B00 - HOOK_DEST
+HOOK_ENTRY = HOOK_DEST + STUBS["mod-hook"][2]["hook"] | 1
+HOOK_ORIGINAL = HOOK_DEST + STUBS["mod-hook"][2]["p_original"]
 FILE_MAGIC = b"PKMOD\x02\0\0"
 FILE_HEADER = "<8s5I"                   # magic, code bytes, mod_frame, mod_talk, the list of hooks (0: none), relocations
 
@@ -96,9 +98,8 @@ def game_table(build):
 
 def hook(build):
     """asm/field/mod-hook.s for `build`."""
-    symbols = STUBS["mod-hook"][2]
     blob = native_script.stub(
-        "mod-hook", table=build.intr_vblank, entry=HOOK_DEST + symbols["hook"] | 1, dest=HOOK_DEST,
+        "mod-hook", table=build.intr_vblank, entry=HOOK_ENTRY, dest=HOOK_DEST,
         length=len(STUBS["mod-hook"][0]), original=build.vblank_intr | 1, gmain=build.gmain,
         var_get=build.callable_function("VarGet") | 1, first=slot_base(0), stride=SLOT_BLOCKS * BLOCK,
         rom_write=hooks.rom_write_address())

@@ -2205,7 +2205,7 @@ MOM's loader are unchanged. A setting names its hook: `--resident-param turbo-li
 
 | rule | why |
 |---|---|
-| order turbo, noclip, shiny, ivs, noencounter | turbo's callback passes run after the other hooks have finished with the frame |
+| order kanto3d-hook, turbo, noclip, shiny, ivs, noencounter | turbo's callback passes run after the other hooks have finished with the frame |
 | each hook's data is placed from `0x0203FBB4` up | the defaults overlap: `shiny`, `ivs` and `noclip` all keep state at `0x0203FF80` |
 | at most one of `shiny`, `ivs` and turbo's `overlay` | each draws in `gMain.oamBuffer[120..127]` and OBJ palette 15 |
 | `follower` runs alone | 984 bytes: with any other hook it passes the 1004 the save holds |

@@ -1,7 +1,7 @@
 schema = 1
 id = "quality-of-life"
 name = "Quality of Life"
-version = "1.0"
+version = "1.1"
 author = "pokeldn"
 summary = "Run anywhere, HMs for free, instant text"
 description = "What later games made easier, brought to FireRed and LeafGreen. Every change has its own switch."
@@ -56,6 +56,13 @@ group = "On the map"
 key = "text"
 label = "Instant text"
 default = true
+group = "On the map"
+
+[[options]]
+key = "chain"
+label = "Shiny chain"
+help = "Beat or catch the same species again and again to meet it shiny more often. L shows the chain, or R if L opens the PC"
+default = false
 group = "On the map"
 
 [[options]]

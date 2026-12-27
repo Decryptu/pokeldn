@@ -23,3 +23,9 @@ controls = [
 [program]
 kind = "builtin"
 file = "kanto3d"
+
+[[options]]
+key = "no_wild"
+label = "No wild Pokemon"
+help = "Nothing attacks while you look around"
+default = false

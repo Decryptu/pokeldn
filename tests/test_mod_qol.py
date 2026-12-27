@@ -5,8 +5,8 @@ import struct
 import pytest
 
 pytest.importorskip("unicorn")
-from mod_game import (FRIENDSHIP, HP, SAVE1, SPECIES, STATUS, WORK, Game, every_cartridge)  # noqa: E402
-from pokeldn.frlg.mods import kit  # noqa: E402
+from mod_game import (FRIENDSHIP, HP, LEVEL, SAVE1, SAVE2, SPECIES, STATUS, WORK, Game, every_cartridge)  # noqa: E402
+from pokeldn.frlg.mods import hooks, kit, resident  # noqa: E402
 
 pytestmark = pytest.mark.skipif(bool(kit.ready()), reason="no Arm toolchain")
 OFF = {"run": "off", "hms": "off", "poison": "off", "tms": "off", "evolve": "off", "text": "off"}
@@ -175,3 +175,66 @@ def test_a_moves_type_says_how_effective_it_is(code):
     for move, foe in ((33, 0), (45, 5)):                        # TACKLE on NORMAL, and GROWL: as the game has it
         mark(move, foe)
         assert len(shown) == 1
+
+
+def _chain(console, *battles):
+    """Each battle is (species, how it ended): 1 won, 4 ran away, 6 it fled, 7 caught."""
+    console.replace("start_wild_battle", b"\x00\x20\x70\x47")
+    for species, outcome in battles:
+        console.add(0, species, 5, at=console.table["enemy_party"])
+        console.call(hooks.PAGE + hooks.ENTRIES + hooks.NAMES.index("start_wild_battle") * hooks.ENTRY)
+        console.write("battle_outcome", bytes((outcome,)))
+        console.call(console.word(resident.slot_base(console.slot) + 4))
+
+
+@every_cartridge
+def test_a_chain_makes_shiny_ones_more_often(code):
+    def wild(console, species, value):
+        """A wild one whose shiny value would be `value` -> (its personality, its shiny value)."""
+        enemy = console.table["enemy_party"]
+        ids = 0
+        for _ in range(2):
+            console.write("rng", struct.pack("<I", 0x1234567))
+            console.uc.mem_write(SAVE2 + 10, struct.pack("<HH", ids, 0))
+            console.game("generate_wild", species, 5, 0)
+            low, high = struct.unpack("<HH", console.uc.mem_read(enemy, 4))
+            if ids:
+                break
+            ids = low ^ high ^ value
+        assert console.get(enemy, SPECIES) == species and console.get(enemy, LEVEL) == 5
+        return high << 16 | low, low ^ high ^ ids
+    console, plain = Game(code, "qol", {"chain": "on"}), Game(code, "qol")
+    for c in (console, plain):
+        c.uc.mem_write(SAVE1 + 4, b"\2\x1b")                    # the MONEAN CHAMBER, for the UNOWN
+        _chain(c, *[(16, 1)] * 5)
+    assert wild(plain, 16, 8)[1] == 8 and wild(console, 16, 224)[1] == 224 and wild(console, 19, 64)[1] == 64
+    assert wild(console, 201, 8)[1] == 8                        # an UNOWN keeps its letter
+    assert wild(console, 16, 223)[1] < 8 and wild(console, 19, 63)[1] < 8
+    was, now = wild(plain, 16, 100), wild(console, 16, 100)
+    assert now[0] != was[0] and now[1] < 8
+
+
+@every_cartridge
+def test_catches_and_wins_make_the_chain_and_l_says_it(code):
+    console, said = Game(code, "qol", {"chain": "on"}), []
+    console.instead("run_script", lambda *_: said.append(
+        [bytes(console.uc.mem_read(console.table[text], 12)).split(b"\xff")[0] for text in ("text_1", "text_2")]))
+    console.uc.mem_write(console.build.gmain + 4, struct.pack("<I", console.build.cb2_overworld | 1))
+    console.uc.mem_write(SAVE1 + 4, b"\1")
+    frame = lambda: console.call(console.word(resident.slot_base(0) + 4))
+
+    def chain(*battles):
+        _chain(console, *battles)
+        for keys in (0x3FF, 0x1FF, 0x1FF):                      # nothing, L, L still held
+            console.uc.mem_write(0x04000130, struct.pack("<H", keys))
+            frame()
+        assert console.uc.mem_read(console.build.gmain + 0x29, 1)[0] & 2       # the help stays shut
+        (name, count), = said
+        said.clear()
+        console.game("species_text", WORK, battles[-1][0])
+        assert name == bytes(console.uc.mem_read(WORK, 12)).split(b"\xff")[0]
+        return count
+    digits = lambda n: bytes(0xA1 + int(d) for d in str(n))
+    assert chain((16, 1), (16, 7), (16, 4)) == digits(3)
+    assert chain((16, 1), (19, 1)) == digits(1)
+    assert chain((19, 6), (19, 7)) == digits(2)

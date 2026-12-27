@@ -21,3 +21,9 @@ controls = [
 [program]
 kind = "builtin"
 file = "minecraft"
+
+[[options]]
+key = "no_wild"
+label = "No wild Pokemon"
+help = "Nothing attacks while you mine and build"
+default = false

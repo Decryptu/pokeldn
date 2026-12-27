@@ -293,6 +293,7 @@ with the same card held, the trainer alone.
 `--kanto3d` writes three 3D views of the live overworld (`asm/rom/kanto3d*`, 75 KiB, 19 blocks) to
 `0x08F40000`, installs `asm/resident/kanto3d-hook.s` and binds Mom's RAM script. It is gone when the
 game is closed. The hook runs after the game's V-blank handler and hands over to the ROM tail.
+`--mod kanto-3d --mod-options no_wild=on` puts `noencounter` behind it: no wild Pokemon.
 
 | Keys in the field | View |
 |---|---|
@@ -443,10 +444,10 @@ In numbers, French FireRed in mGBA unless said:
 
 In the app: [Mods](frlg_mods.md).
 
-`--roamers` writes `asm/rom/roamers.c` (6.8 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
+`--roamers` writes `asm/rom/roamers.c` (7.2 KiB, 2 blocks) to `0x08F80000`, past Kanto 3D, installs
 `asm/resident/roamers-hook.s` and binds Mom's RAM script. Up to six wild Pokemon of the map walk about in its
 grass, caves and water, and random encounters stop. It is gone when the game is closed. One resident hook is
-installed at a time: it replaces Kanto 3D's or the follower's.
+installed at a time: it replaces Kanto 3D's or the follower's. The small mods' hook runs in front of it.
 
 | What | How |
 |---|---|
@@ -456,6 +457,7 @@ installed at a time: it replaces Kanto 3D's or the follower's.
 | turnover | each leaves after its own 30 to 60 seconds, and another comes; menus and battles do not count |
 | shiny | its colours, with the game's sparkle and chime when it comes and every 10 seconds; it never leaves, and waits on its tile when the player walks off, until the map changes |
 | Mom | YES lets them out, NO calls them back and random encounters return |
+| Shiny chain (`--mod roaming-pokemon --mod-options chain=on`) | a win adds 1, a catch 2; another species starts again, one that flees ends it. The chain's species is shiny 32 x (chain + 2) times in 65536, 1 in 64 from a chain of 30; the others 1 in 1024. L shows the chain and does not open the help. Not Unown, nor the roaming beast |
 
 - Species, level, nature, Unown's letter and repel are the game's own routines on the map's table
   [wild_encounter.c]. The battle is made with the personality seen on the map, so the nature and shininess are the
@@ -501,6 +503,8 @@ resident hook is installed at a time.
 | START | crafts the chosen block |
 | SELECT | puts the hotbar away: B, START and SELECT are the game's again |
 | Mom | NO puts every map back as it was, YES brings the blocks out |
+
+`--mod minecraft --mod-options no_wild=on` holds `sWildEncountersDisabled` while the blocks are out: no wild Pokemon.
 
 | Block | From | Crafted from |
 |---|---|---|

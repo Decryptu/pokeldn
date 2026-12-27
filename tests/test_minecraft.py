@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CODES = [f"BP{version}{language}" for version in "RG" for language in "FESDIJ"]
 WORLD, LIVE = 0x0203F780, 0x0203FC80    # struct World and struct Live of asm/rom/minecraft.c
 MAGIC = 0x434D4B50
-WORDS = 22                              # of struct Header, past the magic
+WORDS = 24                              # of struct Header, past the magic
 emulated = pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
 
 
@@ -60,7 +60,7 @@ def test_header_and_hook_are_the_cartridges(code):
     words = struct.unpack_from(f"<{WORDS}I", patched, 4)
     assert words[0] == struct.unpack_from("<I", raw, 4)[0] and mt.CODE_ADDR < words[0] < mt.BASE + len(raw)
     assert words[2] == build.gmain and words[19] == build.cb2_overworld | 1
-    assert all(w >> 24 in (2, 3, 8) for w in words) and not any(patched[4 + 4 * WORDS:mt.HOOK_OFFSET])
+    assert all(w >> 24 in (2, 3, 8) for w in words[:-1]) and words[-1] == 0 and not any(patched[4 + 4 * WORDS:mt.HOOK_OFFSET])
     assert all(words[i] & 1 for i in (0, 1, 18, 19, 20, 21))    # functions, called in THUMB
     size, entry, _ = struct.unpack_from("<3I", patched, mt.HOOK_OFFSET)
     blob, rom_entry = _hook(build)
@@ -166,6 +166,28 @@ def test_mom_turns_it_off_and_hooks_again_after_a_soft_reset(code):
         answer(yes)
         _call(uc, mt.CODE_ADDR)
         assert uc.mem_read(LIVE + 5, 1)[0] == 1 - yes           # paused
+        assert uc.mem_read(words[22], 1)[0] == 0
+
+
+@emulated
+@pytest.mark.parametrize("code", CODES)
+def test_no_wild_pokemon_while_the_blocks_are_out(code):
+    build = builds.resolve(code)
+    uc, patched = _machine(build), mt.patch_for_build(mt.bundled_payload(), build, 1)
+    uc.mem_write(mt.BASE, patched)
+    words = struct.unpack_from(f"<{WORDS}I", patched, 4)
+    uc.mem_write(build.vblank_intr & ~1, bytes.fromhex("7047"))
+    vblank = lambda: _call(uc, _hook(build)[1])
+    disabled = lambda: uc.mem_read(words[22], 1)[0]
+    vblank()
+    assert disabled() == 1
+    for yes in (0, 1):
+        uc.mem_write(words[1] & ~1, struct.pack("<HH", 0x2000 | yes, 0x4770))
+        uc.ctl_remove_cache(words[1] & ~1, (words[1] & ~1) + 4)
+        uc.mem_write(build.intr_vblank, struct.pack("<I", _hook(build)[1] | 1))
+        _call(uc, mt.CODE_ADDR)
+        vblank()
+        assert disabled() == yes
 
 
 @emulated

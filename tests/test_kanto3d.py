@@ -10,7 +10,7 @@ import struct
 import pytest
 
 from pokeldn.frlg.gift import builder, gift_registry, kanto3d_transfer, mg_script, rom_transfer
-from pokeldn.frlg.mods import library
+from pokeldn.frlg.mods import library, resident
 from pokeldn.frlg.gift import wonder_card_events as wce
 from pokeldn.frlg.rom import buffer_script as bs, builds, native_script as ns
 from test_save_transfer import drive, session
@@ -835,6 +835,37 @@ def test_kanto3d_resident_hook_runs_the_games_handler_then_the_tail(loaded, live
                 None, 0x08F40048, 0x08F40048)
     _call(uc, ns.RESIDENT_BASE + entry_off, 0)
     assert ran == expected
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_without_wild_pokemon_beside_a_small_mod():
+    from unicorn import arm_const as a
+
+    build, mod = builds.BPRF, library.bundled()["pocket-nurse"]
+    rom = bytearray(b"\xff" * (rom_transfer.BLOCKS * rom_transfer.BLOCK))
+    image = resident.Program.loads(mod.program).image(3, mod.id, build)
+    at = resident.slot_base(3) - bs.ROM_BASE
+    rom[at:at + len(image)] = image
+    host, client = session(kanto3d_transfer.Kanto3DTransferServer(
+        kanto3d_transfer.bundled_payload("default"), (True,)), b"\xff" * 0x20000)
+    client.rom_stubs = {bs.ROM_BASE: bytes(rom)}
+    drive(host, client, ticks=500_000)
+    word = lambda at: struct.unpack("<I", client.machine.uc.mem_read(at, 4))[0]
+    blob, entry, original = bs.resident_blob("kanto3d-hook+noencounter", build=build)
+    assert word(build.intr_vblank) == resident.HOOK_ENTRY
+    assert word(resident.HOOK_ORIGINAL) == ns.RESIDENT_BASE + entry | 1
+
+    code = bs.build_install_resident("kanto3d-hook+noencounter", build=build)
+    machine = bs._Machine(code, memory={build.intr_vblank: struct.pack("<I", build.vblank_intr | 1),
+                                        build.vblank_intr & ~1: bytes.fromhex("7047")}, build=build)
+    machine.call()
+    uc = machine.uc
+    uc.reg_write(a.UC_ARM_REG_SP, 0x03007D00)
+    uc.reg_write(a.UC_ARM_REG_LR, STOP | 1)
+    uc.reg_write(a.UC_ARM_REG_CPSR, uc.reg_read(a.UC_ARM_REG_CPSR) | (1 << 5))
+    uc.emu_start(ns.RESIDENT_BASE + entry | 1, STOP, count=1000)
+    flag = build.ewram.get("flag", 0x020386D8)                      # sWildEncountersDisabled
+    assert uc.mem_read(flag, 1)[0] == 1
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")

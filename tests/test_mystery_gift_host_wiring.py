@@ -242,6 +242,21 @@ def _accepted_wonder_activities(rom):
     raise AssertionError("no sAcceptedActivityIds table")
 
 
+@pytest.mark.parametrize("mod, option", [("roaming-pokemon", "chain"), ("kanto-3d", "no_wild"), ("minecraft", "no_wild")])
+@pytest.mark.parametrize("value", [None, "on"])
+def test_an_option_of_a_large_mod_reaches_what_is_written(mod, option, value):
+    import frlg_mg_host
+    from pokeldn.frlg.rom import builds
+    parser = frlg_mg_host.build_parser()
+    args = parser.parse_args(["--mod", mod, *(["--mod-options", f"{option}={value}"] if value else [])])
+    application, what = frlg_mg_host._mod(args)
+    app = application(frlg_mg_host.build_run_config(parser, args), **what, transport_factory=None, log=lambda *_: None)
+    server = app._build_engine(None, None).server
+    plain = type(server)(what["payload"])
+    written = lambda s: (s._hook(), s._patched(builds.BPRF))
+    assert (written(server) != written(plain)) == bool(value)
+
+
 def _advertised_activity(argv):
     import frlg_mg_host
     from pokeldn.frlg.gift.host_mg_app import WonderNewsHostApplication

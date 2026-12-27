@@ -40,7 +40,7 @@ ADDRESSES = MappingProxyType({
 })
 
 
-def header(build, vblank_entry):
+def header(build, vblank_entry, no_wild=0):
     """struct Header of asm/rom/minecraft.c, for `build`."""
     ew, (camera, tilemaps, map_header) = build.ewram, ADDRESSES[build.game_code]
     words = [
@@ -64,6 +64,8 @@ def header(build, vblank_entry):
         build.cb2_overworld | 1,
         map_header | 1,
         roamers_transfer.ADDRESSES[build.game_code]["sound"] | 1,
+        ew.get("flag", 0x020386D8),             # sWildEncountersDisabled
+        no_wild,
     ]
     return (MAGIC + struct.pack(f"<{len(words)}I", *words)).ljust(HOOK_OFFSET, b"\0")
 
@@ -88,14 +90,14 @@ def _checked(payload):
     return raw
 
 
-def patch_for_build(payload, build):
+def patch_for_build(payload, build, no_wild=0):
     """`payload` with the header and the hook of `build`."""
     raw = _checked(payload)
     blob, entry, original = bs.resident_blob(HOOK, build=build)
     hook = struct.pack("<3I", len(blob), entry, original) + blob
     if len(hook) > CODE_OFFSET - HOOK_OFFSET:
         raise ValueError(f"the hook is {len(blob)} bytes, past its place in the payload")
-    return header(build, struct.unpack_from("<I", raw, 4)[0]) + hook.ljust(CODE_OFFSET - HOOK_OFFSET, b"\0") + raw[CODE_OFFSET:]
+    return header(build, struct.unpack_from("<I", raw, 4)[0], no_wild) + hook.ljust(CODE_OFFSET - HOOK_OFFSET, b"\0") + raw[CODE_OFFSET:]
 
 
 def payload_blocks(payload):
@@ -112,6 +114,8 @@ class MinecraftTransferServer(kanto3d_transfer.Kanto3DTransferServer):
     NAME = "Minecraft"
     FIRST_BLOCK = FIRST_BLOCK
     HOOK = HOOK
+    OPTION_HOOK = None
+    BESIDE_MODS = False                 # its world is in their memory
     READY_MSG, FAILED_MSG = READY_MSG, FAILED_MSG
     payload_blocks = staticmethod(payload_blocks)
     patch_for_build = staticmethod(patch_for_build)

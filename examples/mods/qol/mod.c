@@ -6,6 +6,7 @@ struct Memory {
     void (*menu_opens)(void), (*menu)(void);    /* what runs the battle menu: while it opens, then while it waits */
     u8 battler, page, teaching, caught, sent;
     u16 repel, exp;
+    u16 chain, chain_species, met;              /* met: the wild Pokemon whose battle is on */
     u8 script[8];                               /* the battle's script, for the EXP of a catch */
 };
 
@@ -120,6 +121,45 @@ HOOK(render_text) {
     } while ((!result || result == 2) && printed < 200);
     call->result = printed ? 0 : result;
     call->done = 1;
+}
+
+/* A catch adds 2 to the chain and a win 1; another species starts again, and one that flees ends it. */
+static void count_battle(void) {
+    struct Memory *memory = STATE(struct Memory);
+    u32 outcome = *game->battle_outcome, more = outcome == 7 ? 2 : outcome == 1;
+    if (!memory->met || !outcome) return;
+    if (outcome == 6) memory->chain = 0;
+    if (more) {
+        if (memory->met != memory->chain_species) memory->chain = 0;
+        memory->chain_species = memory->met;
+        if (memory->chain < 999) memory->chain += more;
+    }
+    memory->met = 0;
+}
+
+HOOK(start_wild_battle) {
+    if (call->after || !option(chain)) return;
+    STATE(struct Memory)->met = game->get_mon_data(game->enemy_party, MON_SPECIES, 0);
+    *game->battle_outcome = 0;
+}
+
+static u32 next(u32 seed) { return seed * 0x41C64E6D + 0x6073; }
+
+/* From 1 in 1024 to 1 in 64 at a chain of 30. The Pokemon is made again from a number of the game's own generator that
+ * gives a shiny one, so its IVs belong to its personality. An UNOWN's letter is in its personality: left alone. */
+HOOK(generate_wild) {
+    struct Memory *memory = STATE(struct Memory);
+    const u16 *id = (const u16 *)(*game->save2 + 10), *mon = (const u16 *)game->enemy_party;
+    if (!call->after || !option(chain)) return;
+    u32 species = game->get_mon_data(game->enemy_party, MON_SPECIES, 0), ids = id[0] ^ id[1], value = ids ^ mon[0] ^ mon[1];
+    u32 chain = species == memory->chain_species ? memory->chain : 0;
+    if (species == 201 || value < 8 || value >= 32 * ((chain < 30 ? chain : 30) + 2)) return;
+    for (u32 tries = 0; tries < 4 && !game->is_shiny(game->enemy_party); tries++) {     /* a V-blank may take a number between */
+        u32 seed = *game->rng, low = next(seed), high = next(low);
+        while (((low ^ high) >> 16 ^ ids) >= 8) seed = low, low = high, high = next(high);
+        *game->rng = seed;
+        game->create_mon(game->enemy_party, species, call->r[1], 32, 0, 0, 0, 0);
+    }
 }
 
 /* In battle -------------------------------------------------------------------------------------------------------- */
@@ -300,9 +340,21 @@ void mod_frame(void) {
     struct Memory *memory = STATE(struct Memory);
     u32 held = keys_held(), pressed = held & ~memory->held, pc = option(pc) == 1 ? KEY_R : option(pc) ? KEY_L : 0;
     memory->held = held;
+    count_battle();
     if (in_battle()) battle_menu(pressed);
     else memory->menu_opens = 0;
-    if (!pc || !is_free()) return;
+    if (!is_free()) return;
+    if (option(chain)) {
+        u32 key = pc == KEY_L ? KEY_R : KEY_L;
+        take_keys(key);
+        if (pressed & key) {
+            game->species_text(game->text_1, memory->chain_species);
+            game->number_text(game->text_2, memory->chain, 0, 3);
+            say(memory->chain ? _("{STR_VAR_1} chain: {STR_VAR_2}!") : _("No chain yet."));
+            return;
+        }
+    }
+    if (!pc) return;
     take_keys(pc);
     if (pressed & pc && *game->party_count) {
         game->sound(2);

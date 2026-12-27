@@ -17,3 +17,9 @@ controls = [
 [program]
 kind = "builtin"
 file = "roamers"
+
+[[options]]
+key = "chain"
+label = "Shiny chain"
+help = "Beat or catch the same species again and again to see it shiny more often. L shows the chain"
+default = false

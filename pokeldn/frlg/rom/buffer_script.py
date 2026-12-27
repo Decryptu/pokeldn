@@ -2202,7 +2202,7 @@ HELP_R_DISABLED = 0x0203F171
 # Several hooks resident at once: "turbo+noencounter", settings as "turbo.field=2". Laid out back to
 # back from RESIDENT_BASE, each one's p_original the next one's entry, so the installers see one hook.
 CHAIN = "+"
-CHAIN_ORDER = ("turbo", "turbo-lite", "noclip", "shiny", "shiny-press", "ivs", "noencounter")   # turbo's passes last
+CHAIN_ORDER = ("kanto3d-hook", "turbo", "turbo-lite", "noclip", "shiny", "shiny-press", "ivs", "noencounter")   # turbo's passes last
 # Data a hook keeps outside its code, by parameter, and its size.
 CHAIN_DATA = {"turbo": {"frames": 20}, "turbo-lite": {"frames": 20}, "shiny": {"state": 36}, "shiny-press": {"state": 36}, "ivs": {"words": 12}, "noclip": {"state": 24}}
 

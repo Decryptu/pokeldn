@@ -125,6 +125,8 @@ struct State {                          /* 0x0203FD00; the tests read it */
     u32 clock;
     struct Mon mon[SLOTS];
     u16 shiny_colours[16];
+    u16 chain, chain_species;           /* the Shiny chain option: how many of one species in a row */
+    u16 held;                           /* the keys of the last frame */
 };
 _Static_assert(sizeof(struct State) <= 0x180, "past what is free there");
 #define STATE_MAGIC     0x4D524B50      /* "PKRM" */
@@ -181,10 +183,24 @@ struct Header {
     void (*sound)(u16 song);
     u32 (*effect)(u8 id);
     const u32 *(*mon_palette)(u16 species, u32 ot, u32 personality);        /* LZ77 */
+    void (*run_script)(const u8 *script);
+    u32 mods_hook;                      /* the small mods' V-blank hook [asm/field/mod-hook.s] */
+    u32 *mods_original;                 /* and the handler it calls first: ours, when they came later */
+    u32 cb1_overworld;
+    u8 *battle_outcome;
+    u16 *script_vars;                   /* gSpecialVar_0x8004 and up */
+    u32 shiny_chain;                    /* the option */
 };
 #define H               ((const struct Header *)0x08F80000)
 #define HOOK            ((const u32 *)0x08F80100)       /* a copy of asm/resident/roamers-hook.s: size, entry, */
 #define RESIDENT        ((u32 *)0x03002B00)             /* where its original is, then the code; to IWRAM */
+
+#define KEY_INPUT           (*(volatile u16 *)0x04000130)
+#define KEY_L               0x200
+#define WON                 1           /* gBattleOutcome */
+#define FLED                6
+#define CAUGHT              7
+#define LONGEST             30          /* the chain the odds stop improving at: 1 in 64 */
 
 #define SE_SHINY            95
 #define FLDEFF_SPARKLE      54
@@ -474,6 +490,42 @@ static u32 live_objects(void) {
     return live;
 }
 
+/* Of 65536. */
+static u32 shiny_odds(u16 species) {
+    u32 chain = species == S->chain_species ? S->chain : 0;
+    return 32 * ((chain < LONGEST ? chain : LONGEST) + 2);
+}
+
+/* A catch counts for 2 and a win for 1; another species starts again, and one that flees ends it. */
+static void count_battle(u16 species) {
+    u32 outcome = *H->battle_outcome, more = outcome == CAUGHT ? 2 : outcome == WON;
+    if (outcome == FLED) S->chain = 0;
+    if (!more) return;
+    if (species != S->chain_species) S->chain = 0;
+    S->chain_species = species;
+    if (S->chain < 999) S->chain += more;
+}
+
+/* lockall, "PIDGEY chain: 5!", releaseall. The game's letters. */
+__asm__(".section .rodata.chain, \"a\"\n"
+        "chain_script: .byte 0x69, 0x7D, 0, 0x05, 0x80, 0x83, 1, 0x06, 0x80, 0x0F, 0\n .4byte chain_text\n .byte 0x09, 4, 0x6B, 2\n"
+        "none_script:  .byte 0x69, 0x0F, 0\n .4byte none_text\n .byte 0x09, 4, 0x6B, 2\n"
+        "chain_text:   .byte 0xFD, 2, 0, 0xD7, 0xDC, 0xD5, 0xDD, 0xE2, 0xF0, 0, 0xFD, 3, 0xAB, 0xFF\n"
+        "none_text:    .byte 0xC8, 0xE3, 0, 0xD7, 0xDC, 0xD5, 0xDD, 0xE2, 0, 0xED, 0xD9, 0xE8, 0xAD, 0xFF\n"
+        ".previous");
+extern const u8 chain_script[], none_script[];
+
+/* L on the map says how long the chain is. */
+static void show_chain(u32 free) {
+    u32 held = ~KEY_INPUT & KEY_L, pressed = held & ~S->held;
+    S->held = held;
+    if (!free || *(const u32 *)H->gmain != H->cb1_overworld) return;
+    *(u16 *)(H->gmain + 0x28) |= KEY_L;                         /* the game never sees it: it opens the help */
+    if (!pressed) return;
+    H->script_vars[1] = S->chain_species, H->script_vars[2] = S->chain;
+    H->run_script(S->chain ? chain_script : none_script);
+}
+
 /* One more on a tile in view, if chance finds one. */
 static void try_spawn(void) {
     u32 slot = 0;
@@ -510,8 +562,14 @@ static void try_spawn(void) {
         m->personality = personality_of(H->enemy_party);
         H->zero_enemies();
         const u16 *id = (const u16 *)(*H->sb2 + 10);            /* a word there is not aligned */
-        u32 mix = (u32)(id[0] ^ id[1]) ^ m->personality;
-        m->shiny = ((mix ^ mix >> 16) & 0xFFFF) < 8;
+        u32 mix = (u32)(id[0] ^ id[1]) ^ m->personality, value = (mix ^ mix >> 16) & 0xFFFF;
+        /* The beast is the save's own, and an UNOWN's letter is in its personality. */
+        if (H->shiny_chain && !m->beast && m->species != SPECIES_UNOWN && value >= 8 && value < shiny_odds(m->species)) {
+            u32 wanted = below(8);
+            m->personality ^= (value ^ wanted) << 16;           /* the low half has its gender and ability */
+            value = wanted;
+        }
+        m->shiny = value < 8;
         set_icon(m);
         if (palette_slot(m->palette) == NONE) {
             if (!m->shiny) return;                              /* a third icon palette: another time */
@@ -663,6 +721,7 @@ __attribute__((used)) void roamers_vblank(u32 idle_frame) {
         S->away = 0;
         set_hosting(begin_map());
         if (S->fighting != NONE) {
+            if (H->shiny_chain && !S->mon[S->fighting].beast) count_battle(S->mon[S->fighting].species);
             forget(S->fighting);
             S->grace = 90;
         }
@@ -670,6 +729,7 @@ __attribute__((used)) void roamers_vblank(u32 idle_frame) {
     if (S->hosting) *H->encounters_disabled = 1;
 
     u32 locked = *H->controls_locked;
+    if (H->shiny_chain) show_chain(!locked);
     u32 menu = locked && *H->script_status == 2 && H->task_active(H->start_menu_task);
     const struct ObjectEvent *me = player();
     u32 special = special_npc(), caught = NONE;
@@ -770,14 +830,15 @@ __attribute__((used)) void roamers_vblank(u32 idle_frame) {
  * The V-blank is hooked again if a soft reset took the hook out. */
 __attribute__((used, section(".text.entry"))) void roamers_mom(void) {
     u32 on = H->var_get(0x800D), entry = (u32)RESIDENT + HOOK[1] + 1;
-    if (*H->vblank_vector != entry) {
+    u32 *vector = *H->vblank_vector == H->mods_hook ? H->mods_original : H->vblank_vector;
+    if (*vector != entry) {
         if (!on) return;
         /* A hook of another gift may be running there; ours has the game's handler as its original already. */
-        *H->vblank_vector = *(const u32 *)((const u8 *)(HOOK + 3) + HOOK[2]);
+        *vector = *(const u32 *)((const u8 *)(HOOK + 3) + HOOK[2]);
         for (u32 i = 0; i < HOOK[0] / 4; i++) RESIDENT[i] = HOOK[3 + i];
         if (S->magic == STATE_MAGIC) set_hosting(0);
         S->magic = 0;
-        *H->vblank_vector = entry;
+        *vector = entry;
         return;
     }
     if (S->magic == STATE_MAGIC) S->paused = !on;

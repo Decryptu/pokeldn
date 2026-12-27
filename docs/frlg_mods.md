@@ -35,8 +35,17 @@ Eight small mods can be on the console at once. Some larger ones share the same 
 |---|---|---|---|---|---|---|---|
 | ROM blocks | `0x718` to `0x7F7` | `0x800` to `0x9D9` | `0x9DA` to `0xBFF` | `0xF40` to `0xF6F` | `0xF80` to `0xF81` | `0xF90` to `0xFFF` | from `0xF40` |
 
-Kanto 3D, Roaming Pokemon and Minecraft each start from the V-blank, one at a time: the last one sent works. Minecraft keeps
-its world in the small mods' memory (`0x0203F780`): close the game between Minecraft and a small mod.
+Kanto 3D, Roaming Pokemon and Minecraft each start from the V-blank, one at a time: the last one sent works. The first two
+go with the small mods, in any order. Minecraft keeps its world in the small mods' memory (`0x0203F780`): close the game
+between Minecraft and a small mod.
+
+A tweak or a boost takes the place of Kanto 3D, Roaming Pokemon or Minecraft. What pairs with them is an option of the mod,
+off by default:
+
+| Mod | Option |
+|---|---|
+| Roaming Pokemon | [Shiny chain](frlg_gift.md#roaming-pokemon) |
+| Kanto 3D, Minecraft | No wild Pokemon |
 
 A homebrew ROM takes `0x718` to `0xBFF`, so it goes with neither small mods, Linux nor DOOM. A Wonder Card whose menu
 keeps its script at `0x0203F768` uses the small mods' memory and cannot be used with them. A boost sent after a small
@@ -54,6 +63,7 @@ Each change has its own switch.
 | Poison stops at 1 HP | on the map |
 | PC boxes anywhere | R or L on the map |
 | Instant text | |
+| Shiny chain | off by default. A win adds 1, a catch 2; another species starts again, one that flees ends it. That species is then shiny 1 time in 1024 to 1 in 64 (chain of 30). L shows the chain, or R when L opens the PC. Not Unown |
 | Show how effective a move is | beside its type; it leaves out abilities |
 | Stat changes and weather | SELECT in the battle menu, once for each Pokémon and once for the weather |
 | EXP for catching | what a win would give |

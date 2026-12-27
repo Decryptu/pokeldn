@@ -4,10 +4,9 @@ player's house start it."""
 from pokeldn.frlg.gift import doom_transfer, kanto3d_transfer, rom_transfer, save_transfer, wonder_card_events
 from pokeldn.frlg.gift.gift_composer import build_ask_script, build_switch_script
 from pokeldn.frlg.gift.mg_server import SVR_MSG_NOTHING_SENT, _encode_message
-from pokeldn.frlg.gift.mystery_gift import MG_LINKID_CLIENT_SCRIPT, MG_LINKID_RAM_SCRIPT, MG_LINKID_RESPONSE
 from pokeldn.frlg.mods import homebrew, hooks, resident
 from pokeldn.frlg.mods.manifest import GIFT, RESIDENT, ROM, ModError, choose
-from pokeldn.frlg.rom import buffer_script as bs, native_script
+from pokeldn.frlg.rom import native_script
 
 C = save_transfer.C
 BLOCK = resident.BLOCK
@@ -15,21 +14,6 @@ _EMPTY = b"\xff" * BLOCK
 
 # asm/doom-launch.s behind a check of the word after its first [wonder_card_events.DOOM_GUARD_STUB]
 _GUARD = wonder_card_events.DOOM_GUARD_STUB[:16]
-
-
-def _call_rom(address):
-    """A buffer script that calls the Thumb function at `address` and answers what it returned."""
-    words = (0xE92D4010,                # push {r4, lr}
-             0xE1A04000,                # mov r4, r0
-             0xE59F3014,                # ldr r3, [pc, #20]
-             0xE1A0E00F,                # mov lr, pc
-             0xE12FFF13,                # bx r3
-             0xE5840000,                # str r0, [r4]
-             0xE3A00001,                # mov r0, #1
-             0xE8BD4010,                # pop {r4, lr}
-             0xE12FFF1E,                # bx lr
-             address | 1)
-    return b"".join(word.to_bytes(4, "little") for word in words)
 
 
 def _ready(name):
@@ -73,17 +57,6 @@ class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
                 guard=[(base + 0x10 + i, byte) for i, byte in enumerate(word)], slug=m.id),
             **wonder_card_events._at_mom({}))
 
-    def _read_slots(self, build):
-        """-> the first bytes of each slot."""
-        size = 0x20
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script_dump_memory(resident.SLOTS))
-        yield self.send(MG_LINKID_RAM_SCRIPT, bs.build_memory_dump_scatter(
-            [resident.slot_base(slot) for slot in range(resident.SLOTS)], size, build=build))
-        headers = []
-        for _ in range(resident.SLOTS):
-            headers.append(bytes((yield ("recv", MG_LINKID_RESPONSE))[:size]))
-        return headers
-
     def _hash_of(self, first, count):
         """-> the hashes of `count` blocks from `first`."""
         kept = self.FIRST_BLOCK, self.blocks
@@ -91,12 +64,6 @@ class ResidentTransferServer(kanto3d_transfer.Kanto3DTransferServer):
         found = yield from self._survey_tail()
         self.FIRST_BLOCK, self.blocks = kept
         return found
-
-    def _call(self, address):
-        """Call a Thumb function of the ROM. -> what it returned."""
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
-        yield self.send(MG_LINKID_RAM_SCRIPT, _call_rom(address))
-        return int.from_bytes((yield ("recv", MG_LINKID_RESPONSE))[:4], "little")
 
     def _script(self):
         build = yield from self._game_data()

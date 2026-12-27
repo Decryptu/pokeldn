@@ -157,6 +157,8 @@ struct Header {
     u32 cb1_overworld, cb2_overworld;
     const struct MapHeader *(*map_header)(u16 group, u16 num);
     void (*sound)(u16 song);
+    u8 *encounters_disabled;
+    u32 no_wild;                        /* the option: no wild Pokemon */
 };
 #define H               ((const struct Header *)0x08F90000)
 #define HOOK            ((const u32 *)0x08F90100)       /* asm/resident/minecraft-hook.s for good: size, entry, */
@@ -973,6 +975,7 @@ static void begin(void) {
 
 __attribute__((used)) void mc_vblank(u32 idle_frame) {
     *H->vblank_vector = hook_in_rom();
+    if (H->no_wild && !L->paused) *H->encounters_disabled = 1;
     if (L->magic != MAGIC || W->magic != MAGIC) begin();
     if (*(const u32 *)(H->gmain + 4) != H->cb2_overworld) {
         L->away = 1;
@@ -1014,6 +1017,7 @@ __attribute__((used, section(".text.entry"))) void mc_mom(void) {
     if (L->magic != MAGIC || W->magic != MAGIC || L->paused == !on) return;
     keep_map();
     L->paused = !on, L->open = 0;
+    if (H->no_wild) *H->encounters_disabled = on;
     L->redraw = 2;
     if (!on) L->natural = 1, put_all();
     if (on) L->away = 1;                                /* mc_cb1 puts the blocks back */

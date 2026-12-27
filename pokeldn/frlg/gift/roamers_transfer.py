@@ -103,8 +103,10 @@ ADDRESSES = MappingProxyType({
 })
 
 
-def header(build, vblank_entry):
+def header(build, vblank_entry, shiny_chain=0):
     """struct Header of asm/rom/roamers.c, for `build`."""
+    from pokeldn.frlg.mods import resident
+    from pokeldn.frlg.mods.addresses import ADDRESSES as MODS
     ew, at = build.ewram, ADDRESSES[build.game_code]
     code = lambda name: at[name] | 1
     words = [
@@ -158,6 +160,13 @@ def header(build, vblank_entry):
         code("sound"),
         code("effect"),
         code("mon_palette"),
+        build.setup_script | 1,
+        resident.HOOK_ENTRY,
+        resident.HOOK_ORIGINAL,
+        build.cb1_overworld | 1,
+        MODS[build.game_code]["battle_outcome"],
+        MODS[build.game_code]["script_var_4"],
+        shiny_chain,
     ]
     return (MAGIC + struct.pack(f"<{len(words)}I", *words)).ljust(HOOK_OFFSET, b"\0")
 
@@ -175,7 +184,7 @@ def bundled_payload():
     return source.read_bytes()
 
 
-def patch_for_build(payload, build):
+def patch_for_build(payload, build, shiny_chain=0):
     """`payload` with the header and the hook of `build`."""
     raw = bytes(payload)
     if len(raw) <= CODE_OFFSET or raw[:4] != MAGIC:
@@ -184,7 +193,7 @@ def patch_for_build(payload, build):
     hook = struct.pack("<3I", len(blob), entry, original) + blob
     if len(hook) > CODE_OFFSET - HOOK_OFFSET:
         raise ValueError(f"the hook is {len(blob)} bytes, past its place in the payload")
-    return header(build, struct.unpack_from("<I", raw, 4)[0]) + hook.ljust(CODE_OFFSET - HOOK_OFFSET, b"\0") + raw[CODE_OFFSET:]
+    return header(build, struct.unpack_from("<I", raw, 4)[0], shiny_chain) + hook.ljust(CODE_OFFSET - HOOK_OFFSET, b"\0") + raw[CODE_OFFSET:]
 
 
 def payload_blocks(payload):
@@ -203,6 +212,7 @@ class RoamersTransferServer(kanto3d_transfer.Kanto3DTransferServer):
     NAME = "Roaming Pokemon"
     FIRST_BLOCK = FIRST_BLOCK
     HOOK = HOOK
+    OPTION_HOOK = None
     READY_MSG, FAILED_MSG = READY_MSG, FAILED_MSG
     payload_blocks = staticmethod(payload_blocks)
     patch_for_build = staticmethod(patch_for_build)
