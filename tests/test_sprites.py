@@ -6,6 +6,7 @@ import struct
 import threading
 import time
 import zlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -182,6 +183,23 @@ def test_a_sprite_read_again_is_not_decoded_again_unless_its_file_changed(host, 
     assert not (tmp_path / "normal" / "25.png").exists()
 
 
+def test_cache_rebuilds_an_index_entry_that_lacks_bounds(host, tmp_path):
+    import json
+
+    host.routes = {"/pokemon/25.png": (200, png(6))}
+    assert sprites.SpriteCache(tmp_path, host.url).get(25) == png(6)
+    index = tmp_path / sprites.INDEX
+    records = json.loads(index.read_text())
+    del records["normal/25"]["bounds"]
+    index.write_text(json.dumps(records))
+
+    cache = sprites.SpriteCache(tmp_path, host.url, online=False)
+    data = cache.cached(25)
+    assert data == png(6)
+    assert cache.crop(25, False, data) == (0, 0, 1, 1)
+    assert json.loads(index.read_text())["normal/25"]["bounds"] == [0, 0, 1, 1]
+
+
 def test_damaged_cache_file_offline_is_just_absent(tmp_path):
     (tmp_path / "normal").mkdir()
     (tmp_path / "normal" / "25.png").write_bytes(b"half a fi")
@@ -212,17 +230,60 @@ def test_clear_empties_the_cache(host, tmp_path):
 
 @pytest.mark.parametrize("species,form,key", [
     (146, 0, 146), (146, 1, 10171), (52, 1, 10107), (52, 2, 10161),
-    (25, 1, 10094), (25, 6, 10099), (25, 7, 10148), (25, 9, 10160),
+    (25, 1, 10094), (25, 6, 10099), (25, 7, 10148), (25, 8, 10158), (25, 9, 10160),
     (423, 1, "423-east"), (854, 1, "854-antique"), (25, 99, None),
+    (664, 19, 664), (665, 19, 665), (666, 0, "666-icy-snow"), (666, 6, 666), (666, 19, "666-poke-ball"),
+    (670, 5, 10061), (670, 6, 10296), (676, 7, "676-la-reine"), (678, 3, 10326),
+    (774, 6, 10135), (774, 7, 10136), (925, 0, 10257), (925, 1, 925),
+    (1012, 1, "1012-artisan"), (1013, 1, "1013-masterpiece"), (1017, 5, 10273),
 ])
 def test_game_forms_resolve_to_their_own_sprite(species, form, key):
     from pokeldn.app.sprite_forms import sprite_key
     assert sprite_key(species, form) == key
 
 
+@pytest.mark.parametrize("species", [669, 670, 671])
+def test_each_flower_color_resolves_to_its_own_png_for_normal_and_shiny(species, host, tmp_path):
+    from pokeldn.app.sprite_forms import sprite_key
+
+    cache = sprites.SpriteCache(tmp_path, host.url)
+    for form, color in enumerate(("red", "yellow", "orange", "blue", "white")):
+        key = sprite_key(species, form)
+        assert key == f"{species}-{color}"
+        for shiny, folder in [(False, ""), (True, "shiny/")]:
+            expected = png(2 * form + shiny)
+            path = f"/pokemon/{folder}{species}-{color}.png"
+            host.routes[path] = (200, expected)
+            assert cache.get(key, shiny) == expected
+            assert host.requests[-1] == path
+
+
+def test_trade_editor_renders_a_saved_shiny_orange_flabebe(host, tmp_path, monkeypatch):
+    ft = pytest.importorskip("flet")
+    from gui import theme
+    from gui.views import sprites as sprite_view
+    from gui.views.pokemon import PokemonPicker
+
+    host.routes = {"/pokemon/shiny/669-orange.png": (200, png(1)),
+                   "/pokemon/669-orange.png": (200, png(2))}
+    monkeypatch.setattr(sprite_view, "CACHE", sprites.SpriteCache(tmp_path, host.url))
+    monkeypatch.setattr(sprite_view, "WORKERS", SimpleNamespace(submit=lambda fn, *args: fn(*args)))
+    monkeypatch.setattr(ft.BaseControl, "update", lambda self: None)
+    app = SimpleNamespace(settings=SimpleNamespace(sprites=True), ui=lambda fn: fn())
+    picker = PokemonPicker(app, "sv", {"species": 669, "shiny": True, "options": {"form": 2}}, lambda value: None)
+    assert picker.sprite.control.content.src == theme.image_src(png(1))
+    picker._shiny(SimpleNamespace(control=SimpleNamespace(value=False)))
+    assert picker.sprite.control.content.src == theme.image_src(png(2))
+    mini = sprite_view.Sprite(app, 669, size=sprite_view.MINI, form=2)
+    image = mini.control.content.controls[0]
+    assert image.width == image.height == sprite_view.MINI - 2 * sprite_view.PAD
+    assert host.requests == ["/pokemon/shiny/669-orange.png", "/pokemon/669-orange.png"]
+
+
 @pytest.mark.parametrize("form,sweet,key", [
     (7, 4, "869-caramel-swirl-clover-sweet"), (0, 6, "869-vanilla-cream-ribbon-sweet"),
     (8, 2, "869-rainbow-swirl-love-sweet"), (7, None, "869-caramel-swirl-strawberry-sweet"),
+    (0, None, "869-vanilla-cream-strawberry-sweet"), (-1, 0, None),
 ])
 def test_an_alcremie_sweet_shows_its_own_sprite(form, sweet, key):
     """PokeAPI keeps one sprite per cream and sweet, each answered 200 from its sprites repository."""
@@ -341,11 +402,41 @@ def test_bounds_of_a_broken_png_is_none(data):
     assert sprites.bounds(data) is None
 
 
-def hostile_png(width=1, height=1, raw=b"", depth=8, color=6):
+def hostile_png(width=1, height=1, raw=b"", depth=8, color=6, interlace=0):
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    return (sprites.PNG + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, 0))
+    return (sprites.PNG + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, interlace))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize("width,height", [(1, 1), (6, 5), (11, 9)])
+def test_adam7_palette_sprite_reassembles_every_pixel(width, height):
+    # PNG's Adam7 pass number for each position in a repeating 8x8 tile.
+    passes = ["16462646", "77777777", "56565656", "77777777",
+              "36463646", "77777777", "56565656", "77777777"]
+    pixels = [[(x + 3 * y) % 16 for x in range(width)] for y in range(height)]
+    raw = bytearray()
+    for pass_id in "1234567":
+        for y, row in enumerate(pixels):
+            samples = [v for x, v in enumerate(row) if passes[y % 8][x % 8] == pass_id]
+            if samples:
+                raw.append(0)
+                samples.append(0)
+                raw.extend(a * 16 + b for a, b in zip(samples[::2], samples[1::2]))
+
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+    data = hostile_png(width, height, raw, depth=4, color=3, interlace=1)
+    palette = bytes(c for v in range(16) for c in (v, 255 - v, v * 2))
+    data = data[:33] + chunk(b"PLTE", palette) + chunk(b"tRNS", b"\0") + data[33:]
+    expected = tuple(tuple((v, 255 - v, v * 2, 255 if v else 0) for v in row) for row in pixels)
+    assert sprites.pixels(data) == (width, height, expected)
+    assert sprites.clean(data) == data
+
+
+def test_png_cleaner_strips_two_zero_padding_bytes_after_iend():
+    assert sprites.clean(png(6) + b"\0\0") == png(6)
 
 
 @pytest.mark.parametrize("data", [

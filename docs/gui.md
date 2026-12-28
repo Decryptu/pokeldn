@@ -510,6 +510,10 @@ Images come from [PokeAPI](https://github.com/PokeAPI/sprites) on demand, cached
 Settings, Pokemon sprites disables downloads and clears the cache. A missing image shows a
 placeholder; a missing shiny falls back to normal.
 
+The sprite resolver translates PKHeX's game form indices to PokéAPI filenames. For forms without
+separate pixel art, the riding forms of Koraidon and Miraidon use the species sprite, and Terastallized
+Ogerpon uses the sprite of its current mask.
+
 Item, ball and ribbon pickers show icons from the same repository (`sprites/items/`,
 `sprites/ribbons/generation-ix/`, which holds every Gen 8 file under the same name, and
 `sprites/ribbons/generation-iii/` for a FireRed or LeafGreen record), cached in `sprites/items/`,

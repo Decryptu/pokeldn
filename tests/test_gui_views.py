@@ -1619,20 +1619,25 @@ def raid_controls(control):
             yield from raid_controls(c)
 
 
-def test_a_raid_card_tells_a_shiny_jumbo_boss_by_its_title_and_tags():
+def test_a_raid_card_tells_a_shiny_jumbo_boss_by_its_title_and_tags(monkeypatch):
     """Both cards put the sparkles and the Jumbo mark beside the name; the raid's own card also tags
     them, while the finder's compact card keeps its facts to one row."""
     import flet as ft
-    from gui.views import raid_seed
+    from gui.views import raid_seed, sprites
     from pokeldn.sv import raid_encounter, raid_search
     app = SimpleNamespace(settings=SimpleNamespace(sprites=False), page=None, ui=lambda fn: fn())
     context = raid_search.contexts("scarlet", "paldea", "5star", "standard")[0]
     row, stars = raid_search._drawer(context)(0)
     boss = dict(raid_encounter.boss_fields(0, row), trainer_id=0, secret_id=0, pid=0, scale=0xFF)
+    boss.update(species=670, form=2)
+    asked = []
+    monkeypatch.setattr(sprites.CACHE, "held", lambda key, shiny=False: asked.append((key, shiny)))
+    monkeypatch.setattr(sprites.CACHE, "on_disk", lambda *args: False)
     for compact, tags in ((True, []), (False, ["Shiny", "Jumbo mark"])):
         card = list(raid_controls(raid_seed.boss_card(app, 0, stars, boss, context, compact=compact)))
         assert [c.value for c in card if isinstance(c, ft.Text) and c.value in ("Shiny", "Jumbo mark")] == tags
         assert [c.tooltip for c in card if isinstance(c, ft.Image) and c.tooltip] == ["Shiny", "Jumbo mark"]
+    assert asked == [("670-orange", True)] * 2
 
 
 def test_the_raid_card_lists_its_scripted_actions_after_its_rewards(monkeypatch):
@@ -1879,6 +1884,21 @@ def test_a_gifts_form_reaches_its_browser_queue_and_session_preview(monkeypatch)
         asked.clear()
         games.SessionPanel.render_offering(panel)
         assert asked == ["423-east"] * len(entries)
+
+
+def test_session_preview_keeps_the_offered_alcremie_sweet(monkeypatch):
+    from gui.views import games, sprites
+
+    asked = []
+    monkeypatch.setattr(sprites.CACHE, "held", lambda species, shiny=False: asked.append(species))
+    monkeypatch.setattr(sprites.CACHE, "on_disk", lambda *args: False)
+    entry = {"species": 869, "options": {"form": 7, "sweet": 4}}
+    panel = SimpleNamespace(offered=None, traded=0, skip=0, offering=ft.Container(), app=OFFLINE)
+    for entries in ([entry], [entry, entry]):
+        panel.offered_entries = lambda: entries
+        asked.clear()
+        games.SessionPanel.render_offering(panel)
+        assert asked == ["869-caramel-swirl-clover-sweet"] * len(entries)
 
 
 @pytest.mark.parametrize("mode", ["empty", "made"])

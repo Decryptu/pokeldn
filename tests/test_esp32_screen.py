@@ -12,6 +12,19 @@ from pokeldn.ldn import esp32
 needs_cc = pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler")
 
 
+def test_screen_gba_fallback_respects_disabled_sprite_downloads(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from pokeldn.app import settings
+    from pokeldn.app.sprites import SpriteCache
+
+    monkeypatch.setattr(settings, "load", lambda: SimpleNamespace(sprites=False))
+    monkeypatch.setattr(screen, "GBA", SpriteCache(tmp_path / "gba"))
+    monkeypatch.setattr(screen, "LATER", cache := SpriteCache(tmp_path / "default"))
+    monkeypatch.setattr(cache, "_download", lambda *args: pytest.fail("Sprite downloads are disabled"))
+    assert screen.sprite_png(25) is None
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     from screen_preview import Scene

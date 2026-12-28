@@ -81,9 +81,9 @@ def stars_row(count: int, context) -> ft.Row:
     return ft.Row([t.pixel_icon("star", color=crystal_color(context)) for _ in range(count)], spacing=1, tight=True)
 
 
-def framed_sprite(app, species: int, shiny: bool, size: int, context) -> ft.Container:
+def framed_sprite(app, species: int, shiny: bool, size: int, context, form: int = 0) -> ft.Container:
     """The sprite in a hairline of the crystal's colour."""
-    sprite = Sprite(app, species, shiny, size=size)
+    sprite = Sprite(app, species, shiny, size=size, form=form)
     sprite.frame.border = ft.Border.all(1, ft.Colors.with_opacity(0.5, crystal_color(context)))
     return sprite.control
 
@@ -182,7 +182,8 @@ def boss_card(app, seed, stars, boss, context, *, compact=False, rewards=None, a
     else:
         column.append(ft.Row([t.pixel_icon("map-pin", size=12, color=t.FAINT), t.text(where, 12, t.MUTED, expand=True)],
                              spacing=6, vertical_alignment=ft.CrossAxisAlignment.START))
-    row = [framed_sprite(app, boss["species"], shiny, MINI if compact or t.compact else SIZE, context),
+    row = [framed_sprite(app, boss["species"], shiny, MINI if compact or t.compact else SIZE, context,
+                         form=boss.get("form", 0)),
            ft.Column(column, spacing=8 if compact else 10, expand=True)]
     if on_use:
         row.append(t.secondary_button(tr('raid_seed.use_c36d81', 'Use'), lambda _e: on_use(seed, context), "check"))

@@ -116,7 +116,7 @@ def sprite_png(species: int, *, form: int = 0, gigantamax: bool = False) -> byte
     except Exception:
         online = True
     cache = GBA if isinstance(key, int) and key <= GBA_LAST else LATER
-    cache.online = online
+    cache.online = LATER.online = online
     return cache.get(key) or (LATER.get(key) if cache is GBA else None)
 
 

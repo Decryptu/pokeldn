@@ -89,8 +89,12 @@ def _chunks(data: bytes) -> dict[bytes, bytes] | None:
                 return None
             if kind in chunks and kind != b"IDAT":
                 return None
-            if kind == b"IEND" and (size or end != len(data)):
-                return None
+            if kind == b"IEND":
+                # Shiny Mega Charizard Y has two padding bytes after its IEND. Never pass them to the client.
+                if size or data[end:] not in (b"", b"\0\0"):
+                    return None
+                chunks[kind] = body
+                return chunks
             if kind in KEPT:
                 chunks[kind] = chunks.get(kind, b"") + body
             pos += 12 + size
@@ -100,6 +104,9 @@ def _chunks(data: bytes) -> dict[bytes, bytes] | None:
 
 
 CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+# Adam7 pass geometry: starting column and row, then the horizontal and vertical increments.
+ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+         (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
 
 
 def size(data: bytes) -> tuple[int, int] | None:
@@ -113,8 +120,7 @@ def size(data: bytes) -> tuple[int, int] | None:
 
 @lru_cache(maxsize=8)
 def pixels(data: bytes) -> Image | None:
-    """(width, height, rows of (r, g, b, a)) of a PNG; None for one this does not read (16-bit,
-    interlaced). Pillow is not in the packaged app."""
+    """(width, height, rows of (r, g, b, a)) of a PNG; None for unsupported PNGs, such as 16-bit."""
     chunks = _chunks(data)
     return _decode(chunks) if chunks is not None else None
 
@@ -125,20 +131,42 @@ def _decode(chunks: dict[bytes, bytes]) -> Image | None:
         depths = {0: (1, 2, 4, 8), 2: (8,), 3: (1, 2, 4, 8), 4: (8,), 6: (8,)}
         if (not 1 <= width <= MAX_DIMENSION or not 1 <= height <= MAX_DIMENSION
                 or width * height > MAX_PIXELS or depth not in depths.get(color, ())
-                or compression or filtering or interlace or b"IEND" not in chunks):
+                or compression or filtering or interlace not in (0, 1) or b"IEND" not in chunks):
             return None
-        expected = height * (1 + (width * CHANNELS[color] * depth + 7) // 8)
+        geometry = ADAM7 if interlace else ((0, 0, 1, 1),)
+        passes = []
+        expected = 0
+        for x, y, dx, dy in geometry:
+            columns, rows = range(x, width, dx), range(y, height, dy)
+            if columns and rows:
+                end = expected + len(rows) * (1 + (len(columns) * CHANNELS[color] * depth + 7) // 8)
+                passes.append((columns, rows, expected, end))
+                expected = end
         inflater = zlib.decompressobj()
         raw = inflater.decompress(chunks[b"IDAT"], expected + 1)
         if len(raw) != expected or not inflater.eof or inflater.unused_data or inflater.unconsumed_tail:
             return None
     except (KeyError, struct.error, zlib.error):
         return None
-    channels = CHANNELS[color]
-    step, stride = max(1, channels * depth // 8), (width * channels * depth + 7) // 8
     trns, palette = chunks.get(b"tRNS", b""), chunks.get(b"PLTE", b"")
     if color == 3 and (not palette or len(palette) % 3 or len(palette) > 768 or len(trns) > len(palette) // 3):
         return None
+    if not interlace:
+        rows = _decode_rows(raw, width, height, depth, color, palette, trns)
+        return (width, height, tuple(rows)) if rows is not None else None
+    image = [[(0, 0, 0, 0)] * width for _ in range(height)]
+    for columns, rows, start, end in passes:
+        tile = _decode_rows(raw[start:end], len(columns), len(rows), depth, color, palette, trns)
+        if tile is None:
+            return None
+        for y, row in zip(rows, tile):
+            image[y][columns.start:columns.stop:columns.step] = row
+    return width, height, tuple(tuple(row) for row in image)
+
+
+def _decode_rows(raw: bytes, width: int, height: int, depth: int, color: int, palette: bytes, trns: bytes):
+    channels = CHANNELS[color]
+    step, stride = max(1, channels * depth // 8), (width * channels * depth + 7) // 8
     # A pixel is clear when its alpha is 0, or it is the colour (or palette entry) tRNS marks clear.
     clear_key = struct.unpack(">H", trns[:2])[0] if color == 0 and len(trns) >= 2 else None
     rgb_key = struct.unpack(">HHH", trns[:6]) if color == 2 and len(trns) >= 6 else None
@@ -184,7 +212,7 @@ def _decode(chunks: dict[bytes, bytes]) -> Image | None:
                     grey = value * 255 // ((1 << depth) - 1)
                     row.append((grey, grey, grey, 0 if value == clear_key else 255))
         rows.append(tuple(row))
-    return width, height, tuple(rows)
+    return rows
 
 
 @lru_cache(maxsize=512)
@@ -266,7 +294,7 @@ class SpriteCache:
             return None
         known = self._indexed().get(self._name(species, shiny))
         if (isinstance(known, dict) and known.get("sha256") == hashlib.sha256(raw).hexdigest()
-                and (known.get("bounds") is None or _box(known["bounds"]))):
+                and "bounds" in known and (known["bounds"] is None or _box(known["bounds"]))):
             self.crops[key] = tuple(known["bounds"]) if known["bounds"] else None
             self.memory[key] = raw
             return raw

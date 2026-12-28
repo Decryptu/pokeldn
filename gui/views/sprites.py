@@ -8,7 +8,7 @@ from pokeldn.app.sprites import CACHE, ITEMS, RIBBON_SETS, RIBBONS, size as png_
 from pokeldn.app.sprite_forms import sprite_key
 from pokeldn.app.i18n import t as tr
 
-SIZE = 96   # the sprites are 96x96 pixels: shown at 1:1, or at a whole multiple, never in between
+SIZE = 96   # most sprites are 96x96 pixels and display at their native size
 ICON = 48   # pixelarticons are drawn on a 24 px grid: 48 is a whole multiple
 MINI = 46   # a small tile: every Pokemon's visible pixels scaled to fill it, less PAD on each side
 EDGE = 1    # the frame's border sits outside the sprite: a 96 px frame would squeeze it to 94
@@ -19,14 +19,15 @@ WORKERS = ThreadPoolExecutor(4, thread_name_prefix="sprite")
 class Sprite:
     """One Pokemon's pixel-art sprite. Shows a placeholder when there is none, offline or never downloaded."""
 
-    def __init__(self, app, species: int = 0, shiny: bool = False, size: int = SIZE, form: int = 0):
+    def __init__(self, app, species: int = 0, shiny: bool = False, size: int = SIZE, form: int = 0,
+                 sweet: int | None = None):
         self.app, self.size = app, size
         self.token = 0
         self.frame = ft.Container(width=size + 2 * EDGE, height=size + 2 * EDGE, alignment=ft.Alignment.CENTER,
                                   bgcolor=t.BG, border=ft.Border.all(EDGE, t.DIVIDER), border_radius=12 if size >= SIZE else 10,
                                   clip_behavior=ft.ClipBehavior.ANTI_ALIAS)
         self.control = self.frame
-        self.show(species, shiny, update=False, form=form)
+        self.show(species, shiny, update=False, form=form, sweet=sweet)
 
     def show(self, species: int, shiny: bool = False, update: bool = True, form: int = 0,
              sweet: int | None = None) -> None:
@@ -86,9 +87,10 @@ class Sprite:
             return ft.Image(src=t.image_src(data), width=self.size, height=self.size, fit=ft.BoxFit.CONTAIN,
                             filter_quality=ft.FilterQuality.NONE, anti_alias=False, gapless_playback=True,
                             error_content=self._placeholder())
-        x0, y0, x1, y1 = CACHE.crop(species, shiny, data) or (0, 0, SIZE, SIZE)
+        width, height = png_size(data) or (SIZE, SIZE)
+        x0, y0, x1, y1 = CACHE.crop(species, shiny, data) or (0, 0, width, height)
         scale = (self.size - 2 * PAD) / max(x1 - x0, y1 - y0)
-        image = ft.Image(src=t.image_src(data), width=SIZE * scale, height=SIZE * scale, fit=ft.BoxFit.FILL,
+        image = ft.Image(src=t.image_src(data), width=width * scale, height=height * scale, fit=ft.BoxFit.FILL,
                          left=round(self.size / 2 - (x0 + x1) / 2 * scale),
                          top=round(self.size / 2 - (y0 + y1) / 2 * scale),
                          filter_quality=ft.FilterQuality.MEDIUM,

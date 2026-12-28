@@ -6,6 +6,12 @@ ALCREMIE_CREAMS = ("vanilla-cream", "ruby-cream", "matcha-cream", "mint-cream", 
                    "ruby-swirl", "caramel-swirl", "rainbow-swirl")
 ALCREMIE_SWEETS = ("strawberry", "berry", "love", "star", "clover", "flower", "ribbon")   # its form argument
 
+FLOWER_COLORS = ("red", "yellow", "orange", "blue", "white")
+VIVILLON_PATTERNS = ("icy-snow", "polar", "tundra", "continental", "garden", "elegant", "meadow", "modern",
+                     "marine", "archipelago", "high-plains", "sandstorm", "river", "monsoon", "savanna",
+                     "sun", "ocean", "jungle", "fancy", "poke-ball")
+FURFROU_TRIMS = ("heart", "star", "diamond", "debutante", "matron", "dandy", "la-reine", "kabuki", "pharaoh")
+
 # PokeAPI's ids for the Gigantamax shapes, by (species, form).
 GIGANTAMAX_SPRITES = {
     (3, 0): 10195,       # Venusaur
@@ -53,15 +59,16 @@ FORM_SPRITES = {
     (386, 1): 10001, (386, 2): 10002, (386, 3): 10003,
     (412, 1): "412-sandy", (412, 2): "412-trash", (413, 1): 10004, (413, 2): 10005,
     (483, 1): 10245, (484, 1): 10246, (492, 1): 10006,
-    # Pikachu's game index 8 is the Let's Go partner, not the World Cap (9).
+    # Pikachu's game index 8 is the Let's Go starter, not the Partner Cap (7) or World Cap (9).
     (25, 1): 10094, (25, 2): 10095, (25, 3): 10096, (25, 4): 10097,
-    (25, 5): 10098, (25, 6): 10099, (25, 7): 10148, (25, 9): 10160,
+    (25, 5): 10098, (25, 6): 10099, (25, 7): 10148, (25, 8): 10158, (25, 9): 10160,
+    (133, 1): 10159,
     # Alolan forms.
     (19, 1): 10091, (20, 1): 10092, (26, 1): 10100, (27, 1): 10101,
     (28, 1): 10102, (37, 1): 10103, (38, 1): 10104, (50, 1): 10105,
     (51, 1): 10106, (52, 1): 10107, (53, 1): 10108, (74, 1): 10109,
     (75, 1): 10110, (76, 1): 10111, (88, 1): 10112, (89, 1): 10113,
-    (103, 1): 10114, (105, 1): 10115,
+    (103, 1): 10114, (105, 1): 10115, (20, 2): 10093, (105, 2): 10149,
     # Galarian forms; Meowth and Slowbro already have another form at index 1.
     (52, 2): 10161, (77, 1): 10162, (78, 1): 10163, (79, 1): 10164,
     (80, 2): 10165, (83, 1): 10166, (110, 1): 10167, (122, 1): 10168,
@@ -99,8 +106,48 @@ FORM_SPRITES = {
         "water", "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy"), start=1)},
     **{(s, n): f"{s}-{name}" for s in (585, 586)
        for n, name in enumerate(("summer", "autumn", "winter"), start=1)},
-    # The gift builder leaves Alcremie's decoration at its default Strawberry Sweet.
-    **{(869, n): f"869-{name}-strawberry-sweet" for n, name in enumerate(ALCREMIE_CREAMS[1:], start=1)},
+    **{(s, n): f"{s}-{color}" for s in (669, 670, 671) for n, color in enumerate(FLOWER_COLORS)},
+    (670, 5): 10061,  # Eternal Flower
+    **{(666, n): 666 if pattern == "meadow" else f"666-{pattern}"
+       for n, pattern in enumerate(VIVILLON_PATTERNS)},
+    **{(676, n): f"676-{trim}" for n, trim in enumerate(FURFROU_TRIMS, start=1)},
+    (493, 18): "493-unknown", (648, 1): 10018, (658, 1): 10117, (658, 2): 10116,
+    (720, 1): 10086, (741, 1): 10123, (741, 2): 10124, (741, 3): 10125,
+    **{(774, n): key for n, key in enumerate(range(10130, 10143), start=1)},
+    (901, 1): 10272, (916, 1): 10254,
+    (925, 0): 10257, (925, 1): 925,  # The game stores Family of Three first; PokéAPI defaults to Four.
+    (931, 1): 10260, (931, 2): 10261, (931, 3): 10262, (964, 1): 10256,
+    (978, 1): 10258, (978, 2): 10259, (982, 1): 10255, (999, 1): 10263,
+    (1012, 1): "1012-artisan", (1013, 1): "1013-masterpiece",
+    (1017, 1): 10273, (1017, 2): 10274, (1017, 3): 10275,
+    (1024, 1): 10276, (1024, 2): 10277,
+    # Mega Evolutions and Primal Reversions.
+    (3, 1): 10033, (6, 1): 10034, (6, 2): 10035, (9, 1): 10036, (15, 1): 10090, (18, 1): 10073,
+    (26, 2): 10304, (26, 3): 10305, (36, 1): 10278, (65, 1): 10037, (71, 1): 10279, (80, 1): 10071,
+    (94, 1): 10038, (115, 1): 10039, (121, 1): 10280, (127, 1): 10040, (130, 1): 10041,
+    (142, 1): 10042, (149, 1): 10281, (150, 1): 10043, (150, 2): 10044, (154, 1): 10282,
+    (160, 1): 10283, (181, 1): 10045, (208, 1): 10072, (212, 1): 10046, (214, 1): 10047,
+    (227, 1): 10284, (229, 1): 10048, (248, 1): 10049, (254, 1): 10065, (257, 1): 10050,
+    (260, 1): 10064, (282, 1): 10051, (302, 1): 10066, (303, 1): 10052, (306, 1): 10053,
+    (308, 1): 10054, (310, 1): 10055, (319, 1): 10070, (323, 1): 10087, (334, 1): 10067,
+    (354, 1): 10056, (358, 1): 10306, (359, 1): 10057, (359, 2): 10307, (362, 1): 10074,
+    (373, 1): 10089, (376, 1): 10076, (380, 1): 10062, (381, 1): 10063, (382, 1): 10077,
+    (383, 1): 10078, (384, 1): 10079, (398, 1): 10308, (428, 1): 10088, (445, 1): 10058,
+    (445, 2): 10309, (448, 1): 10059, (448, 2): 10310, (460, 1): 10060, (475, 1): 10068,
+    (478, 1): 10285, (485, 1): 10311, (491, 1): 10312, (500, 1): 10286, (530, 1): 10287,
+    (531, 1): 10069, (545, 1): 10288, (560, 1): 10289, (604, 1): 10290, (609, 1): 10291,
+    (623, 1): 10313, (652, 1): 10292, (655, 1): 10293, (658, 3): 10294, (668, 1): 10295,
+    (670, 6): 10296, (678, 2): 10314, (678, 3): 10326, (687, 1): 10297, (689, 1): 10298,
+    (691, 1): 10299, (701, 1): 10300, (718, 5): 10301, (719, 1): 10075, (740, 1): 10315,
+    (768, 1): 10316, (780, 1): 10302, (801, 2): 10317, (801, 3): 10318, (807, 1): 10319,
+    (870, 1): 10303, (952, 1): 10320, (970, 1): 10321,
+    (978, 3): 10322, (978, 4): 10323, (978, 5): 10324, (998, 1): 10325,
+    # Forms that share artwork or have no separate pixel sprite in PokéAPI's default set.
+    (59, 2): 10230, (101, 2): 10232, (549, 2): 10237, (713, 2): 10243, (900, 1): 900,
+    (414, 1): 414, (414, 2): 414,
+    **{(s, n): s for s in (664, 665) for n in range(1, len(VIVILLON_PATTERNS))},
+    **{(s, n): s for s in (1007, 1008) for n in range(1, 5)},
+    (1017, 4): 1017, (1017, 5): 10273, (1017, 6): 10274, (1017, 7): 10275,
 }
 
 
@@ -118,6 +165,7 @@ def sprite_key(species: int, form: int = 0, gigantamax: bool = False, sweet: int
     # Every cream of Alcremie Gigantamaxes into the one shape.
     if gigantamax and (key := GIGANTAMAX_SPRITES.get((species, 0 if species == 869 else form))):
         return key
-    if species == 869 and sweet is not None and 0 <= sweet < len(ALCREMIE_SWEETS) and form < len(ALCREMIE_CREAMS):
-        return f"869-{ALCREMIE_CREAMS[form]}-{ALCREMIE_SWEETS[sweet]}-sweet"
+    if species == 869 and 0 <= form < len(ALCREMIE_CREAMS):
+        decoration = ALCREMIE_SWEETS[sweet] if sweet is not None and 0 <= sweet < len(ALCREMIE_SWEETS) else "strawberry"
+        return f"869-{ALCREMIE_CREAMS[form]}-{decoration}-sweet"
     return FORM_SPRITES.get((species, form), None if form else species)

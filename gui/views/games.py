@@ -830,13 +830,14 @@ class GamesView:
             border=ft.Border(top=ft.BorderSide(1, t.DIVIDER)), padding=ft.Padding(0, 12, 0, 12))
 
 
-def pokemon_row(app, species: int, shiny: bool, summary: str, tip: str = "", form: int = 0) -> ft.Control:
+def pokemon_row(app, species: int, shiny: bool, summary: str, tip: str = "", form: int = 0,
+                sweet: int | None = None) -> ft.Control:
     """A small sprite, then pokeldn.pokemon.summary on two lines: species, level and shininess, then the rest."""
     head, rest = summary_parts(summary)
     lines = [summary_line(head, 13, weight=ft.FontWeight.W_600, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
     if rest:
         lines.append(t.text(summary_text(rest), 12, t.MUTED, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS))
-    return ft.Container(ft.Row([Sprite(app, species, shiny, size=MINI, form=form).control,
+    return ft.Container(ft.Row([Sprite(app, species, shiny, size=MINI, form=form, sweet=sweet).control,
                                 ft.Column(lines, spacing=0, expand=True)],
                                spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                         tooltip=tip or None)
@@ -1152,7 +1153,8 @@ class SessionPanel:
         version = games.selected_version() if hasattr(games, "selected_version") else ""
         shown = [(int(e.get("species") or 0), bool(e.get("shiny")), e.get("summary", ""),
                   display_form(game, int(e.get("species") or 0),
-                               int(e.get("form_id", e.get("options", {}).get("form", 0))), version))
+                               int(e.get("form_id", e.get("options", {}).get("form", 0))), version),
+                  e.get("options", {}).get("sweet"))
                  for e in entries]
         traded = self.skip + self.traded
         if (shown, traded) == self.offered:
@@ -1163,13 +1165,14 @@ class SessionPanel:
         if not shown:
             self.offering.content = None
         elif len(shown) == 1:
-            species, shiny, summary, form = shown[0]
-            self.offering.content = t.section(tr('games.offering_300e2b', 'Offering'), pokemon_row(self.app, species, shiny, summary, form=form),
+            species, shiny, summary, form, sweet = shown[0]
+            row = pokemon_row(self.app, species, shiny, summary, form=form, sweet=sweet)
+            self.offering.content = t.section(tr('games.offering_300e2b', 'Offering'), row,
                                               trailing=done)
         else:
             tiles = []
-            for n, (species, shiny, summary, form) in enumerate(shown, start=1):
-                sprite = Sprite(self.app, species, shiny, size=MINI, form=form)
+            for n, (species, shiny, summary, form, sweet) in enumerate(shown, start=1):
+                sprite = Sprite(self.app, species, shiny, size=MINI, form=form, sweet=sweet)
                 done_n = n <= traded
                 sprite.frame.tooltip = tr('games.trade_f2b1e2', 'Trade {value0}{value1}: {value2}', value0=n, value1=tr('games.done_28c78e', ' (done)') if done_n else '', value2=summary_text(summary))
                 tiles.append(ft.Stack([sprite.control, ft.Container(
@@ -1305,7 +1308,7 @@ class SessionPanel:
                 rows.append(pokemon_row(self.app, 0, False, tr('games.not_read_by_pkhex_ba6380', 'Not read by PKHeX · {value0}', value0=name), path))
             else:
                 rows.append(pokemon_row(self.app, int(info.get("species_id") or 0), bool(info.get("shiny")),
-                                        pokemon_summary(info), path))
+                                        pokemon_summary(info), path, form=info.get("form_id", 0)))
         self.received.visible = True
         self.received.content = t.section(tr('games.received_49f19b', 'Received'), ft.Column(rows, spacing=8),
                                        trailing=t.icon_button("folder", self._open_received,
