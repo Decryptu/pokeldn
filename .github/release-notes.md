@@ -1,16 +1,17 @@
-# pokeldn 0.82.0
+# pokeldn 0.83.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Shiny chain**, an option of the Roaming Pokemon and Quality of Life mods: beat or catch the same species again and
-  again to meet it shiny more often, up to 1 time in 64. L shows the chain.
-- **No wild Pokemon**, an option of the Kanto 3D and Minecraft mods: nothing attacks while you look around or build.
-- **Roaming Pokemon and Kanto 3D** no longer switch off the small mods sent before them, such as Nuzlocke or Randomizer.
-
-The new options are off until you turn them on, on the Mods page. Back up your save (Your save) before you send a mod.
+- **Archipelago multiworld for FireRed and LeafGreen** (`bin/frlg_ap_host.py`): a resident mod, RFU/LDN bridge,
+  `pokeldn_frlg.apworld`, and pixel-art web tracker that connect a retail Switch or emulator to an Archipelago
+  MultiServer over local wireless.
+- **Form sprites in Pokemon previews**: regional and alternate forms now resolve to the right sprites in the app
+  and on ESP32 screens.
+- **Localized plugins**: plugin tool names, summaries, and console steps are translated when registered.
+- **Kanto 3D**: ROM calls now return the current call's result.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 
