@@ -869,6 +869,25 @@ def test_kanto3d_without_wild_pokemon_beside_a_small_mod():
 
 
 @pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
+def test_kanto3d_rom_call_sends_the_current_return_value():
+    address = bs.ROM_BASE + 0x1000
+
+    class CallServer(kanto3d_transfer.Kanto3DTransferServer):
+        def _script(self):
+            first = yield from self._call(address)
+            second = yield from self._call(address + 4)
+            self.answers = (first, second)
+            yield from self._finished()
+
+    server = CallServer(kanto3d_transfer.bundled_payload("default"))
+    host, client = session(server, b"\xff" * 0x20000)
+    # Two Thumb functions: movs r0, #42 or #73, then bx lr.
+    client.rom_stubs = {address: bytes.fromhex("2a20704749207047")}
+    drive(host, client, stop=lambda: server.done)
+    assert server.answers == (42, 73)
+
+
+@pytest.mark.skipif(not bs.emulation_available(), reason="needs unicorn")
 def test_kanto3d_transfer_writes_tail_installs_hook_binds_mom_and_resumes():
     payload = kanto3d_transfer.bundled_payload("default")
     empty_rom = b"\xff" * (rom_transfer.BLOCKS * rom_transfer.BLOCK)

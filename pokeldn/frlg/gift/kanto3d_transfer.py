@@ -152,7 +152,8 @@ class Kanto3DTransferServer(save_transfer._Server):
 
     def _call(self, address):
         """Call a Thumb function of the ROM. -> what it returned."""
-        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.client_script(*save_transfer._reporting(MG_LINKID_RAM_SCRIPT)))
+        # The client copies param into the send buffer when LOAD_TOSS_RESPONSE runs.
+        yield self.send(MG_LINKID_CLIENT_SCRIPT, C.CLIENT_SCRIPT_RUN_BUFFER)
         yield self.send(MG_LINKID_RAM_SCRIPT, _call_rom(address))
         return int.from_bytes((yield ("recv", MG_LINKID_RESPONSE))[:4], "little")
 
