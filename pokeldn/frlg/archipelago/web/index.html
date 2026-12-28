@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PokeLDN Archipelago</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="pixel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tracker.css">
+<script type="module" src="tracker.js"></script>
+</head>
+<body>
+<div id="screen">
+  <header id="bar">
+    <h1 id="title"></h1>
+    <nav id="tabs" aria-label="Screens"></nav>
+    <span id="signal" role="img"></span>
+  </header>
+
+  <main id="map" class="page">
+    <section id="atlas">
+      <canvas></canvas>
+      <div id="towns"></div>
+      <div id="plate"><b></b><span></span></div>
+    </section>
+    <section class="std panel" id="checks" aria-label="Checks"><div class="scroll"></div></section>
+    <section class="dialog" id="notice"></section>
+  </main>
+
+  <main id="card" class="page">
+    <section class="card">
+      <div class="sheet">
+        <header><h2>TRAINER CARD</h2><span id="seed"></span></header>
+        <div id="profile"><i class="arcs"></i><i class="trainer"></i><dl></dl></div>
+        <footer><h3>BADGES</h3><ol id="badges"></ol></footer>
+      </div>
+    </section>
+  </main>
+
+  <main id="bag" class="page">
+    <section id="pocket">
+      <div id="pocket-tab"><button class="left" aria-label="Previous pocket"></button><h2></h2><button class="right" aria-label="Next pocket"></button></div>
+      <i class="bag"></i>
+      <p id="delivered"></p>
+    </section>
+    <section class="sheet9 panel"><div class="scroll" id="items"></div></section>
+    <section id="about"><span class="frame"><i></i></span><p></p></section>
+  </main>
+
+  <main id="link" class="page">
+    <section class="std" id="status"><dl></dl></section>
+    <section id="commands">
+      <form class="plank" data-command="/give">
+        <label>ITEM</label><button type="button" class="field" id="gift"></button><button class="button green">GIVE</button>
+      </form>
+      <form class="plank" data-command="/toast">
+        <label for="toast">POPUP</label><input class="field" id="toast" maxlength="29" autocomplete="off" placeholder="Shown in the game"><button class="button blue">SHOW</button>
+      </form>
+      <form class="plank" data-command="">
+        <label for="say">CHAT</label><input class="field" id="say" maxlength="200" autocomplete="off" placeholder="!hint HM03 Surf"><button class="button blue">SEND</button>
+      </form>
+      <form class="plank" data-command="/death">
+        <label>DEATHLINK</label><button class="button red">TRIGGER</button>
+      </form>
+    </section>
+    <section class="dialog" id="log" aria-label="Log"><div class="scroll"></div></section>
+  </main>
+
+  <div id="popup" hidden><div class="field panel" role="listbox"><h2></h2><div class="scroll"></div></div></div>
+</div>
+</body>
+</html>
