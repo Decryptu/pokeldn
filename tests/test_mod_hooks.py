@@ -88,7 +88,7 @@ def test_a_hooks_number_is_the_same_in_the_header_the_table_and_every_cartridge(
     assert all(tuple(hooks.HOOKED[code]) == hooks.NAMES for code in CODES)
     for build in builds.BUILDS.values():
         page = hooks.page(build)
-        assert len(page) == hooks.BLOCK
+        assert len(page) == 2 * hooks.BLOCK
         for n in range(len(hooks.NAMES)):                       # a console keeps its jumps when the page changes
             assert page[hooks.ENTRIES + n * hooks.ENTRY:][:4] == struct.pack("<2H", 0xB50F, 0x2000 | n)
     assert resident.slot_base(resident.SLOTS) == hooks.PAGE
@@ -107,7 +107,8 @@ def test_the_jumps_go_in_once_and_only_over_what_is_expected(code):
         size = len(console.hooked[name][0])                     # 2 more than the jump where a call would be cut in two
         jump = hooks.jump(at, hooks.PAGE + hooks.ENTRIES + n * hooks.ENTRY).ljust(size, b"\0")
         expected[at - 0x08000000:at - 0x08000000 + len(jump)] = jump
-    expected[hooks.PAGE - 0x08000000:hooks.PAGE - 0x08000000 + hooks.BLOCK] = hooks.page(build)
+    page = hooks.page(build)
+    expected[hooks.PAGE - 0x08000000:hooks.PAGE - 0x08000000 + len(page)] = page
     assert bytes(console.uc.mem_read(0x08000000, len(rom))) == bytes(expected)
     assert console.call(hooks.apply_address()) == 0 and console.writes == len(hooks.NAMES)      # nothing left to write
     console.uc.mem_write(console.addresses["mart"], b"\x70\x47")                                # someone else's change

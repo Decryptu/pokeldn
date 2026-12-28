@@ -52,6 +52,13 @@ FUNCTIONS = {
     "item_name": (0x0809D89C, 0x1A), "species_text": (0x080446CC, 0x40), "learned_move": (0x081299CC, 0x50),
     "heal_party": (0x080A3A64, 0x30), "is_ghost": (0x08082F24, 0x38), "render_text": (0x08009110, 0x40),
     "battle_exp": (0x080251F0, 0x40), "battle_caught": (0x080310E4, 0x40), "battle_nickname": (0x080314C0, 0x40),
+    "rfu_init_api": (0x080FC258, 0x30), "rfu_lman_init": (0x08101044, 0x40), "rfu_lman_end": (0x08101098, 0x20),
+    "rfu_lman_init_rfu": (0x081010C4, 0x2C), "rfu_lman_establish": (0x0810114C, 0x40),
+    "rfu_lman_connect": (0x08101228, 0x40), "rfu_lman_stop": (0x0810137C, 0x18), "rfu_lman_sync": (0x08101630, 0x18),
+    "rfu_lman_tick": (0x0810164C, 0x40), "rfu_set_recv": (0x080076DC, 0x40), "rfu_uni_send": (0x08007768, 0x38),
+    "rfu_uni_ready": (0x08007C58, 0x28), "rfu_uni_clear": (0x08007C84, 0x18), "rfu_req_send": (0x08101004, 0x38),
+    "rfu_req_recv": (0x08008284, 0x30), "rfu_wait_req": (0x08006154, 0x0C), "rfu_set_username": (0x080FEA98, 0x18),
+    "rfu_svc_51": (0x0800C71C, 0x08),
 }
 # RAM and tables, by their French address: the literal every French instruction that loads it loads elsewhere.
 VARIABLES = {
@@ -65,6 +72,7 @@ VARIABLES = {
     "exp_tables": 0x0824C15C,
     "battle_busy": 0x02023BC4, "battle_controllers": 0x03004200, "battle_outcome": 0x02023E86,
     "type_chart": 0x08247684, "trades": 0x08265604,
+    "rfu_link_status": 0x03003060, "rfu_slot_uni": 0x03003040, "rfu_req_config": 0x084352B0,
 }
 # How far past another variable, where only code that differs loads it
 PAST = {"shared_exp": ("sent_out", 4)}

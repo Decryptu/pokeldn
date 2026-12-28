@@ -16,6 +16,13 @@ PAGE = 0x08000000 + PAGE_BLOCK * BLOCK
 NAMES = tuple(HOOKED["BPRF"])           # a hook's number is its place here
 PATCH = "<2I12s12s"
 ENTRIES, ENTRY = 0x300, 0x40            # never move: a console keeps its jumps when it gets a newer page
+RFU_OFFSET = 0x1800                     # struct Rfu inside block 0x7F9; keeps 0x300..0x1800 free for hook entries
+RFU_FUNCTIONS = (
+    "rfu_init_api", "rfu_lman_init", "rfu_lman_end", "rfu_lman_init_rfu", "rfu_lman_establish", "rfu_lman_connect",
+    "rfu_lman_stop", "rfu_lman_sync", "rfu_lman_tick", "rfu_set_recv", "rfu_uni_send", "rfu_uni_ready", "rfu_uni_clear",
+    "rfu_req_send", "rfu_req_recv", "rfu_wait_req", "rfu_set_username", "rfu_svc_51",
+)
+RFU_VARIABLES = ("rfu_req_config", "rfu_link_status", "rfu_slot_uni")
 
 
 def _symbol(name):
@@ -85,6 +92,14 @@ def page(build):
     if len(stub) > ENTRIES:
         raise ValueError("the hooks' code is past its place")
     out = stub.ljust(ENTRIES, b"\0") + entries + patches + bytes(4)
+    if len(out) > RFU_OFFSET:
+        raise ValueError("the hooks' table is past RFU_OFFSET")
+    rfu = struct.pack(
+        f"<{len(RFU_FUNCTIONS) + len(RFU_VARIABLES)}I",
+        *(addresses[name] | 1 for name in RFU_FUNCTIONS),
+        *(addresses[name] for name in RFU_VARIABLES),
+    )
+    out = out.ljust(RFU_OFFSET, b"\xff") + rfu
     return out.ljust(-(-len(out) // BLOCK) * BLOCK, b"\xff")
 
 
@@ -94,3 +109,7 @@ def apply_address():
 
 def rom_write_address():
     return _symbol("rom_write") | 1
+
+
+def rfu_address():
+    return PAGE + RFU_OFFSET

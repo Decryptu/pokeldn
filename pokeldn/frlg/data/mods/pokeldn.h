@@ -50,6 +50,29 @@ struct BattleMon {
     u32 experience, personality, status1, status2, ot_id;
 };
 struct Picture { const u32 *data; u16 size, tag; };
+struct Rfu {
+    void (*init_api)(void);
+    u32 (*lman_init)(void (*lman_cb)(u8, u8), void (*msc_cb)(u16));
+    void (*lman_end)(void);
+    void (*lman_init_rfu)(const void *config);
+    void (*lman_establish)(u8 parent_child, u16 connect_period, u16 name_accept_period, u16 *avail_slot);
+    u32 (*lman_connect)(u16 pid, u16 conn_period);
+    void (*lman_stop)(u8 force);
+    void (*lman_sync)(void);
+    void (*lman_tick)(void);
+    u32 (*set_recv)(u8 conn_type, u8 slot, void *buf, u32 size);
+    u32 (*uni_send)(u8 bm_slot, const void *src, u8 size);
+    u32 (*uni_ready)(u8 bm_slot);
+    void (*uni_clear)(u8 slot);
+    void (*req_send)(u8 no_send);
+    void (*req_recv)(void);
+    void (*wait_req)(void);
+    void (*set_username)(void);
+    u32 (*svc_51)(void);
+    const void *req_config;             /* sRfuReqConfig */
+    void *const *link_status;           /* &gRfuLinkStatus */
+    void *const *slot_uni;              /* gRfuSlotStatusUNI[4] */
+};
 
 struct Game {
     volatile u8 *main;                  /* gMain */
@@ -163,6 +186,7 @@ struct Game {
     const u32 *const (*item_icons)[2];  /* [item]: 24x24 and its 16 colours, packed */
     const struct Picture *effect_pics;  /* 289, what the moves show in battle, packed; tagged from 10000 */
     const struct Picture *effect_palettes;      /* the same for their 16 colours: the tag is in `size` */
+    const struct Rfu *rfu;                      /* wireless RFU driver (LDN/Pia on Switch) */
 };
 struct Slot { u32 magic; void *frame, *talk; u32 *state; u32 id, state_bytes, blocks; const void *hooks; struct Game game;
     u8 rest[0x220 - sizeof(struct Game)]; u16 options[16]; };

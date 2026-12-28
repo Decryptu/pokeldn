@@ -1,0 +1,99 @@
+schema = 1
+id = "archipelago"
+name = "Archipelago"
+version = "2.1"
+author = "pokeldn"
+summary = "Full multiworld randomizer bridged live over RFU/LDN to an Archipelago server"
+description = "Connects FireRed or LeafGreen in the overworld to pokeldn's Archipelago bridge over local wireless. Tracks 120 Kanto & Sevii checks, supports 4 goals, delivers items, badges, gift Pokemon, party heals, 6 traps and DeathLink with in-game notifications, and includes optional AP QoL and seeded wild/trainer/starter randomizers."
+icon = "globe"
+color = "teal"
+controls = [
+    { press = "L + SELECT", does = "Show Archipelago status and connect or reconnect" },
+]
+
+[program]
+kind = "resident"
+source = "mod.c"
+question = "Start Archipelago multiworld?"
+on = "Archipelago is on.\nPress L+SELECT for status!"
+off = "Archipelago is paused."
+gone = "Archipelago is not loaded."
+
+[[options]]
+key = "autoconnect"
+label = "Auto-connect on field"
+help = "Search for the PKAP wireless bridge automatically on the map"
+default = true
+
+[[options]]
+key = "deathlink"
+label = "DeathLink"
+help = "White-outs send DeathLink and incoming DeathLinks faint your party"
+default = false
+
+[[options]]
+key = "replace_items"
+label = "Replace ground items"
+help = "Turn checked item balls into Poke Balls (off keeps vanilla items too)"
+default = false
+
+[[options]]
+key = "hms"
+label = "HMs without teaching"
+help = "Use field HMs when you have the HM in your bag and its badge"
+default = true
+
+[[options]]
+key = "tms"
+label = "Reusable TMs"
+help = "Keep TMs in the bag after teaching them"
+default = true
+
+[[options]]
+key = "run"
+label = "Run indoors"
+help = "Allow Running Shoes indoors"
+default = true
+
+[[options]]
+key = "fast_text"
+label = "Fast text"
+help = "Print dialogue boxes instantly"
+default = true
+
+[[options]]
+key = "trade_evo"
+label = "Trade evos on level-up"
+help = "Evolve trade Pokemon at Lv.36 or while holding their evolution item"
+default = true
+
+[[options]]
+key = "poison"
+label = "Survive poison"
+help = "Pokemon stop taking overworld poison damage at 1 HP"
+default = true
+
+[[options]]
+key = "exp"
+label = "EXP multiplier"
+help = "Multiply battle EXP earned"
+values = ["x1", "x1.5", "x2", "x3"]
+default = "x1"
+
+[[options]]
+key = "rand_wild"
+label = "Randomize wild Pokemon"
+help = "BST-balanced Kanto wild encounters seeded from your Archipelago seed"
+default = false
+
+[[options]]
+key = "rand_trainers"
+label = "Randomize trainers"
+help = "BST-balanced trainer teams seeded from your Archipelago seed"
+default = false
+
+[[options]]
+key = "rand_starters"
+label = "Randomize starters"
+help = "Randomize Oak's 3 starter Pokemon from your Archipelago seed"
+default = false

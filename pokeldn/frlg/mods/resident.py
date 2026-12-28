@@ -93,6 +93,7 @@ def game_table(build):
         ("mon_icon", build.get_mon_icon | 1), ("icon_palettes", build.mon_icon_palettes),
         ("icon_palette_of", build.mon_icon_pal_indices),
         *((name, ADDRESSES[build.game_code][name]) for name in GAME_PICTURES),
+        ("rfu", hooks.rfu_address()),
     )
 
 

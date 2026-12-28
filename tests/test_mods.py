@@ -175,7 +175,7 @@ def _session(mod, rom, place=None, code=b"BPRF"):
 def test_mods_go_beside_each_other_and_an_update_takes_the_place_of_the_old():
     rom = b"\xff" * (rom_transfer.BLOCKS * rom_transfer.BLOCK)
     newer = resident.Program(bytes.fromhex("02207047") + struct.pack("<I", resident.CODE_OFFSET), 1, 0, (4,))
-    for mod, slot, written in ((_mod(), 0, 2), (_mod(), 0, 0), (_mod("rain"), 1, 1), (_mod(program=newer), 0, 2)):
+    for mod, slot, written in ((_mod(), 0, 3), (_mod(), 0, 0), (_mod("rain"), 1, 1), (_mod(program=newer), 0, 2)):
         server, rom, client = _session(mod, rom)
         assert (server.outcome, server.slot, server.written) == ("ready", slot, written)
         assert len(client.activation_scripts) == 1
