@@ -444,6 +444,10 @@ font_family = "Noto Sans CJK SC"
 | `documents` | a folder of `guide.md` and `docs/` pages by name | |
 | `font_family` | a font, at most 100 chars | the text font; CJK fallback stays |
 
+When a plugin registers a tool, the app looks up its name, summary and each console step in
+`messages` and `templates`. Unmatched text stays as supplied. For a conditional step, translate only
+the text, leaving the flag and its value unchanged.
+
 Paths stay inside the plugin folder. These translate text from game modules, PKHeX and plugins: a
 message is tried whole in `messages`, then `templates`, then per sentence, then with `terms` replaced
 at word boundaries. A template has 1 to 8 plain named fields separated by literal text, at most 2048

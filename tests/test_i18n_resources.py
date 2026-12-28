@@ -33,6 +33,24 @@ def pack(tmp_path, monkeypatch):
     i18n.select()
 
 
+def test_plugin_tool_text_uses_messages_but_keeps_step_conditions(pack):
+    from pokeldn.app.catalog import Tool
+    plugin = plugins.Plugin("example", "Example")
+    condition = ("--mode", "Mystery Gift")
+    tool = Tool("example-gift", "Mystery Gift", "gift.py", "literal {x}",
+                ("Mystery Gift", ("literal {x}", condition), "Unknown step"))
+    plugins.API(plugin).add_tool("sv", tool)
+    _, translated = plugin.tools[0]
+    assert translated.name == "Cadeau Mystere"
+    assert translated.summary == "texte {x}"
+    assert translated.steps == ("Cadeau Mystere", ("texte {x}", condition), "Unknown step")
+
+    i18n.select()
+    other = plugins.Plugin("english", "English")
+    plugins.API(other).add_tool("sv", tool)
+    assert other.tools == [("sv", tool)]
+
+
 def test_install_resources_and_reset_to_english(pack, tmp_path):
     package = plugin_store.pack(str(pack), str(tmp_path / "language.pokeplugin"))
     assert package.id == "test-language" and not package.findings
