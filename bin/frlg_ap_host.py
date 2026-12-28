@@ -2,7 +2,7 @@
 """Run the pokeldn FRLG Archipelago RFU bridge host, or generate APWorld / player YAML files.
 
 Examples:
-    # Local Ryubing emulator + built-in MockAPServer:
+    # Local patched Switch emulator + built-in MockAPServer:
     ./.venv/bin/python -u bin/frlg_ap_host.py --over-ip auto --mock-server
 
     # Real Switch over ESP32 + Archipelago server:
@@ -52,7 +52,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=False)
     mode.add_argument("--over-ip", nargs="?", const="auto", default=None,
-                      help="Serve an emulated Switch (Ryubing) over IP (default: auto en0 IP)")
+                      help="Serve a patched Switch emulator over IP (default: auto en0 IP)")
     mode.add_argument("--live", action="store_true", help="Serve a retail Switch over ESP32/LDN radio")
     parser.add_argument("--write-yaml", metavar="FILE", default=None,
                         help="Write an Archipelago player YAML template and exit")

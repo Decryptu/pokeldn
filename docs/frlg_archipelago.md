@@ -1,3 +1,9 @@
+---
+title: Archipelago Multiworld
+parent: FireRed and LeafGreen
+nav_order: 9
+---
+
 # FireRed / LeafGreen Archipelago Multiworld
 
 `pokeldn` bridges a Switch running FireRed or LeafGreen (any of the 12 regional editions) to an
@@ -75,7 +81,7 @@ Install the mod via Mystery Gift (`Mystery Gift -> Wonder Cards -> Friend`):
 POKELDN_RADIO=esp32:auto ./.venv/bin/python -u bin/frlg_mg_host.py \
     --live --keys prod.keys --mod pokeldn/frlg/data/mods/archipelago.pokemod
 
-# Patched Ryubing emulator over LAN:
+# Patched Switch emulator over LAN:
 ./.venv/bin/python -u bin/frlg_mg_host.py --over-ip auto --mod pokeldn/frlg/data/mods/archipelago.pokemod
 ```
 

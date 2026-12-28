@@ -1,4 +1,4 @@
-"""Archipelago MultiServer WebSocket client + local MockAPServer for offline/Ryubing tests.
+"""Archipelago MultiServer WebSocket client + local MockAPServer for offline and emulator tests.
 
 Speaks the standard Archipelago network protocol (JSON arrays over ws:// or wss://)
 in a background thread so pokeldn's 60 Hz LDN host loop never blocks.
@@ -192,7 +192,7 @@ class ArchipelagoClient:
 
 
 class MockAPServer:
-    """In-process Archipelago WebSocket server for offline tests and local Ryubing runs.
+    """In-process Archipelago WebSocket server for offline tests and local emulator runs.
 
     When the client checks any location, it immediately sends back a configured item
     (default: a cycling list of useful/progression items) so you can test the full

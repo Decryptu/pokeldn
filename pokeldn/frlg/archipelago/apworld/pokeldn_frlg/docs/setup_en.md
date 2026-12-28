@@ -2,8 +2,8 @@
 
 ## Requirements
 
-- Nintendo Switch running Pokemon FireRed or LeafGreen (any of the 12 regional editions), or the patched Ryubing emulator for local testing.
-- `pokeldn` with an ESP32 radio board (for a retail Switch) or `--over-ip` (for Ryubing).
+- Nintendo Switch running Pokemon FireRed or LeafGreen (any of the 12 regional editions), or a patched Switch emulator for local testing.
+- `pokeldn` with an ESP32 radio board for a retail Switch or `--over-ip` for the emulator.
 - `pokeldn_frlg.apworld` installed in your Archipelago `custom_worlds/` folder.
 
 ## Generating a Multiworld

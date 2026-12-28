@@ -2,7 +2,7 @@
 
 Supports:
   - Real Switch over ESP32 (--live)
-  - Patched Ryubing emulator over local LAN (--over-ip)
+  - Patched Switch emulator over local LAN (--over-ip)
   - Real Archipelago server (--server wss://...) or local MockAPServer (--mock-server)
 """
 
