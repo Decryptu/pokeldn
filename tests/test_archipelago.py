@@ -340,11 +340,14 @@ def test_bridge_interactive_commands_and_yaml(tmp_path):
 
     # Test live tracker state snapshot + /toast command
     bridge.handle_command("/toast Hello Kanto!")
+    bridge.engine.set_goal_mode(protocol.GOAL_EIGHT_BADGES)
     snap = build_state_snapshot(bridge)
     assert snap["ap_connected"] is True
     assert snap["total_locations"] == 120
     assert len(snap["items"]) == 1 and snap["items"][0]["label"] == "Rare Candy x3 (Host)"
-    assert any(r["name"] == "Sevii Islands" for r in snap["regions"])
+    assert snap["items"][0]["pocket"] == "ITEMS"
+    assert snap["goal"] == "eight_badges"
+    assert {loc["region"] for loc in snap["locations"]} == {r["name"] for r in snap["regions"]}
     assert len(snap["telemetry"]["badges"]) == 8
     assert any("Hello Kanto!" in e for e in snap["events"])
     assert "Full Party Heal" in snap["catalog_items"]

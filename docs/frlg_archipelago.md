@@ -13,6 +13,7 @@ RFU/LDN leader (`PKAP`) and WebSocket client.
 | Catalog & wire protocol | `pokeldn/frlg/archipelago/catalog.py`, `protocol.py` | Shared 120-location / 63-item catalog (`BASE_ID = 0x46520000`) and 14-byte UNI packet framing |
 | WebSocket client & mock | `pokeldn/frlg/archipelago/ws_client.py` | Background `asyncio` Archipelago MultiServer client plus an in-process `MockAPServer` |
 | RFU/LDN bridge, CLI & tracker | `pokeldn/frlg/archipelago/bridge.py`, `tracker.py`, `bin/frlg_ap_host.py` | Bridges `HostSession` (`RFULeader(skip_parent_ni=True)`) to the WebSocket client with interactive terminal commands and optional `--web-port` live HTTP tracker |
+| Tracker page | `pokeldn/frlg/archipelago/web/`, `scripts/gen_tracker_font.py` | Town Map, Trainer Card, Bag and Wireless screens drawn as pixel art at a whole-number scale: `art.js` holds every picture, the script draws `pixel.woff2` |
 | APWorld | `pokeldn/frlg/archipelago/apworld/pokeldn_frlg/` | Self-contained `pokeldn_frlg.apworld` (`Pokemon FRLG (pokeldn)`) |
 
 ## Console Memory Map
