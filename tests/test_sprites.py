@@ -268,6 +268,8 @@ def test_trade_editor_renders_a_saved_shiny_orange_flabebe(host, tmp_path, monke
                    "/pokemon/669-orange.png": (200, png(2))}
     monkeypatch.setattr(sprite_view, "CACHE", sprites.SpriteCache(tmp_path, host.url))
     monkeypatch.setattr(sprite_view, "WORKERS", SimpleNamespace(submit=lambda fn, *args: fn(*args)))
+    monkeypatch.setattr(PokemonPicker, "_load_species", lambda self: None)
+    monkeypatch.setattr(PokemonPicker, "load_variants", lambda self: None)
     monkeypatch.setattr(ft.BaseControl, "update", lambda self: None)
     app = SimpleNamespace(settings=SimpleNamespace(sprites=True), ui=lambda fn: fn())
     picker = PokemonPicker(app, "sv", {"species": 669, "shiny": True, "options": {"form": 2}}, lambda value: None)
