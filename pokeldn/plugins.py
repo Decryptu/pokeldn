@@ -135,8 +135,12 @@ class API:
         if not tool.script.endswith(".py"):     # the install screen reads .py files and no others
             raise ValueError(f"tool {tool.key!r} needs a .py script, not {tool.script!r}")
         from pokeldn.app.catalog import check_variant
+        from pokeldn.app.i18n import message
         check_variant(tool, siblings)
-        return replace(tool, script=self._script(tool.script))
+        steps = tuple((message(step[0]), step[1]) if isinstance(step, tuple) else message(step)
+                      for step in tool.steps)
+        return replace(tool, script=self._script(tool.script), name=message(tool.name),
+                       summary=message(tool.summary), steps=steps)
 
     def add_tool(self, game: str, tool: Tool) -> None:
         """Adds `tool` under the game whose catalog key is `game` (frlg, swsh, sv...), or under a
