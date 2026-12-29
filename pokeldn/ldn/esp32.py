@@ -8,6 +8,7 @@ import collections
 import os
 import re
 import struct
+import sys
 import threading
 import time
 import zlib
@@ -47,7 +48,30 @@ LINK_PROBE_AFTER = 1.0
 LINK_SILENCE = 3.0
 # The run rates the app's Settings offer (gui/views/settings.py); open_serial looks for a board
 # left at any of them.
-RUN_BAUDS = (921600, 1500000)
+RUN_BAUDS = (921600, 1500000, 460800, 230400)
+# WCH CH340 USB-to-UART bridge: macOS's built-in AppleUSBCHCOM driver drops framing after switching
+# to 921600 baud (issue #106), so Automatic keeps 115200 there unless the user overrides it.
+CH340_USB = (0x1A86, 0x7523)
+
+
+def _port_usb_id(port: str) -> tuple[int, int] | None:
+    """(vid, pid) of `port` from pyserial's port list, or None when unavailable."""
+    try:
+        from serial.tools import list_ports
+        for info in list_ports.comports():
+            if info.device == port and info.vid is not None and info.pid is not None:
+                return (info.vid, info.pid)
+    except Exception:
+        pass
+    return None
+
+
+def default_baud(port: str) -> int:
+    """Default run baud rate for `port`: 0 (keep 115200) for a CH340 on macOS, else 921600."""
+    if sys.platform == "darwin" and port and not (port == "ble" or port.startswith(("ble:", "socket://"))):
+        if _port_usb_id(port) == CH340_USB:
+            return 0
+    return 921600
 
 # The LED's patterns (firmware/esp32/main/led.h); "auto" hands the LED back to the radio's state.
 LED_PATTERNS = ("auto", "off", "on", "breathe", "blink", "flash3", "ramp-up", "ramp-down", "pulse")
@@ -392,12 +416,20 @@ class Radio:
     @classmethod
     def open_serial(cls, port: str, baud: int = 115200, fast_baud: int | None = None, log=None,
                     on_lost=None, check_protocol: bool = True, left_at=()):
-        """`fast_baud` defaults to POKELDN_ESP32_BAUD, else 921600; 0 keeps the rate the board
-        answers at. `left_at`: more rates an earlier process may have left the board at.
-        `radio.info` is the board's HELLO reply."""
-        run_baud = int(os.environ.get("POKELDN_ESP32_BAUD", "921600"))
+        """`fast_baud` defaults to POKELDN_ESP32_BAUD, else `default_baud(port)` (921600, or 0 on a
+        CH340 on macOS); 0 keeps the rate the board answers at. `left_at`: more rates an earlier
+        process may have left the board at. `radio.info` is the board's HELLO reply."""
+        env_baud = os.environ.get("POKELDN_ESP32_BAUD", "").strip()
+        auto_ch340 = False
         if fast_baud is None:
+            if not env_baud or env_baud.lower() == "auto":
+                run_baud = default_baud(port)
+                auto_ch340 = run_baud == 0
+            else:
+                run_baud = int(env_baud)
             fast_baud = run_baud
+        else:
+            run_baud = int(env_baud) if env_baud and env_baud.lower() != "auto" else 921600
         if port == "ble" or port.startswith("ble:"):
             # Bluetooth LE has no line rate: the board's BAUD would be acknowledged and ignored.
             from pokeldn.ldn import esp32_ble
@@ -428,8 +460,11 @@ class Radio:
             info = radio._find_rate([baud, fast_baud, run_baud, *RUN_BAUDS, *left_at])
             if log and s.baudrate != baud:
                 log(f"[esp32] the board answered at {s.baudrate} baud")
+            if log and auto_ch340 and info.target != "esp32s2":
+                log(f"[esp32] CH340 on macOS: keeping {s.baudrate} baud (set Serial speed in Settings or POKELDN_ESP32_BAUD to override)")
             # The S2's TinyUSB CDC has no line rate: its BAUD would be acknowledged and ignored.
             if info.target != "esp32s2" and fast_baud and fast_baud != s.baudrate:
+                prev_baud = s.baudrate
                 radio.request(CMD_BAUD, struct.pack("<I", fast_baud), MSG_RESULT)
                 radio._set_rate(fast_baud)
                 # A HELLO that reaches the board while it is still switching is lost (one open in four
@@ -440,7 +475,10 @@ class Radio:
                         break
                     except RadioError:
                         if attempt == 4:
-                            raise
+                            raise RadioError(
+                                f"board did not answer after switching from {prev_baud} to {fast_baud} baud "
+                                "(try a lower Serial speed in Settings or POKELDN_ESP32_BAUD=0)"
+                            ) from None
             if check_protocol and info.version != PROTOCOL_VERSION:
                 raise RadioError(f"board speaks protocol {info.version}, host speaks {PROTOCOL_VERSION}")
         except BaseException:

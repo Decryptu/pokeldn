@@ -455,7 +455,7 @@ class BoardView:
             from pokeldn.ldn import esp32, esp32_radio_test, esp32_wlan
             radio = None
             try:
-                radio = esp32.Radio.open_serial(device)
+                radio = esp32.Radio.open_serial(device, fast_baud=self.app.settings.baud, log=self.log.add)
                 self.log.add(f'[radio test] {radio.info.text}')
                 self.log.add('[radio test] Listening on channels 1, 6 and 11.')
                 for line in esp32_radio_test.summary(esp32_radio_test.hear(radio)):

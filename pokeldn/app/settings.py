@@ -38,7 +38,7 @@ class Settings:
     ldnd_start: bool = True   # start ldnd.exe for a session when its pipe is not open yet
     plugins: list = field(default_factory=list)   # plugin ids turned on
     app_language: str = ""   # language-pack plugin id; empty selects English
-    baud: int = 921600
+    baud: int | None = None   # None: Automatic (921600, or 115200 on macOS CH340); 0: keep 115200
     tx_power: float = 0     # the board's transmit power cap in dBm; 0: the driver's maximum
     capture: bool = True
     private_logs: bool = True   # mask names, trainer IDs, MACs and the home folder in the logs shown (redact.py)

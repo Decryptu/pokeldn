@@ -47,6 +47,12 @@ def _join():
                       "close to the console and start again."), retry=True)
 
 
+def _baud_switch_failed():
+    return Failure(tr('failure.baud_switch_failed', "The board did not answer after switching serial speed. "
+                      "Open Settings, Advanced, Serial speed and choose Automatic or 115200, then unplug and "
+                      "replug the board."), "settings")
+
+
 def _ldnd():
     return Failure(tr('failure.ldnd_not_running', "The radio is set to the USB Wi-Fi adapter, but ldnd.exe is not "
                       "running. Set it up under Plugins, Radio, or pick The board there for an ESP32 board."), "plugins")
@@ -63,6 +69,7 @@ CAUSES = (
     (re.compile(r"Resource busy|Access is denied|PermissionError: \[Errno 13\]|could not exclusively lock"),
      lambda line: _port_busy()),
     (re.compile(r"board speaks protocol \d+, host speaks"), lambda line: _old_firmware()),
+    (re.compile(r"board did not answer after switching from \d+ to \d+ baud"), lambda line: _baud_switch_failed()),
     (re.compile(r"RadioError: no reply 0x[0-9a-f]+ to command 0x01\b|FileNotFoundError: .*(/dev/|COM\d)"),
      lambda line: _no_answer()),
     (re.compile(r"prod\.keys has no "), _keys),

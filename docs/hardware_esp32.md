@@ -233,10 +233,11 @@ the line's rate the heap floor refuses RX_ETH before the queue fills.
 
 ### Baud rate
 
-`POKELDN_ESP32_BAUD` sets the rate `open_serial` switches to, 921600 by default; the USB bridge sets
-the limit. On the ELEGOO board's CP2102 on macOS, 1500000 carries 149.1 KB/s with no loss, and
-2000000 and 3000000 never answer HELLO. `tools/ldn/esp32_bench.py --port PORT --bauds LIST` streams
-BENCH at each rate.
+`POKELDN_ESP32_BAUD` sets the rate `open_serial` switches to, 921600 by default (0 on a WCH CH340
+bridge on macOS, where the macOS driver drops framing after switching to 921600); `0` keeps the rate
+the board answers at. The USB bridge sets the limit. On the ELEGOO board's CP2102 on macOS, 1500000
+carries 149.1 KB/s with no loss, and 2000000 and 3000000 never answer HELLO.
+`tools/ldn/esp32_bench.py --port PORT --bauds LIST` streams BENCH at each rate.
 
 ### Host-to-board command loss and CREDIT
 

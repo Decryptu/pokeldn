@@ -96,8 +96,19 @@ class SettingsView:
         keys = PathField(self.app.picker, home, s.keys, "file", ("keys",), self._keys)
         received = PathField(self.app.picker, home, s.received, "dir", on_change=lambda v: self.save("received", v))
         self._keys(s.keys, update=False)
-        speed = t.dropdown([("921600", tr('settings.921600_default_1702d5', '921600 (default)')), ("1500000", tr('settings.1500000_faster_needs_a_good_cable_f5b9b7', '1500000 (faster, needs a good cable)'))],
-                           str(s.baud), on_select=lambda e: self.save("baud", int(e.control.value)))
+        speed_options = [
+            ("auto", tr('settings.automatic_default', 'Automatic (default)')),
+            ("0", tr('settings.115200_no_speed_switch', '115200 (no speed switch)')),
+            ("230400", "230400"),
+            ("460800", "460800"),
+            ("921600", "921600"),
+            ("1500000", tr('settings.1500000_faster_needs_a_good_cable_f5b9b7', '1500000 (faster, needs a good cable)')),
+        ]
+        speed_value = "auto" if s.baud is None else str(s.baud)
+        if speed_value not in {k for k, _ in speed_options}:
+            speed_options.append((speed_value, speed_value))
+        speed = t.dropdown(speed_options, speed_value,
+                           on_select=lambda e: self.save("baud", None if e.control.value == "auto" else int(e.control.value)))
         power = t.dropdown([("0", tr('settings.automatic_default', 'Automatic (default)')),
                             ("20", tr('settings.full_20_dbm', 'Full (20 dBm)')), ("15", "15 dBm"), ("11", "11 dBm"),
                             ("8.5", "8.5 dBm")],
@@ -135,7 +146,7 @@ class SettingsView:
                                       padding=ft.Padding(4, 8, 0, 0))
 
         advanced = [
-            choice(tr('settings.serial_speed_1ed128', 'Serial speed'), speed, tr('settings.how_fast_the_computer_talks_to_the_board_keep_the_defau_4942ca', 'Keep the default unless a guide says otherwise.')),
+            choice(tr('settings.serial_speed_1ed128', 'Serial speed'), speed, tr('settings.serial_speed_help', 'Automatic uses 921600, or keeps 115200 on CH340 boards on macOS.')),
             choice(tr('settings.transmit_power', 'Transmit power'), power, tr('settings.transmit_power_help', 'Automatic uses 8.5 dBm on ESP32-C3 and full power on other boards.')),
             switch("board_trace", tr('settings.record_the_board_s_serial_traffic_e599a1', "Record the board's serial traffic"),
                    tr('settings.adds_the_board_s_counters_and_every_serial_message_to_t_615de0', 'Include board counters and serial messages in session records for bug reports.')),

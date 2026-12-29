@@ -1,17 +1,18 @@
-# pokeldn 0.83.0
+# pokeldn 0.83.1
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Archipelago multiworld for FireRed and LeafGreen** (`bin/frlg_ap_host.py`): a resident mod, RFU/LDN bridge,
-  `pokeldn_frlg.apworld`, and pixel-art web tracker that connect a retail Switch or emulator to an Archipelago
-  MultiServer over local wireless.
-- **Form sprites in Pokemon previews**: regional and alternate forms now resolve to the right sprites in the app
-  and on ESP32 screens.
-- **Localized plugins**: plugin tool names, summaries, and console steps are translated when registered.
-- **Kanto 3D**: ROM calls now return the current call's result.
+- **CH340 boards on macOS**: Automatic serial speed now keeps 115200 baud on WCH CH340 USB-to-UART
+  bridges (`1A86:7523`) on macOS instead of switching to 921600, fixing failed handshakes on those
+  boards while leaving CP2102 and other bridges at 921600.
+- **Serial speed settings**: Settings -> Advanced -> Serial speed now offers Automatic (default),
+  115200 (no speed switch), 230400, 460800, 921600, and 1500000, and applies consistently to both
+  Radio Test and session runs.
+- **Clearer baud-switch errors**: when a manual speed switch fails to reconnect, the app reports the
+  failed switch directly and routes to Settings -> Advanced -> Serial speed.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 

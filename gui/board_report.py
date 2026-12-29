@@ -35,7 +35,8 @@ def system() -> list[str]:
     return [f"pokeldn {pokeldn.__version__}" + (" (packaged)" if getattr(sys, "frozen", False) else " (source)"),
             f"system {platform.platform()} {platform.machine()}",
             f"python {platform.python_version()}, pyserial {serial.__version__}, esptool {esptool.__version__}",
-            f"POKELDN_RADIO={os.environ.get('POKELDN_RADIO', '')}"]
+            f"POKELDN_RADIO={os.environ.get('POKELDN_RADIO', '')}",
+            f"POKELDN_ESP32_BAUD={os.environ.get('POKELDN_ESP32_BAUD', '')}"]
 
 
 def serial_ports() -> list[str]:

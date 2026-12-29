@@ -1937,3 +1937,92 @@ def test_link_report_flags_a_board_that_cannot_send(status, warns):
         return
     assert "600 frames sent" in lines[0]
     assert (len(lines) == 2) is warns
+
+
+def test_ch340_on_macos_keeps_115200_by_default_and_respects_overrides(monkeypatch):
+    """CH340 (1A86:7523) on macOS stays at 115200 under Automatic; CP2102, other OSes, and explicit
+    overrides still switch."""
+    import serial
+    from types import SimpleNamespace
+    from serial.tools import list_ports
+
+    ports = [
+        SimpleNamespace(device="/dev/cu.usbserial-ch340", vid=0x1A86, pid=0x7523),
+        SimpleNamespace(device="/dev/cu.usbserial-cp2102", vid=0x10C4, pid=0xEA60),
+    ]
+    monkeypatch.setattr(list_ports, "comports", lambda: ports)
+    monkeypatch.delenv("POKELDN_ESP32_BAUD", raising=False)
+
+    def open_and_check(platform, device, fast_baud=None, env_baud=None):
+        monkeypatch.setattr(esp32.sys, "platform", platform)
+        if env_baud is None:
+            monkeypatch.delenv("POKELDN_ESP32_BAUD", raising=False)
+        else:
+            monkeypatch.setenv("POKELDN_ESP32_BAUD", env_baud)
+        board = esp32_sim.SimulatedBoard(esp32_sim.Air())
+        monkeypatch.setattr(serial, "Serial", lambda: esp32_sim.UartPort(board))
+        logs = []
+        radio = esp32.Radio.open_serial(device, fast_baud=fast_baud, log=logs.append)
+        try:
+            return board.line_rate, logs
+        finally:
+            radio.close()
+
+    rate, logs = open_and_check("darwin", "/dev/cu.usbserial-ch340")
+    assert rate == 115200 and any("CH340 on macOS" in line for line in logs)
+
+    rate, _ = open_and_check("darwin", "/dev/cu.usbserial-ch340", env_baud="auto")
+    assert rate == 115200
+
+    rate, _ = open_and_check("darwin", "/dev/cu.usbserial-cp2102")
+    assert rate == 921600
+
+    rate, _ = open_and_check("linux", "/dev/cu.usbserial-ch340")
+    assert rate == 921600
+
+    rate, _ = open_and_check("darwin", "/dev/cu.usbserial-ch340", env_baud="460800")
+    assert rate == 460800
+
+    rate, _ = open_and_check("darwin", "/dev/cu.usbserial-ch340", fast_baud=230400)
+    assert rate == 230400
+
+
+def test_failed_baud_switch_raises_clear_error_and_failure_cause(monkeypatch):
+    """When CMD_BAUD succeeds but HELLO at the new rate times out, open_serial names the failed
+    baud switch and failure.Watch routes the player to Settings."""
+    import serial
+    from pokeldn.app import failure
+
+    board = esp32_sim.SimulatedBoard(esp32_sim.Air())
+
+    class BrokenAt921600(esp32_sim.UartPort):
+        def read(self, n):
+            if self.baudrate == 921600:
+                time.sleep(0.01)
+                return b""
+            return super().read(n)
+
+    monkeypatch.setattr(serial, "Serial", lambda: BrokenAt921600(board))
+    with pytest.raises(esp32.RadioError, match="board did not answer after switching from 115200 to 921600 baud") as exc:
+        esp32.Radio.open_serial("COM9", fast_baud=921600)
+
+    watch = failure.Watch(linking=True)
+    watch.line(f"RadioError: {exc.value}")
+    assert watch.cause is not None and watch.cause.action == "settings"
+
+
+def test_base_env_baud_auto_and_explicit(monkeypatch):
+    """Automatic baud (None) leaves POKELDN_ESP32_BAUD unset (or keeps the shell's); explicit
+    settings pass it through."""
+    from pokeldn.app import runner, settings as app_settings
+
+    monkeypatch.delenv("POKELDN_ESP32_BAUD", raising=False)
+    s = app_settings.Settings()
+    assert s.baud is None
+    assert "POKELDN_ESP32_BAUD" not in runner.base_env(s, "")
+
+    monkeypatch.setenv("POKELDN_ESP32_BAUD", "0")
+    assert runner.base_env(s, "")["POKELDN_ESP32_BAUD"] == "0"
+
+    assert runner.base_env(app_settings.Settings(baud=0), "")["POKELDN_ESP32_BAUD"] == "0"
+    assert runner.base_env(app_settings.Settings(baud=460800), "")["POKELDN_ESP32_BAUD"] == "460800"
