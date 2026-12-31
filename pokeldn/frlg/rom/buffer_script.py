@@ -2730,7 +2730,7 @@ class BufferScriptRun:
     param: int  # *param, which CLI_LOAD_TOSS_RESPONSE ships back
     sav2: bytes             # the save blocks as the payload left them
     sav1: bytes
-    instructions: int
+    instructions: int | None    # None when the call was not counted
     client: ClientState
     pending_send: bytes  # what a following CLI_SEND_LOADED would put on the wire
 
@@ -3007,8 +3007,9 @@ class _Machine:
                 "strb at main+0x573F8 going to a null pointer.")
         self.flash_writes.append((number, sector, source, why is None, why))
 
-    def call(self, instruction_limit=_INSTRUCTION_LIMIT):
-        """One frame: Client_RunBufferScript calling the payload once."""
+    def call(self, instruction_limit=_INSTRUCTION_LIMIT, counted=True):
+        """One frame: Client_RunBufferScript calling the payload once. Not `counted`, the run's
+        `instructions` is None: the count takes half of a long session's time."""
         uc, unicorn, arm_const = self.uc, self._unicorn, self._arm
         uc.reg_write(arm_const.UC_ARM_REG_R0, _CLIENT_ADDRESS + CLIENT_PARAM)
         uc.reg_write(arm_const.UC_ARM_REG_R1, _SAV2_ADDRESS)
@@ -3016,7 +3017,7 @@ class _Machine:
         uc.reg_write(arm_const.UC_ARM_REG_SP, STACK_POINTER)
         uc.reg_write(arm_const.UC_ARM_REG_LR, _RETURN_ADDRESS | 1)
 
-        handle, executed = count_instructions(uc)
+        handle, executed = count_instructions(uc) if counted else (None, None)
         try:
             uc.emu_start(GDECOMPRESSION_BUFFER, _RETURN_ADDRESS, count=instruction_limit)
         except unicorn.UcError as exc:
@@ -3025,13 +3026,14 @@ class _Machine:
                 f"the payload faulted at pc=0x{pc:08X} (offset "
                 f"{pc - GDECOMPRESSION_BUFFER}): {exc}") from None
         finally:
-            uc.hook_del(handle)
+            if counted:
+                uc.hook_del(handle)
         pc = uc.reg_read(arm_const.UC_ARM_REG_PC)
         if self.soft_resets:
             raise ConsoleRebooted("the payload soft-reset the console into 0x08000000")
         if pc != _RETURN_ADDRESS:
             raise BufferScriptError(
-                f"the payload never returned: stopped at pc=0x{pc:08X} after {min(executed[0], instruction_limit)} "
+                f"the payload never returned: stopped at pc=0x{pc:08X} within {instruction_limit} "
                 "instructions. On the console that is a hang inside the Mystery Gift menu.")
         self.calls += 1
 
@@ -3059,7 +3061,7 @@ class _Machine:
             param=client.param,
             sav2=bytes(uc.mem_read(_SAV2_ADDRESS, self._sav2_len)) if self._sav2_len else b"",
             sav1=bytes(uc.mem_read(_SAV1_ADDRESS, self._sav1_len)) if self._sav1_len else b"",
-            instructions=executed[0],
+            instructions=executed[0] if counted else None,
             client=client,
             pending_send=pending,
         )
@@ -3088,7 +3090,7 @@ class RepeatedRun:
     """A whole multi-frame payload: every call it took, and what the last one left."""
     calls: int
     final: BufferScriptRun
-    instructions: int  # summed over the calls
+    instructions: int | None    # summed over the calls
     frames: int = 0    # calls this run took; 0: as calls
 
     @property

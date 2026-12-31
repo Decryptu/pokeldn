@@ -512,8 +512,7 @@ class MysteryGiftClientEngine:
         frames = repeated.frames or repeated.calls
         self._busy = max(0, frames - 1)
         if frames > 1:
-            self.info(f"[mg] buffer script ran over {frames} calls "
-                      f"({repeated.instructions} instructions): on the console that is "
+            self.info(f"[mg] buffer script ran over {frames} calls: on the console that is "
                       f"{frames} frames, about {frames / 60:.1f} s")
         if run.client.send_changed:
             # What goes out is read from sendBuffer/sendSize at send time, CRC included
@@ -527,7 +526,7 @@ class MysteryGiftClientEngine:
                       f"carries console memory, head {run.pending_send[:16].hex()}")
             return
         self.info(f"[mg] BUFFER SCRIPT RAN: {buffer_script.describe(code)}, "
-                  f"{run.instructions} instructions, returned {run.returned}, "
+                  f"returned {run.returned}, "
                   f"left 0x{run.param:08X} in param")
 
     def _save_counter_word(self):
@@ -544,14 +543,12 @@ class MysteryGiftClientEngine:
                 memory={buffer_script.FLASH_BASE: self.flash, **self._save_counter_word(), **self.rom_stubs})
         else:
             self.machine.load(code, param=self.param or 0, send_size=armed_size, send_ident=armed_ident)
-        instructions = 0
         for frames in range(1, buffer_script.MAX_SCAN_CALLS + 1):
-            run = self.machine.call()
-            instructions += run.instructions
+            run = self.machine.call(counted=False)
             if run.done:
                 self.flash = bytes(self.machine.flash)
                 return buffer_script.RepeatedRun(calls=self.machine.calls, final=run,
-                                                 instructions=instructions, frames=frames)
+                                                 instructions=None, frames=frames)
         raise buffer_script.BufferScriptError("the payload never returned 1")
 
     def _copy_recv_script(self):

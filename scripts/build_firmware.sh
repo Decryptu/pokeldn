@@ -24,8 +24,6 @@ pad-s3            pad    esp32s3
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$ROOT/gui/firmware"
-# The images share most of their objects; each builds in its own folder, which ccache must not key on.
-export IDF_CCACHE_ENABLE=1 CCACHE_NOHASHDIR=1 CCACHE_BASEDIR="$ROOT"
 
 for name in "$@"; do
   grep -q "^$name " <<< "$IMAGES" || { echo "error: no image is named $name" >&2; exit 1; }

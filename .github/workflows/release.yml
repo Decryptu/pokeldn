@@ -46,6 +46,7 @@ jobs:
           - os: ubuntu-22.04
             asset: pokeldn-linux-x64.tar.gz
             program: dist/pokeldn/pokeldn
+    name: ${{ matrix.asset }}
     runs-on: ${{ matrix.os == 'macos-26' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 60
     steps:
