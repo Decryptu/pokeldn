@@ -749,8 +749,10 @@ python scripts/pack_app.py
 
 The frozen app check verifies every image, the `flet_drop` client and Unicorn are bundled. The
 version is `pokeldn.__version__`, bumped with `.github/release-notes.md`, whose first line must be
-`# pokeldn X.Y.Z` (`tests/test_release.py`). A `v*` tag publishes the files the release notes list and `SHA256SUMS`; only
-hyphenated tags are pre-releases.
+`# pokeldn X.Y.Z` (`tests/test_release.py`). A `v*` tag publishes the files the release notes list and `SHA256SUMS`
+once Check passes on its commit; only hyphenated tags are pre-releases. The run takes the firmware, the
+Flet client and Unicorn from the caches main fills when their sources change, and builds what is
+missing. When GitHub has no arm64 Mac free the two jobs on it fail after 15 minutes: re-run the failed jobs.
 
 The apps are one-folder PyInstaller builds (`pokeldn.app`; a `pokeldn` folder with `_internal`
 elsewhere): on an M4 the Games page opens in 0.7 s and a run starts in 0.08 s. `scripts/pack_app.py`

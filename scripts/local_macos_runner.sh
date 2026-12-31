@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # On-demand self-hosted GitHub Actions runner for this Apple Silicon MacBook.
-# Use as a fallback when GitHub's hosted macOS arm64 runners (macos-26 / macos-15)
+# Use as a fallback when GitHub's hosted macOS arm64 runners (macos-26)
 # time out waiting for capacity during a release:
 #
 #   ./scripts/local_macos_runner.sh
