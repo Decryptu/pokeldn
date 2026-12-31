@@ -516,11 +516,6 @@ def main(argv=None):
     if args.party and not getattr(args, "print_effective_config", False):
         args.party = [pokemon_service.prepare_file("frlg", p) for p in args.party]
     run_config = _build_run_config(ap, args)
-    if not cryptomod.HAVE_ZSTD:
-        sys.exit(f"FATAL: 'zstandard' is not installed in this Python ({sys.executable}).\n"
-                 f"The host's handshake is zstd-compressed - without it the sim can't read a single\n"
-                 f"message and will never reply. Install it into THIS interpreter:\n"
-                 f"    {sys.executable} -m pip install zstandard")
 
     lg = runtime.ConsoleLog(args.verbose)
     engine = (run_live(run_config, lg, args.hold_after_trade) if args.live

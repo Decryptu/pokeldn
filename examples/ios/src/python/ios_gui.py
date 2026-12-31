@@ -84,7 +84,8 @@ def selftest():
 
     def zstd():
         from pokeldn.ldn import crypto
-        return crypto.HAVE_ZSTD and len(crypto._zstd.ZstdCompressor().compress(b"pokeldn" * 50)) < 350
+        data = b"pokeldn" * 50
+        return crypto.decompress(crypto.compress(data)) == (data, True)
 
     def pkhex():
         from pokeldn import pokemon

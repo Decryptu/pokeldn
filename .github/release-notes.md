@@ -1,18 +1,13 @@
-# pokeldn 0.83.1
+# pokeldn 0.83.2
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **CH340 boards on macOS**: Automatic serial speed now keeps 115200 baud on WCH CH340 USB-to-UART
-  bridges (`1A86:7523`) on macOS instead of switching to 921600, fixing failed handshakes on those
-  boards while leaving CP2102 and other bridges at 921600.
-- **Serial speed settings**: Settings -> Advanced -> Serial speed now offers Automatic (default),
-  115200 (no speed switch), 230400, 460800, 921600, and 1500000, and applies consistently to both
-  Radio Test and session runs.
-- **Clearer baud-switch errors**: when a manual speed switch fails to reconnect, the app reports the
-  failed switch directly and routes to Settings -> Advanced -> Serial speed.
+- **Incomplete installs are named**: when a file pokeldn needs for wireless play is missing or blocked, such as the
+  zstandard library, a session now stops at the start and says to extract pokeldn again and check the antivirus.
+- **Release check**: every desktop build is now checked for working zstandard compression before it is published.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 

@@ -844,6 +844,7 @@
 "failure.baud_switch_failed" = "The board did not answer after switching serial speed. Open Settings, Advanced, Serial speed and choose Automatic or 115200, then unplug and replug the board."
 "failure.board_dropped" = "The board's USB connection dropped. Unplug it, plug it back in and start again; if it keeps happening, try another cable or USB port."
 "failure.board_silent" = "The board did not answer. Install pokeldn's firmware from the Board page, or unplug the board and plug it back in."
+"failure.incomplete_app" = "Part of pokeldn is missing or blocked on this computer. Download pokeldn again and extract the whole archive; if it happens again, check your antivirus."
 "failure.join_failed" = "The board could not join the console's network. Keep the board close to the console and start again."
 "failure.keys_missing" = "Your prod.keys has no {value0}. Choose a prod.keys dumped from your console in Settings."
 "failure.ldnd_lost" = "ldnd.exe stopped during the session. Check the adapter is still plugged in; its output is under Plugins, Radio."

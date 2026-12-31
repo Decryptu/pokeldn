@@ -167,7 +167,7 @@ def main() -> int:
                 FIRMWARE_BLE_C6, *FIRMWARE_SCREEN)
     missing = [str(path) for path in firmware if not path.is_file()]
     if missing:
-        raise SystemExit(f"Missing firmware: {', '.join(missing)}. Build all eleven images "
+        raise SystemExit(f"Missing firmware: {', '.join(missing)}. Build the images "
                          "as described in docs/gui.md before packing.")
     client = CLIENT / platform_key()
     if not (client / MARKER).is_file():

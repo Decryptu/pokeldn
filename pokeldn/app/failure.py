@@ -63,8 +63,15 @@ def _ldnd_lost():
                       "plugged in; its output is under Plugins, Radio."), "plugins", retry=True)
 
 
+def _incomplete():
+    return Failure(tr('failure.incomplete_app', "Part of pokeldn is missing or blocked on this computer. Download "
+                      "pokeldn again and extract the whole archive; if it happens again, check your antivirus."))
+
+
 # (pattern, cause): the first line of a run that matches names the cause; later matches never replace it.
 CAUSES = (
+    (re.compile(r"missing dep for (live|host) mode|No module named '(zstandard|Crypto|trio)\b"
+                r"|DLL load failed while importing|Cannot load native module 'Crypto"), lambda line: _incomplete()),
     (re.compile(r"\[esp32\] The board's USB connection failed|the board left USB"), lambda line: _board_dropped()),
     (re.compile(r"Resource busy|Access is denied|PermissionError: \[Errno 13\]|could not exclusively lock"),
      lambda line: _port_busy()),

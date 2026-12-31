@@ -170,7 +170,7 @@ class HostSession:
     def _send(self, items, *, dst, establishing=False, footer=True, pktid=None, src=None, note=""):
         raw = b"".join(reliable.build_message(p, payload, mf) for p, payload, mf in items)
         # A reference host compresses exactly the packets compression shortens.
-        compress = crypto.HAVE_ZSTD and len(crypto.compress(raw)) < len(raw)
+        compress = len(crypto.compress(raw)) < len(raw)
         if pktid is None:
             channel = "mesh" if dst == pia_connect.SESSION_VAR else "host"
             pktid = self.pkt[channel]

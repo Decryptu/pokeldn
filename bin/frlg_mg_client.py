@@ -224,8 +224,6 @@ def main(argv=None):
         ap.error("--verbose is unavailable in live mode; use --capture")
     args.password = host_cli.parse_hex_bytes(ap, "--password", args.password)
     args.connect_id = host_cli.parse_hex_bytes(ap, "--connect-id", args.connect_id, size=2)
-    if not cryptomod.HAVE_ZSTD:
-        sys.exit("FATAL: zstandard is not installed in this interpreter")
     profile = configmod.profile_from_overrides(ot=args.ot, version=args.version,
                                               language=args.language, trainer_id=args.id)
     lg = runtime.ConsoleLog(False)

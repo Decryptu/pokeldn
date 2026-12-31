@@ -385,7 +385,7 @@ class Sim:
         sv = src_var if src_var is not None else int.from_bytes(self.our_var, "big")
         body = b"".join(reliable.build_message(m[0], m[1], m[2] if len(m) > 2 else None)
                         for m in messages)
-        do_zstd = compress or (len(body) >= COMPRESS_MIN and cryptomod.HAVE_ZSTD)
+        do_zstd = compress or len(body) >= COMPRESS_MIN
         if do_zstd:
             body = cryptomod.compress(body)
         fsize = 0

@@ -7,14 +7,6 @@ import zlib
 from dataclasses import dataclass
 from Crypto.Cipher import AES
 
-try:
-    import zstandard as _zstd
-except ImportError:                      # pragma: no cover
-    _zstd = None
-
-# The host's Pia messages are zstd-compressed; without zstandard nothing parses.
-HAVE_ZSTD = _zstd is not None
-
 FRLG_GAME_KEY = bytes.fromhex("83ca7fab734c34633b10183526c1e85b")
 PIA_MAGIC = bytes.fromhex("32ab9864")
 ZSTD_MAGIC = bytes.fromhex("28b52ffd")
@@ -69,11 +61,12 @@ def is_pia(datagram):
 
 def decompress(plaintext):
     """-> (app_bytes, was_compressed); decoding stops at the frame end, past the 0xFF padding."""
-    if plaintext[:4] != ZSTD_MAGIC or _zstd is None:
+    if plaintext[:4] != ZSTD_MAGIC:
         return plaintext, False
+    import zstandard   # here, not at the top: the app loads this module to list a tool's flags
     try:
-        return _zstd.ZstdDecompressor().decompressobj().decompress(plaintext), True
-    except Exception:
+        return zstandard.ZstdDecompressor().decompressobj().decompress(plaintext), True
+    except zstandard.ZstdError:
         return plaintext, False
 
 
@@ -100,10 +93,9 @@ ZSTD_LEVEL = 4  # the only level byte-identical to the console's frames
 
 def compress(app_bytes):
     """A zstd frame matching the console's byte for byte; the caller 0xFF-pads it."""
-    if _zstd is None:
-        raise RuntimeError("zstandard module not available")
+    import zstandard
     return _to_window_frame(
-        _zstd.ZstdCompressor(level=ZSTD_LEVEL, write_content_size=False).compress(app_bytes))
+        zstandard.ZstdCompressor(level=ZSTD_LEVEL, write_content_size=False).compress(app_bytes))
 
 
 class PiaCrypto:

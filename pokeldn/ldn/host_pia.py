@@ -82,7 +82,7 @@ def build_messages(network, pia_crypto, messages, *, dst_var, src_var,
         item[0], item[1], item[2] if len(item) > 2 else None)
         for item in messages)
     do_compress = compress or (
-        auto_compress and len(body) >= PIA_COMPRESS_MIN and crypto.HAVE_ZSTD)
+        auto_compress and len(body) >= PIA_COMPRESS_MIN)
     if do_compress:
         body = crypto.compress(body)
     footer_size = 0

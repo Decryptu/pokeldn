@@ -462,7 +462,7 @@ async def run_session(args, keys, host_ip, host_mac, our_ip, our_mac, record):
         body = b"".join(reliable.build_message(proto, payload, msgflags)
                         for proto, payload, msgflags in items)
         proto = items[0][0]
-        if compress and crypto.HAVE_ZSTD:
+        if compress:
             body = crypto.compress(body)
             zstd = True
         else:

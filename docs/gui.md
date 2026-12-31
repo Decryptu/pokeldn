@@ -780,7 +780,7 @@ python scripts/pack_app.py
 
 The frozen app check verifies every image, the `flet_drop` client and Unicorn are bundled. The
 version is `pokeldn.__version__`, bumped with `.github/release-notes.md`, whose first line must be
-`# pokeldn X.Y.Z` (`tests/test_release.py`). A `v*` tag publishes nine files and `SHA256SUMS`; only
+`# pokeldn X.Y.Z` (`tests/test_release.py`). A `v*` tag publishes the files the release notes list and `SHA256SUMS`; only
 hyphenated tags are pre-releases.
 
 The apps are one-folder PyInstaller builds (`pokeldn.app`; a `pokeldn` folder with `_internal`

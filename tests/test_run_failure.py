@@ -1,6 +1,7 @@
 """A run's end in the player's words (pokeldn.app.failure), fed the lines real code prints: tracebacks of the
 exceptions the radio and the key derivation raise, and the `[link]` lines pokeldn.ldn.show_link prints."""
 import json
+import sys
 import traceback
 
 import ldn
@@ -8,7 +9,7 @@ import pytest
 
 import pokeldn.ldn
 from pokeldn.app import failure, settings
-from pokeldn.ldn import esp32
+from pokeldn.ldn import esp32, transport
 
 KEY_NAMES = ("aes_kek_generation_source", "aes_key_generation_source", "master_key_00", "master_key_12")
 
@@ -117,3 +118,13 @@ def test_ldnd_ending_mid_session_points_at_the_adapter():
     lines = lines_of(ConnectionError("ldnd closed the connection"))
     verdict = watched(lines).verdict(1, stopped=False)
     assert verdict is not None and verdict.action == "plugins" and verdict.retry
+
+
+def test_a_missing_library_stops_the_host_before_the_board_and_is_named(monkeypatch):
+    monkeypatch.setitem(sys.modules, "zstandard", None)
+    for touches_wifi in ("free_radio", "light_cleanup"):
+        monkeypatch.setattr(transport, touches_wifi, lambda *_: None)
+    with pytest.raises(RuntimeError) as raised:
+        transport.HostTransport(keys_path="unused").start(attempts=1, preflight=False)
+    verdict = watched(lines_of(raised.value)).verdict(1, stopped=False)
+    assert verdict is not None and "extract the whole archive" in verdict.text

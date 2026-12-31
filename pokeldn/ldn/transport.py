@@ -316,6 +316,7 @@ class LiveTransport:
     def _run_ldn(self):
         try:
             import trio
+            import zstandard  # noqa: F401  (a broken install stops here, not at the console's first packet)
             from pokeldn.ldn import api as ldn
         except ImportError as e:                     # pragma: no cover
             self._err = f"missing dep for live mode: {e}"
@@ -833,6 +834,7 @@ class HostTransport:
     def _run_host(self):
         try:
             import trio
+            import zstandard  # noqa: F401  (a broken install stops here, not at the console's first packet)
             from pokeldn.ldn import api as ldn
         except ImportError as e:                        # pragma: no cover
             self._err = f"missing dep for host mode: {e}"
