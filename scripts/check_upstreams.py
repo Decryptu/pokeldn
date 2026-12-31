@@ -172,11 +172,11 @@ def latest_release(repo: str) -> str:
 
 
 def check_workflows(report: Report):
-    text = "".join(p.read_text() for p in sorted((ROOT / ".github/workflows").glob("*.yml")))
+    text = "".join(p.read_text() for p in sorted((ROOT / ".github").rglob("*.yml")))
     idf = re.search(r"espressif/idf:(v[\d.]+)", text)[1]
     latest = latest_release("espressif/esp-idf")
-    report.row("ESP-IDF (release.yml)", idf, latest, key(latest)[:2] > key(idf)[:2])
-    for action, major in sorted(set(re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@(v\d+)", text))):
+    report.row("ESP-IDF (firmware.yml)", idf, latest, key(latest)[:2] > key(idf)[:2])
+    for action, major in sorted(set(re.findall(r"uses:\s*([\w.-]+/[\w.-]+)(?:/[\w.-]+)*@(v\d+)", text))):
         try:
             latest = latest_release(action)
             report.row(f"{action} (action)", major, latest, key(latest)[0] > key(major)[0])

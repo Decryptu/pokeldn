@@ -58,7 +58,7 @@ page = Page(width=1440.0, height=900.0, web=False, platform=ft.PagePlatform.MACO
 main.main(page)
 for key, *_ in (*main.PAGES, main.PLUGINS, main.SETTINGS):
     apps[0].navigate(key)
-    print("opened", key)
+    sys.stdout.write(f"opened {key}\n")     # print writes twice; a page's thread prints between
 from gui.views.ldnd_radio import LdndRadio
 from pokeldn.ldn.ldnd_daemon import UsbDevice
 LdndRadio._look = lambda self: setattr(self, "devices", [
