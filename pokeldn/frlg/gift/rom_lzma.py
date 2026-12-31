@@ -10,6 +10,7 @@ blocks it would copy from [order]."""
 
 import bisect
 import heapq
+import re
 import struct
 from array import array
 
@@ -30,6 +31,7 @@ HASH_BITS = 22
 SYMBOL_COST = 6
 BUDGET = 900
 MARK_STEP = 256
+NOT_FF = re.compile(rb"[^\xff]")
 
 NEXT_LIT = (0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5)
 UNKNOWN, EMITTED, LIVE, SLOT, STILL = range(5)
@@ -344,13 +346,19 @@ class Stream:
         head = array("i", [-1]) * (1 << HASH_BITS)
         prev = array("i", [-1]) * len(v)
         unpack = struct.Struct("<I").unpack_from
-        for i in range(len(v) - 3):
-            word = unpack(v, i)[0]
-            if word == 0xFFFFFFFF:
-                continue
-            h = ((word * 2654435761) & 0xFFFFFFFF) >> (32 - HASH_BITS) & mask
-            prev[i] = head[h]
-            head[h] = i
+        start, end = 0, len(v) - 3
+        while start < end:
+            for i in range(start, end):
+                word = unpack(v, i)[0]
+                if word == 0xFFFFFFFF:
+                    break
+                h = ((word * 2654435761) & 0xFFFFFFFF) >> (32 - HASH_BITS) & mask
+                prev[i] = head[h]
+                head[h] = i
+            else:
+                break
+            data = NOT_FF.search(v, i + 4)
+            start = data.start() - 3 if data else end
         self.prev = prev
 
     def _available(self, m, current):
