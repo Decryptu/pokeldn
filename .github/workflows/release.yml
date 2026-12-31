@@ -1,8 +1,8 @@
 name: Release
 
 # A tag v* builds the radio firmware, the desktop app for macOS, Windows and Linux, the Android
-# app and the iOS app, and publishes
-# them as a GitHub release. A manual run also publishes when dispatched against a v* tag.
+# app and the iOS app, and publishes them as a GitHub release once Check passes on its commit.
+# A manual run also publishes when dispatched against a v* tag.
 on:
   push:
     tags: ["v*"]
@@ -17,106 +17,14 @@ on:
           - self-hosted
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # The suite on all three systems, the app's launch test included; nothing is published if it fails.
-  check:
-    uses: ./.github/workflows/check.yml
-    with:
-      macos_runner: ${{ inputs.macos_runner || 'hosted' }}
-
   firmware:
-    runs-on: ubuntu-24.04
-    container: espressif/idf:v6.1
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: esp32
-            file: pokeldn-radio.bin
-          - target: esp32s2
-            file: pokeldn-radio-s2.bin
-          - target: esp32s3
-            file: pokeldn-radio-s3.bin
-          - target: esp32c3
-            file: pokeldn-radio-c3.bin
-          - target: esp32c6
-            file: pokeldn-radio-c6.bin
-          # The Bluetooth host link for the iOS app (docs/hardware_esp32.md, Bluetooth).
-          - target: esp32c6
-            file: pokeldn-radio-ble-c6.bin
-            ble: true
-          - target: esp32
-            file: pokeldn-radio-ble.bin
-            ble: true
-          # A colour screen board's own build (docs/hardware_esp32.md, The screen).
-          - target: esp32
-            file: pokeldn-radio-e32r40t.bin
-            display: E32R40T
-          - target: esp32
-            file: pokeldn-radio-ideaspark19.bin
-            display: IDEASPARK19
-          - target: esp32s3
-            file: pokeldn-radio-szpi.bin
-            display: SZPI
-          - target: esp32s3
-            file: pokeldn-radio-sticks3.bin
-            display: STICKS3
-          - target: esp32
-            file: pokeldn-radio-atomecho.bin
-            display: ATOMECHO
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build and merge the image
-        shell: bash
-        run: |
-          . "$IDF_PATH/export.sh"
-          cd firmware/esp32
-          if [ "${{ matrix.ble }}" = "true" ]; then
-            export POKELDN_BLE=1
-            set -- -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.ble"
-          fi
-          if [ -n "${{ matrix.display }}" ]; then
-            export POKELDN_DISPLAY=${{ matrix.display }}
-          fi
-          idf.py "$@" set-target ${{ matrix.target }}
-          idf.py "$@" build
-          idf.py "$@" merge-bin -o "$GITHUB_WORKSPACE/${{ matrix.file }}"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: firmware-${{ matrix.target }}${{ matrix.ble && '-ble' || '' }}${{ matrix.display && format('-{0}', matrix.display) || '' }}
-          path: ${{ matrix.file }}
-
-  # The controller firmware (docs/hardware_pad.md): an S3 over USB, a classic ESP32 over Bluetooth.
-  pad:
-    runs-on: ubuntu-24.04
-    container: espressif/idf:v6.1
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: esp32s3
-            file: pokeldn-pad-s3.bin
-          - target: esp32
-            file: pokeldn-pad.bin
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build and merge the image
-        shell: bash
-        run: |
-          . "$IDF_PATH/export.sh"
-          cd firmware/pad
-          idf.py set-target ${{ matrix.target }}
-          idf.py build
-          idf.py merge-bin -o "$GITHUB_WORKSPACE/${{ matrix.file }}"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: firmware-pad-${{ matrix.target }}
-          path: ${{ matrix.file }}
+    uses: ./.github/workflows/firmware.yml
 
   app:
-    needs: [firmware, pad]
+    needs: firmware
     # actions: SignPath reads the job and its artifact; the unsigned upload is deleted after signing.
     permissions:
       contents: read
@@ -128,13 +36,18 @@ jobs:
           # Icon Composer requires a macOS 26 hosted image or the local MacBook's Xcode.
           - os: macos-26
             asset: pokeldn-macos-arm64.zip
+            program: dist/pokeldn.app/Contents/MacOS/pokeldn
           - os: macos-26-intel
             asset: pokeldn-macos-x64.zip
+            program: dist/pokeldn.app/Contents/MacOS/pokeldn
           - os: windows-latest
             asset: pokeldn-windows-x64.zip
+            program: dist/pokeldn/pokeldn.exe
           - os: ubuntu-22.04
             asset: pokeldn-linux-x64.tar.gz
+            program: dist/pokeldn/pokeldn
     runs-on: ${{ matrix.os == 'macos-26' && inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/local-macos-python
@@ -152,60 +65,9 @@ jobs:
           dotnet-version: "10.0.x"
       - uses: actions/download-artifact@v8
         with:
-          name: firmware-esp32
+          pattern: firmware-*
           path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32s2
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32s3
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32c3
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32c6
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-pad-esp32s3
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-pad-esp32
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32-ble
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32c6-ble
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32-E32R40T
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32-IDEASPARK19
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32s3-SZPI
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32s3-STICKS3
-          path: gui/firmware
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-esp32-ATOMECHO
-          path: gui/firmware
+          merge-multiple: true
       - name: Install
         run: python -m pip install -r gui/requirements.txt
       # The wheel's prebuilt run.exe is shared with much PyInstaller malware; Defender's ML flagged 0.31.0.
@@ -216,67 +78,12 @@ jobs:
         run: |
           $version = python -c "import PyInstaller; print(PyInstaller.__version__)"
           python -m pip install --force-reinstall --no-deps --no-cache-dir --no-binary pyinstaller "pyinstaller==$version"
-      # Both builds are pure functions of these inputs; a hit skips Flutter and CMake entirely.
-      - name: Restore the Flet client
-        id: client
-        uses: actions/cache@v6
-        with:
-          path: |
-            gui/client/*
-            !gui/client/flet
-          key: flet-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt', 'gui/requirements.txt', 'gui/flet_client.py', 'scripts/build_client.py', 'gui/flet_drop/**') }}
-      - name: Restore the ARM-only Unicorn
-        id: unicorn
-        uses: actions/cache@v6
-        with:
-          path: |
-            gui/unicorn/lib
-            gui/unicorn/pokeldn-unicorn
-          key: unicorn-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt', 'scripts/build_unicorn.py') }}
-      # The app runs its own build of Flet's client, which takes files dropped on it (scripts/build_client.py).
-      - name: Flutter version
-        if: steps.client.outputs.cache-hit != 'true' || runner.os == 'Linux'
-        id: flet
-        shell: bash
-        run: |
-          python -m flet_cli.cli --version --json > flet.json
-          echo "flutter=$(python -c "import json; print(json.load(open('flet.json'))['flutter'])")" >> "$GITHUB_OUTPUT"
-      # flutter-action unpacks the SDK with unzip, which the Windows image's Git Bash no longer ships.
-      - name: unzip for flutter-action
-        if: steps.client.outputs.cache-hit != 'true' && runner.os == 'Windows'
-        shell: bash
-        run: command -v unzip || choco install unzip --no-progress -y
-      - uses: subosito/flutter-action@v2
-        if: steps.client.outputs.cache-hit != 'true'
-        with:
-          flutter-version: ${{ steps.flet.outputs.flutter }}
-          channel: stable
-          cache: true
-      # Without recommends: 251 MB with them, fetched at a few kB/s from a slow Azure mirror, held the job for hours.
-      - name: Flutter's Linux build dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 20
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
-            $(python -c "import json; print(' '.join(json.load(open('flet.json'))['linux_dependencies']))")
-      - name: Build the Flet client
-        if: steps.client.outputs.cache-hit != 'true'
-        run: python scripts/build_client.py
-      - name: Build the ARM-only Unicorn
-        if: steps.unicorn.outputs.cache-hit != 'true'
-        run: python scripts/build_unicorn.py
+      - uses: ./.github/actions/native
       - name: Pack
         run: python scripts/pack_app.py
-      - name: Verify the frozen app (macOS)
-        if: runner.os == 'macOS'
-        run: python scripts/check_app.py dist/pokeldn.app/Contents/MacOS/pokeldn
-      - name: Verify the frozen app (Linux)
-        if: runner.os == 'Linux'
-        run: python scripts/check_app.py dist/pokeldn/pokeldn
-      - name: Verify the frozen app (Windows)
-        if: runner.os == 'Windows'
-        run: python scripts/check_app.py dist/pokeldn/pokeldn.exe
+      - name: Verify the frozen app
+        shell: bash
+        run: python scripts/check_app.py "${{ matrix.program }}"
       # SignPath Foundation signs pokeldn.exe, the PKHeX helper and Unicorn (.github/signpath/artifact-configuration.xml);
       # a fork without SIGNPATH_API_TOKEN ships unsigned. vars.SIGNPATH_POLICY switches to release-signing.
       # SignPath refuses a run with any self-hosted job, so macos_runner=self-hosted ships Windows unsigned.
@@ -332,11 +139,13 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+          retention-days: 5
 
   # The Android app (examples/android/README.md); scripts/android_release_key.py sets its signing secrets.
   android:
-    needs: [firmware, pad]
+    needs: firmware
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -388,11 +197,13 @@ jobs:
         with:
           name: pokeldn-android-arm64.apk
           path: pokeldn-android-arm64.apk
+          retention-days: 5
 
   # The iOS app (examples/ios/README.md): unsigned, for AltStore or SideStore to sign on the phone.
   ios:
     # Xcode 26 or later: actool compiles the Icon Composer icon (gui/AppIcon.icon).
     runs-on: ${{ inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/local-macos-python
@@ -416,39 +227,36 @@ jobs:
         with:
           name: pokeldn-ios.ipa
           path: pokeldn-ios.ipa
-
-  checksums:
-    needs: [app, android, ios]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: assets
-          merge-multiple: true
-      - name: Hash release assets
-        working-directory: assets
-        run: sha256sum pokeldn-* > SHA256SUMS
-      - uses: actions/upload-artifact@v7
-        with:
-          name: SHA256SUMS
-          path: assets/SHA256SUMS
+          retention-days: 5
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, checksums]
+    needs: [app, android, ios]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      - name: Check the release notes name this tag
+        run: test "$(head -n1 .github/release-notes.md)" = "# pokeldn ${GITHUB_REF_NAME#v}"
+      - name: Require the tagged commit's Check run to pass
+        run: |
+          run=$(gh run list --workflow check.yml --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[].databaseId')
+          [[ -n "$run" ]] || { echo "::error::No Check run for $GITHUB_SHA. Run Check on it, then re-run this job."; exit 1; }
+          gh run watch "$run" --exit-status --interval 15 > /dev/null || { echo "::error::Check run $run did not pass."; exit 1; }
       - uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
-      - name: Check the release notes name this tag
-        run: test "$(head -n1 .github/release-notes.md)" = "# pokeldn ${GITHUB_REF_NAME#v}"
-      - uses: softprops/action-gh-release@v3
-        with:
-          name: pokeldn ${{ github.ref_name }}
-          files: assets/*
-          body_path: .github/release-notes.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
+      - name: Hash and publish
+        working-directory: assets
+        run: |
+          sha256sum pokeldn-* > SHA256SUMS
+          [[ "$GITHUB_REF_NAME" == *-* ]] && kind=--prerelease || kind=--latest
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "pokeldn $GITHUB_REF_NAME" \
+            --notes-file ../.github/release-notes.md "$kind"

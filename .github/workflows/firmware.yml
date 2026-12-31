@@ -1,0 +1,45 @@
+name: Firmware
+# The board images, from the cache unless their sources changed. A release reads only the caches main
+# made: a push to main fills them.
+on:
+  push:
+    branches: [main]
+    paths: ["firmware/**", "vendor/zstd/**", scripts/build_firmware.sh, .github/workflows/firmware.yml]
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: esp32
+            images: radio radio-ble pad
+          - group: esp32-screens
+            images: radio-e32r40t radio-ideaspark19 radio-atomecho
+          - group: esp32s3
+            images: radio-s3 radio-szpi radio-sticks3 pad-s3
+          - group: others
+            images: radio-s2 radio-c3 radio-c6 radio-ble-c6
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: images
+        with:
+          path: gui/firmware
+          key: firmware-${{ matrix.group }}-${{ hashFiles('firmware/**', 'vendor/zstd/**', 'scripts/build_firmware.sh', '.github/workflows/firmware.yml') }}
+      - if: steps.images.outputs.cache-hit != 'true'
+        run: >-
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" espressif/idf:v6.1
+          scripts/build_firmware.sh ${{ matrix.images }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.group }}
+          path: gui/firmware/*.bin
+          if-no-files-found: error
+          retention-days: 5

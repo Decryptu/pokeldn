@@ -1,0 +1,48 @@
+name: Flet client and Unicorn
+description: The app's own Flet client and ARM-only Unicorn, from the cache unless their sources changed.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      id: client
+      with:
+        path: |
+          gui/client/*
+          !gui/client/flet
+        key: flet-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gui/requirements.txt', 'gui/flet_client.py', 'scripts/build_client.py', 'gui/flet_drop/**') }}
+    - uses: actions/cache@v6
+      id: unicorn
+      with:
+        path: |
+          gui/unicorn/lib
+          gui/unicorn/pokeldn-unicorn
+        key: unicorn-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt', 'scripts/build_unicorn.py') }}
+    - if: steps.client.outputs.cache-hit != 'true' || runner.os == 'Linux'
+      id: flet
+      shell: bash
+      run: |
+        python -m flet_cli.cli --version --json > flet.json
+        echo "flutter=$(python -c "import json; print(json.load(open('flet.json'))['flutter'])")" >> "$GITHUB_OUTPUT"
+    # Without recommends: 251 MB with them, fetched at a few kB/s from a slow Azure mirror, held the job for hours.
+    - name: The Flet viewer's Linux libraries
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo timeout 1200 apt-get install -y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
+          $(python -c "import json; print(' '.join(json.load(open('flet.json'))['linux_dependencies']))")
+    # flutter-action unpacks the SDK with unzip, which the Windows image's Git Bash no longer ships.
+    - if: steps.client.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      shell: bash
+      run: command -v unzip || choco install unzip --no-progress -y
+    - uses: subosito/flutter-action@v2
+      if: steps.client.outputs.cache-hit != 'true'
+      with:
+        flutter-version: ${{ steps.flet.outputs.flutter }}
+        channel: stable
+    - if: steps.client.outputs.cache-hit != 'true'
+      shell: bash
+      run: python scripts/build_client.py
+    - if: steps.unicorn.outputs.cache-hit != 'true'
+      shell: bash
+      run: python scripts/build_unicorn.py

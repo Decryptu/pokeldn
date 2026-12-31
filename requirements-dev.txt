@@ -1,5 +1,5 @@
 -r requirements.txt
-pytest
+pytest==9.2.0
 pytest-xdist==3.8.0
 capstone==5.0.9
 esptool==5.7.0

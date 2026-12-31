@@ -1,0 +1,36 @@
+name: Native parts
+# Fills the caches a release reads: it sees those main made, never another tag's.
+on:
+  push:
+    branches: [main]
+    paths:
+      - requirements.txt
+      - gui/requirements.txt
+      - gui/flet_client.py
+      - "gui/flet_drop/**"
+      - scripts/build_client.py
+      - scripts/build_unicorn.py
+      - ".github/actions/native/**"
+      - .github/workflows/native.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            gui/requirements.txt
+      - run: python -m pip install -r gui/requirements.txt
+      - uses: ./.github/actions/native

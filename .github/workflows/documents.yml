@@ -1,0 +1,29 @@
+name: Documents
+# The files Check ignores, against the tests that read them.
+on:
+  push:
+    branches: [main]
+    paths: &documents [README.md, "docs/**", .github/release-notes.md, ".github/altstore/**"]
+  pull_request:
+    paths: *documents
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m json.tool .github/altstore/source.json > /dev/null
+      - run: python -m pip install -r requirements-dev.txt
+      - run: >-
+          python -m pytest -q -W error
+          tests/test_documentation.py tests/test_plugin_surface.py
+          tests/test_switch_key_installer.py tests/test_release.py
+          tests/test_references.py tests/test_repository_rules.py
+          tests/test_app_runtime.py::test_packer_uses_tracked_defaults_and_requires_firmware
