@@ -564,9 +564,11 @@ def test_the_gift_builder_renders_every_mode_and_kind_and_exports_what_it_shows(
         assert len(builder.cards()) == 2
     if key == "swsh-gift":
         builder.value["mode"] = "event"
+        builder.cards()
         for event in module.OFFICIAL.load():
             builder.value["event"] = event["key"]
-            builder.cards()
+            builder._event_card_id()
+            builder.show_summary()
             assert builder.status.color != view_module.t.RED, (event["key"], builder.status.value)
     builder.value["mode"] = "preset"
     for preset in gift_builder.presets(key):

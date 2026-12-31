@@ -2785,6 +2785,22 @@ def create_mon_copy_model(source):
 TCG_BUFFER = 32 << 20
 
 
+def count_instructions(uc):
+    """-> (the hook, [the instructions run since]). Summed a block at a time: a Python call on every
+    instruction takes most of a long run."""
+    from unicorn import UC_HOOK_BLOCK
+    from unicorn.arm_const import UC_ARM_REG_CPSR
+    executed, widths = [0], {}
+
+    def block(uc_, address, size, user_data):
+        width = widths.get(address)
+        if width is None:
+            width = widths[address] = 2 if uc_.reg_read(UC_ARM_REG_CPSR) & (1 << 5) else 4
+        executed[0] += size // width
+
+    return uc.hook_add(UC_HOOK_BLOCK, block), executed
+
+
 class _Machine:
     """The console's memory across a whole CLI_RUN_BUFFER_SCRIPT: the image is copied once
     [decomp:src/mystery_gift_client.c:239] and then called every frame until it returns 1. `call`
@@ -3000,12 +3016,7 @@ class _Machine:
         uc.reg_write(arm_const.UC_ARM_REG_SP, STACK_POINTER)
         uc.reg_write(arm_const.UC_ARM_REG_LR, _RETURN_ADDRESS | 1)
 
-        executed = [0]
-
-        def count(uc_, address, size, user_data):
-            executed[0] += 1
-
-        handle = uc.hook_add(unicorn.UC_HOOK_CODE, count)
+        handle, executed = count_instructions(uc)
         try:
             uc.emu_start(GDECOMPRESSION_BUFFER, _RETURN_ADDRESS, count=instruction_limit)
         except unicorn.UcError as exc:
@@ -3020,7 +3031,7 @@ class _Machine:
             raise ConsoleRebooted("the payload soft-reset the console into 0x08000000")
         if pc != _RETURN_ADDRESS:
             raise BufferScriptError(
-                f"the payload never returned: stopped at pc=0x{pc:08X} after {executed[0]} "
+                f"the payload never returned: stopped at pc=0x{pc:08X} after {min(executed[0], instruction_limit)} "
                 "instructions. On the console that is a hang inside the Mystery Gift menu.")
         self.calls += 1
 

@@ -604,10 +604,10 @@ _INSTRUCTION_LIMIT = 1 << 24
 def emulate(code, *, base=SCRATCH, memory=None, instruction_limit=_INSTRUCTION_LIMIT):
     """Run a staged stub as `callnative` does (no arguments, Thumb, returns to lr). `memory` is
     {address: bytes} placed before and read back after: a field stub speaks only through memory."""
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE, UcError
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UcError
     from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR
 
-    from pokeldn.frlg.rom.buffer_script import TCG_BUFFER
+    from pokeldn.frlg.rom.buffer_script import TCG_BUFFER, count_instructions
 
     uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
     uc.ctl_set_tcg_buffer_size(TCG_BUFFER)
@@ -618,8 +618,7 @@ def emulate(code, *, base=SCRATCH, memory=None, instruction_limit=_INSTRUCTION_L
     uc.mem_write(base, code)
     for address, blob in (memory or {}).items():
         uc.mem_write(int(address), bytes(blob))
-    counted = [0]
-    uc.hook_add(UC_HOOK_CODE, lambda *_args: counted.__setitem__(0, counted[0] + 1))
+    _, counted = count_instructions(uc)
     uc.reg_write(UC_ARM_REG_SP, _STACK + _STACK_SIZE - 0x40)
     uc.reg_write(UC_ARM_REG_LR, _RETURN | 1)
     try:

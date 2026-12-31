@@ -326,25 +326,23 @@ def _keys_file(tmp_path):
 
 def _run_console(tmp_path, prefix, argv=(), board=None, left=1):
     """The client on this thread; it notices no LDN kick, so a board that ended the session ends it
-    too, 3 s later, as an interrupt."""
-    import _thread
+    too, 3 s later. Raised by the client's own loop: a signal's KeyboardInterrupt is lost when it lands in a __del__."""
     import frlg_mg_client
     _, keys_path = _keys_file(tmp_path)
-    done = threading.Event()
+    paced_sleep, left_at = frlg_mg_client._paced_sleep, None
 
-    def watchdog():
-        while not done.is_set():
-            if board is not None and sum(e == EVENT_LEFT for e, _ in board.events) >= left:
-                if not done.wait(3):
-                    _thread.interrupt_main()
-                return
-            done.wait(0.1)
-    threading.Thread(target=watchdog, daemon=True).start()
-    try:
+    def sleep(*args):
+        nonlocal left_at
+        if board is not None and sum(e == EVENT_LEFT for e, _ in board.events) >= left:
+            left_at = left_at or time.monotonic()
+            if time.monotonic() - left_at >= 3:
+                raise KeyboardInterrupt
+        paced_sleep(*args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(frlg_mg_client, "_paced_sleep", sleep)
         return frlg_mg_client.main(["--live", "--keys", keys_path, "--out", str(tmp_path / prefix),
                                     *argv])
-    finally:
-        done.set()
 
 
 def _messages(tmp_path, prefix):

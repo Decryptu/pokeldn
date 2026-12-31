@@ -77,8 +77,8 @@ def test_linux_on_the_pc_and_doom_on_the_console_leave_each_other_and_mom_alone(
     assert after[at:at + len(small_linux())] == small_linux()
 
     site = events["pc"][0] - 0x08000000                                     # four bytes of the game's own block
-    block = site & ~0xFFF
-    changed = [n for n in range(block, block + 4096) if after[n] != house()[n]]
+    block, before = site & ~0xFFF, house()
+    changed = [n for n in range(block, block + 4096) if after[n] != before[n]]
     allowed = {events[n][0] - 0x08000000 + k for n in ("pc", "console") for k in range(4)}
     assert changed and set(changed) <= allowed
 
