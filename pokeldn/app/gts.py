@@ -58,7 +58,7 @@ class Service:
     """States: each one a dict saved as <folder>/<id>/state.json.
 
     listing: status active, traded, withdrawn or ended; answers maps each offer id to the signed wrap
-    that answered it. offer: status waiting, traded or returned."""
+    that answered it. offer: status waiting, traded or returned; "cancel" is the signed wrap that takes it back."""
 
     def __init__(self, folder=None, bank_dir=None, trainer="", app="", validate=check, log=print,
                  pool_factory=None, clock=time.time):
@@ -72,6 +72,7 @@ class Service:
         self.browsed: set[str] = set()                  # relays that finished sending stored listings
         self.caught_up = 0.0                            # when a relay last finished sending our wraps
         self.held: list[tuple] = []                     # offers stored before that, answered oldest first
+        self.cancelled: set[tuple] = set()              # (offer id, the key that sent both) taken back
         self.tries: dict[str, int] = {}                 # wrap id -> its checks without a verdict
         self.unchecked: set[str] = set()                # our offers whose trade PKHeX has not checked yet
         self.listeners: list = []
@@ -244,6 +245,27 @@ class Service:
         self._changed()
         return state
 
+    def take_back(self, state_id: str):
+        """Cancel a waiting offer and put its Pokemon back in the bank. A trade the lister's app made before
+        it learned of this still arrives, and _settle then makes the exchange."""
+        if not self.caught_up:
+            raise GtsError("The relays have not sent the lister's answers yet. Try again in a moment.")
+        with self.lock:
+            state = self.states[state_id]
+            if state["status"] != "waiting":
+                raise GtsError("This offer is no longer waiting.")
+            if state_id in self.unchecked:
+                raise GtsError("The lister already traded; PKHeX still has to check what came back.")
+            identity = relays.Identity(bytes.fromhex(state["secret"]))
+            listing = gts.parse_listing(state["listing"])
+            state["cancel"] = gts.wrap(identity, listing.key, gts.cancel_body(listing.d, state["event"]["id"]),
+                                       expires=listing.expires + gts.SKEW)
+            self._return(state, "you took it back")
+            self.pool.publish(state["cancel"])
+            self._delete(state, identity)
+        self._subscribe()
+        self._changed()
+
     def forget(self, state_id: str):
         """Drop a finished listing or offer from the page; its Pokemon is wherever it ended."""
         with self.lock:
@@ -325,7 +347,7 @@ class Service:
     def _subscribe(self):
         with self.lock:
             keys = [s["key"] for s in self.states.values()
-                    if (s["role"] == "listing" and s["status"] != "ended") or s["status"] == "waiting"]
+                    if (s["role"] == "listing" and s["status"] != "ended") or s["status"] == "waiting" or s.get("cancel")]
             waiting = [gts.parse_listing(s["listing"]) for s in self.states.values()
                        if s["role"] == "offer" and s["status"] == "waiting"]
         filters = [{"kinds": [gts.WRAP], "#p": keys}] if keys else []
@@ -347,6 +369,8 @@ class Service:
                     events += list(state["answers"].values())
                 elif state["status"] == "waiting":
                     events.append(state["event"])
+                if state.get("cancel"):
+                    events.append(state["cancel"])
                 if state.get("deletion"):
                     events.append(state["deletion"])
         # A relay refuses an event past its NIP-40 expiration; a traded listing and its answers outlive theirs.
@@ -413,6 +437,9 @@ class Service:
                         self._answer(state, body)
                     else:       # a relay sends stored events newest first; the first offer made wins
                         self._hold(event["created_at"], state, body)
+                elif state["role"] == "listing" and body.get("t") == "cancel":
+                    if len(self.cancelled) < OFFERS_HELD:
+                        self.cancelled.add((body["offer"], body["from"]))
                 elif (state["role"] == "offer" and body.get("t") in ("trade", "refused")
                       and body.get("offer") == state["event"]["id"] and body["from"] == state["listing"]["pubkey"]):
                     listing = gts.parse_listing(state["listing"])
@@ -444,6 +471,8 @@ class Service:
         offer_id = body["id"]
         if offer_id in state["answers"]:
             self.pool.publish(state["answers"][offer_id])
+            return
+        if (offer_id, body["from"]) in self.cancelled:
             return
         if len(state["answers"]) >= ANSWERS_KEPT and state["status"] != "active":
             return
@@ -500,7 +529,8 @@ class Service:
     # The offering app learns the answer
 
     def _settle(self, state, body):
-        if state["status"] != "waiting":
+        taken_back = state.get("cancel") and state["status"] == "returned"
+        if state["status"] != "waiting" and not (taken_back and body["t"] == "trade"):
             return
         identity = relays.Identity(bytes.fromhex(state["secret"]))
         if body["t"] == "refused":
@@ -526,10 +556,14 @@ class Service:
                     self._save(state)
                     return
             if why:
-                self._return(state, why)
+                if not taken_back:
+                    self._return(state, why)
             else:
                 state["received"] = self._bank_received(state, game, record, info)
                 state.update(status="traded", why="")
+                if taken_back:
+                    state["why"] = "the lister had already traded when you took it back"
+                    bank.remove(state["entry"], folder=self.bank_dir, forget=False)
                 self._let_go(state)
                 self._save(state)
                 self.log(f"[gts] received {info.get('species', 'a Pokemon')} for {state['info'].get('species')}")

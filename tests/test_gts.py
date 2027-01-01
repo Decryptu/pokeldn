@@ -321,6 +321,48 @@ def test_an_answer_lost_on_its_way_is_sent_again_when_the_app_opens(world):
     assert banked("bob") == {("sv", 25)}
 
 
+@pytest.mark.parametrize("deleted", [True, False])
+def test_an_offer_taken_back_is_not_traded(world, deleted):
+    """The lister's app skips it whether the relay dropped the offer or still holds it beside the cancel."""
+    relay, receive, banked = world["relay"], world["receive"], world["banked"]
+    alice = world["app"]("alice")()
+    alice.deposit(receive("alice", "sv", 25, 30), gts.Wants(133, "Eevee"))
+    alice.close()
+    bob = world["app"]("bob")()
+    (listing,) = _browse(bob, relay)
+    state = bob.offer(listing, receive("bob", "sv", 133, 20))
+    relay.pump()
+    if not deleted:
+        relay.drop = lambda event: event["kind"] == gts.DELETION
+    bob.take_back(state["id"])
+    assert banked("bob") == {("sv", 133)} and bob.offered(listing) is None
+    with pytest.raises(GtsError, match="no longer waiting"):
+        bob.take_back(state["id"])
+    alice = world["app"]("alice")()
+    relay.pump()
+    assert banked("alice") == set() and banked("bob") == {("sv", 133)}
+    assert [s["status"] for s in alice.mine()] == ["active"]
+
+
+def test_a_trade_made_before_the_offer_was_taken_back_still_happens(world):
+    relay, receive, banked = world["relay"], world["receive"], world["banked"]
+    alice = world["app"]("alice")()
+    alice.deposit(receive("alice", "sv", 25, 30), gts.Wants(133, "Eevee"))
+    bob = world["app"]("bob")()
+    (listing,) = _browse(bob, relay)
+    relay.drop = lambda event: event["pubkey"] == listing.key
+    state = bob.offer(listing, receive("bob", "sv", 133, 20))
+    relay.pump()
+    alice.close()
+    bob.take_back(state["id"])
+    assert banked("alice") == {("sv", 133)} and banked("bob") == {("sv", 133)}
+    relay.drop = lambda event: False
+    world["app"]("alice")()
+    relay.pump()
+    assert banked("bob") == {("sv", 25)}
+    assert [s["status"] for s in bob.mine()] == ["traded"]
+
+
 def _no_verdict(monkeypatch, times):
     """PKHeX stops `times` checks in a row, then answers again. -> the checks left to stop."""
     left, honest = [times], pokemon.SERVICE.check_bytes

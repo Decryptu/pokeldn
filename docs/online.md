@@ -100,6 +100,7 @@ show only the first requested species and can send an offer that the lister then
 | the lister's app opens | stored offers are answered oldest first; the first valid one is traded, the rest refused |
 | a trade | the answer carries the listed record; the listing is republished as traded; the received record is banked |
 | the offering app opens | the record is checked against the listing's SHA-256 and banked; a refusal, a lost race or a withdrawn listing returns its own Pokemon; it deletes its offer |
+| an offer is taken back | its Pokemon returns; a sealed `cancel` tells the lister's app to skip it and the relays are asked to delete it. A trade the lister's app made first still arrives: the received record is banked and the returned one leaves the bank |
 | a listing ends | after 30 days its Pokemon returns; an offer's returns once relays have sent every stored answer one hour after the end |
 | taken down | republished as withdrawn; its Pokemon returns; later offers are refused |
 

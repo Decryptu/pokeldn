@@ -358,6 +358,7 @@ class GtsView:
                     ft.Column([t.text(tr('gts.level_dcff87', '{value0} · level {value1}', value0=translate(info.get('species', '')), value1=info.get('level')), 13),
                                t.badge(*STATUS["waiting"])], spacing=4, expand=True)], spacing=10),
             t.text(tr('gts.other_players_can_still_offer_on_it_the_lister_s_app_tr_9c4d2a', "First matching offer wins when the lister's app is next open; otherwise yours returns to the bank."), 12, t.FAINT),
+            t.secondary_button(tr('gts.take_it_back', 'Take it back'), lambda e: self._take_back(state), "repeat"),
         ], spacing=10))
 
     def _about(self, shown: dict, game: str) -> ft.Control:
@@ -415,6 +416,7 @@ class GtsView:
                 controls.append(t.text(tr('gts.offered_for_level_from_6f5c29', 'Offered for {value0} level {value1} from {value2}.', value0=translate(listing.pokemon.get('species', '')), value1=listing.pokemon.get('level'), value2=listing.trainer or tr('gts.a_trainer_bda66d', 'a trainer')), 12, t.MUTED))
             if state["status"] == "waiting":
                 controls.append(t.text(tr('gts.the_trade_happens_the_next_time_the_lister_s_app_is_ope_23acca', "Trades when the lister's app is next open, or returns to your bank."), 12, t.FAINT))
+                controls.append(t.secondary_button(tr('gts.take_it_back', 'Take it back'), lambda e: self._take_back(state), "repeat"))
             if state["why"]:
                 controls.append(t.text(state["why"][0].upper() + state["why"][1:] + ".", 12,
                                        t.AMBER if state["status"] == "returned" else t.SOFT))
@@ -458,6 +460,10 @@ class GtsView:
     def _withdraw(self, state: dict) -> None:
         self._work(tr('gts.taking_it_down_921e7c', 'Taking it down...'), lambda: self.client.withdraw(state["id"]),
                    tr('gts.taken_down_the_pokemon_is_back_in_the_bank_e3069b', 'Taken down. The Pokemon is back in the bank.'))
+
+    def _take_back(self, state: dict) -> None:
+        self._work(tr('gts.taking_it_back', 'Taking it back...'), lambda: self.client.take_back(state["id"]),
+                   tr('gts.taken_back', 'Your Pokemon is back in the bank.'))
 
     def _forget(self, state: dict) -> None:
         self.client.forget(state["id"])

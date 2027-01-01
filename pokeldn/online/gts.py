@@ -236,7 +236,7 @@ def unwrap(identity, event) -> dict | None:
     except (ValueError, TypeError, RecursionError):
         return None
     if (body is None or type(body.get("v")) is not int or body.get("v") != PROTOCOL
-            or body.get("t") not in ("offer", "trade", "refused")
+            or body.get("t") not in ("offer", "trade", "refused", "cancel")
             or not _text(body.get("listing"), 64) or not body["listing"]):
         return None
     if body["t"] in ("offer", "trade"):
@@ -244,7 +244,7 @@ def unwrap(identity, event) -> dict | None:
                 or not _text(body.get("record"), 4 * ((RECORD_LIMIT + 2) // 3))
                 or not _text(body.get("trainer", ""), 24)):
             return None
-    if body["t"] in ("trade", "refused") and not _hash(body.get("offer")):
+    if body["t"] in ("trade", "refused", "cancel") and not _hash(body.get("offer")):
         return None
     if body["t"] == "refused" and not _text(body.get("why", ""), 200):
         return None
@@ -263,6 +263,10 @@ def trade_body(listing_d, offer_id, game, record) -> dict:
 
 def refusal_body(listing_d, offer_id, why) -> dict:
     return {"t": "refused", "listing": listing_d, "offer": offer_id, "why": str(why)[:200]}
+
+
+def cancel_body(listing_d, offer_id) -> dict:
+    return {"t": "cancel", "listing": listing_d, "offer": offer_id}
 
 
 def record_of(body) -> bytes | None:
