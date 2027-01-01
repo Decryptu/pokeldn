@@ -758,7 +758,11 @@ version is `pokeldn.__version__`, bumped with `.github/release-notes.md`, whose 
 `# pokeldn X.Y.Z` (`tests/test_release.py`). A `v*` tag publishes the files the release notes list and `SHA256SUMS`
 once Check passes on its commit; only hyphenated tags are pre-releases. The run takes the firmware, the
 Flet client and Unicorn from the caches main fills when their sources change, and builds what is
-missing. When GitHub has no arm64 Mac free the two jobs on it fail after 15 minutes: re-run the failed jobs.
+missing. GitHub rarely has an arm64 Mac free: build `pokeldn-macos-arm64.zip` and
+`pokeldn-ios.ipa` on an Apple silicon Mac from a fresh clone of the tag, with the steps of the `app` and `ios` jobs.
+Cancel the run once its other files are downloaded, then publish all of them with the commands of its last step.
+`scripts/local_macos_runner.sh` runs the two jobs on the Mac instead, but SignPath then refuses the run and the
+Windows app ships unsigned.
 
 The apps are one-folder PyInstaller builds (`pokeldn.app`; a `pokeldn` folder with `_internal`
 elsewhere): on an M4 the Games page opens in 0.7 s and a run starts in 0.08 s. `scripts/pack_app.py`
