@@ -179,6 +179,9 @@ static partial class Program
             // Let's Go's GO Park holds Pokemon brought from GO, with GO as their origin [EncounterGenerator7GO].
             if (blank is PB7)
                 versions = [.. versions, GameVersion.GO];
+            // Each Solaceon room's Unown slots come in one list, far past the 80 kept: only the letter asked for counts.
+            bool Kept(IEncounterable e) => (keep is null || keep(e))
+                && (blank is not PB8 { Species: (ushort)PKHeX.Core.Species.Unown } || e.Form == blank.Form);
             try
             {
                 foreach (var version in versions)
@@ -187,7 +190,7 @@ static partial class Program
                     {
                         EncounterMovesetGenerator.PriorityList = [group];
                         (group == EncounterTypeGroup.Mystery ? gifts : found)
-                            .AddRange(EncounterMovesetGenerator.GenerateEncounters(blank, trainer, moves, version).Where(keep ?? (_ => true)).Take(80));
+                            .AddRange(EncounterMovesetGenerator.GenerateEncounters(blank, trainer, moves, version).Where(Kept).Take(80));
                     }
             }
             finally
@@ -409,7 +412,8 @@ static partial class Program
             var forms = new JsonArray();
             var formNames = FormConverter.GetFormList(species, strings.types, strings.forms, game.Context);
             for (byte f = 0; f < game.FormCount(species); f++)
-                if (game.Present(species, f))
+                // A form that exists only in battle (a Mega, a Lord) is on no record a player can hold.
+                if (game.Present(species, f) && (allowIllegal || !(FormInfo.IsBattleOnlyForm(species, f, blank.Format) || FormInfo.IsLordForm(species, f, game.Context))))
                     forms.Add((JsonNode?)new JsonObject { ["id"] = f, ["name"] = f < formNames.Length && formNames[f].Length > 0 ? formNames[f] : $"Form {f}" });
             var teras = new JsonArray();
             if (blank is ITeraType && TeraTypeUtil.CanChangeTeraType(species))
@@ -694,7 +698,11 @@ static partial class Program
                             pk.CurrentLevel = (byte)lv;
                         // A form the player changes (Rotom's appliances) is caught as another.
                         if (pk.Form != form && FormInfo.IsFormChangeable(species, pk.Form, form, game.Context, pk.Context))
+                        {
                             pk.Form = form;
+                            pk.RefreshAbility(pk.AbilityNumber >> 1 & 3);
+                        }
+                        SuitForm(pk);
                         if (shiny && !pk.IsShiny)
                             pk.SetIsShiny(true);
                         if (nickname.Length > 0)
@@ -735,6 +743,26 @@ static partial class Program
                         : wish.Moves.Length > 1
                             ? $"No legal {name} in this game can know these moves together."
                             : $"PKHeX has no legal {name} for this game.");
+        }
+
+        // What the record's form comes with: the item that holds it (Legends Arceus changes forms with key items instead),
+        // the days a Furfrou trim lasts, an Ogerpon mask's Tera Type [FormVerifier, FormArgumentVerifier].
+        static void SuitForm(PKM pk)
+        {
+            var species = (PKHeX.Core.Species)pk.Species;
+            var item = pk.Context == EntityContext.Gen8a || pk.Form == 0 ? 0 : species switch
+            {
+                PKHeX.Core.Species.Dialga => 1777,
+                PKHeX.Core.Species.Palkia => 1778,
+                PKHeX.Core.Species.Giratina => pk.Format >= 9 ? 1779 : 112,
+                _ => FormItem.GetItem(pk.Species, pk.Form),
+            };
+            if (item != 0)
+                pk.HeldItem = item;
+            if (species == PKHeX.Core.Species.Furfrou)
+                FormArgumentUtil.ChangeFormArgument(pk, FormArgumentUtil.GetFormArgumentMax(pk.Species, pk.Form, pk.Context));
+            if (species == PKHeX.Core.Species.Ogerpon && pk is ITeraType tera)
+                TeraTypeUtil.SetTeraType(tera, (pk.Form & 3) switch { 1 => MoveType.Water, 2 => MoveType.Fire, 3 => MoveType.Rock, _ => MoveType.Grass });
         }
 
         // Repairs a built record one step at a time, each step on top of the last, and stops at the first that is legal.
@@ -950,7 +978,12 @@ static partial class Program
             else if (wish.Moves.Length > 0)
                 pk.SetMoves(wish.Moveset());
             else
+            {
                 pk.SetMoveset();
+                // Keldeo is Resolute while it knows Secret Sword, which the suggestion can leave out.
+                if (pk is { Species: (ushort)PKHeX.Core.Species.Keldeo, Form: 1 } && !pk.HasMove((ushort)PKHeX.Core.Move.SecretSword))
+                    pk.SetMoves([(ushort)PKHeX.Core.Move.SecretSword, .. pk.Moves[1..]]);
+            }
             pk.SetRelearnMoves(new LegalityAnalysis(pk));
             Permit(pk);
             if (pk is PA8 pa8)
@@ -1066,6 +1099,7 @@ static partial class Program
             made.Gender = made.GetSaneGender();
             if (made.Format >= 6)
                 made.RefreshAbility(0);
+            SuitForm(made);
             made.CurrentLevel = (byte)(level > 0 ? level : Math.Max((int)made.CurrentLevel, 50));
             made.MetLevel = Math.Min(made.MetLevel, made.CurrentLevel);
             if (nickname.Length > 0)

@@ -573,6 +573,27 @@ def test_variants_and_the_sv_tera_type_land_in_the_record(service):
         service.make("sv", 869, TRAINER, options={"sweet": 7})
 
 
+@pytest.mark.parametrize("game, species, form, item", [
+    ("za", 676, 1, 0),          # a Furfrou trim lasts five days, its form argument
+    ("za", 647, 1, 0),          # Resolute Keldeo knows Secret Sword
+    ("bdsp", 493, 1, 303),      # Arceus holds the Fist Plate
+    ("bdsp", 201, 3, 0),        # Unown D lives in one room
+    ("swsh", 487, 1, 112),      # Origin Giratina: the Griseous Orb and Levitate
+    ("swsh", 773, 9, 912),      # Silvally, evolved from Type: Null, holds the Fire Memory
+    ("swsh", 642, 1, 0),        # Therian Thundurus has one ability
+    ("sv", 1017, 1, 2407),      # Ogerpon: the mask, its ability and its Tera Type
+    ("pla", 487, 0, 0),
+])
+def test_a_chosen_form_brings_what_it_needs(service, game, species, form, item):
+    built = service.make(game, species, TRAINER, options={"form": form})
+    assert built["legal"] and (built["form_id"], built["held_item_id"]) == (form, item)
+
+
+def test_a_form_that_exists_only_in_battle_is_not_offered(service):
+    assert [f["id"] for f in service.options("za", 658, TRAINER)["forms"]] == [0, 1]
+    assert [f["id"] for f in service.options("sv", 774, TRAINER)["forms"]] == list(range(7, 14))
+
+
 @pytest.mark.parametrize("game, species", [("lgpe", 19), ("frlg", 19), ("swsh", 819), ("bdsp", 399), ("sv", 921), ("za", 25)])
 def test_effort_left_unchosen_is_zero_and_legal(service, game, species):
     """A player who never touched AVs or EVs gets none, past Let's Go's floor for levels gained, never 200 AVs."""
