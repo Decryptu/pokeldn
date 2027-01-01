@@ -10,6 +10,7 @@ from datetime import date
 import flet as ft
 
 from gui import theme as t
+from gui.views.pokemon import CLEAR_FROM, clear_button
 from gui.views.sprites import MINI, Sprite, SpritePool
 from gui.views.widgets import PixelActivity, shiny_icon, skeleton_list
 from gui.localization import SERVICE, error_message, summary_text, translate
@@ -247,6 +248,13 @@ class EventGiftPicker:
         if not 0 <= index < len(self.values):
             return
         self.values.pop(index)
+        self._dropped()
+
+    def _clear(self) -> None:
+        self.values.clear()
+        self._dropped()
+
+    def _dropped(self) -> None:
         if not self.busy:
             self.status.content = None
         self.on_change([dict(v) for v in self.values] if self.queued else
@@ -299,6 +307,8 @@ class EventGiftPicker:
             note = (tr('event_gifts.of_gifts_queued_traded_in_this_order_35fe63', '{value0} of {value1} gifts queued, traded in this order', value0=len(self.values), value1=self.limit)
                     + (tr('event_gifts.queue_full_2a0ffa', ' · queue full') if full else ""))
         self.result.content = ft.Column([
-            t.text(note, 12, t.MUTED),
+            ft.Row([t.text(note, 12, t.MUTED, expand=True),
+                    *([clear_button(self.app, tr('event_gifts.clear_gifts', 'Clear every gift in the queue?'), self._clear)]
+                      if len(self.values) >= CLEAR_FROM else [])]),
             *[self._result_card(value, n) for n, value in enumerate(self.values, start=1)],
         ], spacing=6)

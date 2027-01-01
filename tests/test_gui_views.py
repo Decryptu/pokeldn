@@ -113,6 +113,17 @@ def test_a_pasted_team_fills_the_trades_after_its_picker_up_to_the_limit(monkeyp
     assert queue.add_box.disabled
 
 
+def test_clear_all_shows_from_three_trades_and_leaves_one_empty(monkeypatch):
+    monkeypatch.setattr(pokemon, "PokemonPicker", StubPicker)
+    saved = []
+    queue = stub_queue([{"species": 1}, {"species": 4}], 6, saved.append)
+    assert not queue.clear_all.visible
+    queue._add(None)
+    assert queue.clear_all.visible
+    queue._clear()
+    assert saved[-1] == [{}] and len(queue.slots) == 1 and not queue.clear_all.visible
+
+
 def test_a_duplicated_trade_gets_its_own_options(monkeypatch):
     """A form chosen on the copy left the original's sprite on the same form."""
     monkeypatch.setattr(pokemon, "PokemonPicker", StubPicker)
