@@ -270,9 +270,11 @@ def main() -> int:
             shutil.copy2(expected / "Contents/MacOS/pokeldn", helper)
             (helpers / "_internal").symlink_to("../Frameworks")
             subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(expected)], check=True)
-            subprocess.run(["codesign", "--force", "--sign", "-", "--identifier", "pokeldn-bluetooth", str(helper)],
-                           check=True)
-            subprocess.run(["codesign", "--force", "--sign", "-", str(expected)], check=True)
+            # macOS keeps a privacy permission for the code meeting the requirement it was granted to. An ad-hoc
+            # signature's own names one build's hash, so each update would ask again for Documents, Downloads and Bluetooth.
+            for path, identifier in ((helper, "pokeldn-bluetooth"), (expected, info["CFBundleIdentifier"])):
+                subprocess.run(["codesign", "--force", "--sign", "-", "--identifier", identifier, "--requirements",
+                                f'=designated => identifier "{identifier}"', str(path)], check=True)
         if result == 0 and sys.platform == "win32":
             clear_cfg(expected / "pokeldn.exe")
             mark_windowed(expected)
