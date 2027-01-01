@@ -7,6 +7,7 @@ from pokeldn.app.i18n import t as tr
 from pokeldn.ldn import LINK_PREFIX
 
 DONE = re.compile(r"^\[done\] \w+ \d+ complete")
+SAVED = "saved on the board: "      # bin/frlg_mg_host.py and bin/swsh_gift_host.py, --save-to-board
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ class Watch:
         self.linked = False         # a console joined at some point
         self.present = False        # a console is joined now
         self.done = 0
+        self.saved = False          # the board keeps the run's gift
         self.traceback = False
 
     def line(self, line: str) -> None:
@@ -108,6 +110,7 @@ class Watch:
             return
         if DONE.match(line):
             self.done += 1
+        self.saved = self.saved or line.startswith(SAVED)
         if line.startswith("Traceback (most recent call last)"):
             self.traceback = True
         if self.cause is None:

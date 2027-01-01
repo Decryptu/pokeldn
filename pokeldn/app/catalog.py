@@ -277,7 +277,7 @@ FRLG_LANGUAGE = Field("--language", tr('catalog.cartridge_language', 'Language')
                       help=tr('catalog.cartridge_language_help', 'Must be set to Japanese for Japanese cartridges.'))
 FRLG_CHANNEL = Field("--channel", tr('catalog.channel_ce4683', 'Channel'), "choice", default="11", choices=CHANNELS, help=CHANNEL_HELP, hidden=True)
 FRLG_BOARD = Field("--save-to-board", tr('catalog.keep_it_on_the_board_a36969', 'Keep it on the board'), "switch",
-                   help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_1d7482', 'Save to the board to host without a computer.'))
+                   help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_1d7482', 'Save to the board to host without a computer. Turning this off keeps a gift already saved; remove it from the Board page.'))
 FRLG_GIFT_ARGS = ("--live", "--ot", "{ot}", "--id", "{tid}:{sid}", "--dump-file", "{received}/frlg-dump-{stamp}.bin")
 
 FRLG = Game("frlg", tr('catalog.firered_leafgreen_2b757f', 'FireRed & LeafGreen'), tr('catalog.frlg_ec6db6', 'FRLG'), "frlg.md", (
@@ -452,7 +452,7 @@ SWSH = Game("swsh", tr('catalog.sword_shield_71b23d', 'Sword & Shield'), tr('cat
           Field("--seconds", tr('catalog.time_limit_seconds_cf9965', 'Time limit (seconds)'), "number", default="300", hidden=True,
                 help=tr('catalog.how_long_the_card_is_advertised_after_start_0dba41', 'How long the card is advertised after Start.')),
           Field("--save-to-board", tr('catalog.keep_it_on_the_board_a36969', 'Keep it on the board'), "switch",
-                help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_a436f2', 'Save to the board to host without a computer.'))),
+                help=tr('catalog.start_saves_the_gift_on_the_board_and_stops_unplugged_a_a436f2', 'Save to the board to host without a computer. Turning this off keeps a gift already saved; remove it from the Board page.'))),
          doc="swsh_gift.md",
          activity="gift", joins=False),
     Tool("swsh-raid-host", tr('catalog.max_raid_host_5d0e1a', 'Max Raid (Host)'), "bin/swsh_host.py",

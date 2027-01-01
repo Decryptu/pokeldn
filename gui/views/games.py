@@ -1499,6 +1499,10 @@ class SessionPanel:
                     tr('games.waiting_for_the_console', 'Waiting for the console · {value0}', value0=clock))
             if self.elapsed >= WAIT_HINT and not watch.linked:
                 hint = tr('games.waiting_hint', 'Is the console on the screen the console steps below name?')
+        elif watch.saved:
+            icon, color = "checkbox-on", t.GREEN
+            what = tr('games.gift_saved', 'Gift saved to the board')
+            hint = tr('games.gift_saved_hint', 'Unplug the board and power it from any USB charger: it hosts the gift without a computer.')
         else:
             self.notice.visible = False
             self._update_notice(update)
