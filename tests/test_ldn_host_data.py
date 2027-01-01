@@ -1,9 +1,13 @@
 """Regressions for AP TAP-to-802.11 destination handling."""
 
+import errno
 import os
 import struct
 import sys
 from types import SimpleNamespace
+
+import pytest
+import trio
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -12,6 +16,7 @@ sys.path.insert(0, VENDORED_LDN)
 
 import ldn
 from ldn import wlan
+from netlink import route
 from pokeldn.ldn.transport import HostTransport
 
 
@@ -254,6 +259,63 @@ def test_kernel_encrypted_unicast_keeps_pairwise_destination():
     assert frame.target == target
     assert frame.payload == b"snap packet"
     assert encrypt is True
+
+
+@pytest.mark.parametrize("kernel_encrypt, overhead", [(False, 56), (True, 48)])
+def test_monitor_sends_full_size_packets_and_host_survives_oversize(kernel_encrypt, overhead, caplog):
+    mtu = 1500
+    sent = []
+
+    class Router:
+        async def update_link(self, family, kind, index, flags, change, attrs):
+            nonlocal mtu
+            assert index == 7
+            if flags & wlan.IFF_UP:
+                assert mtu == 2304
+            else:
+                mtu = attrs[route.IFLA_MTU]
+
+    class PacketSocket:
+        async def bind(self, address):
+            assert address == ("ldn-mon", 0)
+            assert mtu == 2304
+
+        async def send(self, data):
+            if len(data) > mtu + 14:
+                raise OSError(errno.EMSGSIZE, "Message too long")
+            sent.append(len(data))
+
+    sizes = iter((1492, 1500, 2400, 2400, 60))
+
+    class Tap:
+        async def read(self):
+            size = next(sizes, None)
+            if size is None:
+                raise _StopTransmit
+            return wlan.EthernetFrame(
+                target=SWITCH_MAC, source=HOST_MAC, protocol=wlan.ETH_P_IP, payload=bytes(size)
+            ).encode()
+
+    network = object.__new__(ldn.APNetwork)
+    network._tap = Tap()
+    network._key = DATA_KEY
+    network._data_nonce = 0
+    network._param = SimpleNamespace(skip_encryption=kernel_encrypt)
+
+    async def run():
+        monitor = object.__new__(wlan.Monitor)
+        monitor._router = Router()
+        monitor._name, monitor._index, monitor._address = "ldn-mon", 7, HOST_MAC
+        monitor._socket = PacketSocket()
+        monitor._lock = trio.Lock()
+        network._monitor = monitor
+        await monitor.activate()
+        with pytest.raises(_StopTransmit):
+            await network._transmit_data_frames()
+
+    trio.run(run)
+    assert sent == [1492 + overhead, 1500 + overhead, 60 + overhead]
+    assert caplog.text.count("Dropping an oversized LDN data frame") == 1
 
 
 def test_ap_authorizes_station_after_custom_ldn_authentication():

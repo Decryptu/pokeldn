@@ -417,7 +417,7 @@ class Monitor(_NoProc, wlan.Monitor):
         self._lock = trio.Lock()
 
     async def activate(self, channel: int | None = None) -> None:
-        await self.up()
+        await self._activate_interface()
         if channel is not None:
             await self.set_channel(channel)
         self._socket = await packet_channel(self._daemon, self.index())

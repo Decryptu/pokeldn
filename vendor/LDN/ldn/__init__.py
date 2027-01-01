@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 import contextlib
 import copy
+import errno
 import hashlib
 import hmac
 import os
@@ -1842,6 +1843,7 @@ class APNetwork:
                     logger.debug(f"Ignoring invalid data frame: {e}")
     
     async def _transmit_data_frames(self) -> None:
+        warned_oversize = False
         while True:
             data = await self._tap.read()
 
@@ -1853,7 +1855,17 @@ class APNetwork:
             snap.payload = ethernet.payload
 
             # IP unicast must stay 802.11 unicast so mac80211 picks the pairwise key, not the group key.
-            await self._send_data_frame(snap.encode(), ethernet.target)
+            try:
+                await self._send_data_frame(snap.encode(), ethernet.target)
+            except OSError as error:
+                if error.errno != errno.EMSGSIZE:
+                    raise
+                if not warned_oversize:
+                    logger.warning(
+                        "Dropping an oversized LDN data frame (%d-byte Ethernet payload). "
+                        "Check the monitor interface MTU.", len(ethernet.payload)
+                    )
+                    warned_oversize = True
     
     async def _process_data_frame(self, frame: wlan.DataFrame) -> None:
         if frame.source not in self._peers:

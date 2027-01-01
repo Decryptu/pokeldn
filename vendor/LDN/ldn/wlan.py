@@ -1123,9 +1123,17 @@ class Monitor(Interface):
         
         self._filter = filter
     
+    async def _activate_interface(self) -> None:
+        # The packet socket checks the whole radiotap frame against the monitor MTU.
+        # Leave room for 802.11, SNAP and CCMP around a full-size IP packet.
+        await self._router.update_link(
+            socket.AF_UNSPEC, 0, self._index, 0, 0, {route.IFLA_MTU: 2304}
+        )
+        await self.up()
+
     async def activate(self) -> None:
         """Must be called exactly once before radiotap frames can be received."""
-        await self.up()
+        await self._activate_interface()
         await self._socket.bind((self.name(), 0))
     
     async def recv(self) -> RadiotapFrame:
