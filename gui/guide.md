@@ -35,7 +35,7 @@ with the reason. A traded Pokemon keeps its friendship only when Your trainer, i
 console's player; FireRed and LeafGreen set it to 70 on every trade.
 
 Add a trade, below the Pokemon, queues up to six for one session; each completed trade offers the
-next. It shows on every trade tool. Each trade's received Pokemon gets its own file.
+next. From three trades on, Clear all beside it empties the queue. It shows on every trade tool. Each trade's received Pokemon gets its own file.
 
 Files can be dragged onto the app: a Pokemon file or a Showdown team (`.txt`) onto a trade fills it,
 and onto Add a trade queues one trade per file. A gift file dropped on the Gift card opens it, and a

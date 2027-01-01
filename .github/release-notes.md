@@ -1,13 +1,20 @@
-# pokeldn 0.83.2
+# pokeldn 0.84.0
 
 This desktop app trades with seven Pokemon game families on a Switch or Switch 2
 through an ESP32 radio connected by USB. Nothing is installed on the console.
 
 ## What is new
 
-- **Incomplete installs are named**: when a file pokeldn needs for wireless play is missing or blocked, such as the
-  zstandard library, a session now stops at the start and says to extract pokeldn again and check the antivirus.
-- **Release check**: every desktop build is now checked for working zstandard compression before it is published.
+- **Every form builds**: a Furfrou trim, Arceus and Silvally types, Genesect drives, Origin and Therian forms, Ogerpon
+  masks and about a hundred other forms were refused as not legal. Each now comes with the item, ability, moves or
+  Tera Type it needs. Forms that exist only in battle, such as Megas, no longer appear in the list.
+- **Take back a GTS offer**: an offer still waiting for the lister has a Take it back button that returns the Pokemon to
+  your bank.
+- **Clear all**: a queue of three or more trades or gifts can be emptied at once.
+- **Keep it on the board**: the option says that turning it off keeps a gift already saved, and a message confirms when
+  a gift is on the board.
+- **macOS permissions**: access to Documents, Downloads and Bluetooth is meant to stay granted across updates. macOS asks
+  once more after this one.
 
 The radio firmware stays at 1.16.0 and the controller firmware at 1.3.0.
 

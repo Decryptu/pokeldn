@@ -426,7 +426,8 @@ keeps listings offering a shiny; My bank can answer keeps those a legal, unqueue
 answers. The listings sort newest first, by end date, by Pokedex number or by level. A shiny Pokemon,
 offered, asked for or picked to deposit, carries sparkles. Deposit takes a legal,
 unqueued banked Pokemon, held in `Documents/pokeldn/GTS` while listed, and asks for up to three
-species, each optionally shiny, under one level range. The app answers offers whenever it runs
+species, each optionally shiny, under one level range. Take it back, on a waiting offer, returns its
+Pokemon to the bank. The app answers offers whenever it runs
 ([The GTS](online.md#the-gts)).
 
 ## Boards and firmware
@@ -683,6 +684,11 @@ Before updating, finish any session or firmware flash. The app verifies the arch
 Windows versions before 0.34.0 may need a manual download for installs on a secondary drive.
 Versions through 0.66.8 may need one when the install folder also contains personal files.
 Whether macOS asks for App Management permission in `/Applications` is unmeasured.
+
+macOS ties a privacy permission (Documents, Downloads, Bluetooth) to the app's designated requirement
+([TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)).
+`scripts/pack_app.py` sets it to the bundle identifier, so an update keeps what was granted. Another program
+signed with that identifier would meet it too; only a Developer ID certificate rules that out.
 
 ## Duplicating a trade
 
