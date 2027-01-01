@@ -8,7 +8,7 @@ import trio
 
 ft = pytest.importorskip("flet")
 from ldn import wlan
-from netlink import nl80211
+from netlink import nl80211, route
 from trio.testing import memory_stream_pair
 
 from pokeldn.app import settings
@@ -130,6 +130,28 @@ def test_packet_sockets_deliver_data_and_close():
     peer = run_with_peer(body)
     assert (ldnd.OP_SENDTO, 1, (0, 0, 0), b"out") in peer.frames
     assert peer.frames[-1][:2] == (ldnd.OP_CLOSE, 1)
+
+
+def test_monitor_sets_mtu_over_netlink_before_opening_its_packet_socket():
+    async def body(daemon, peer):
+        async with ldnd.route_connect(daemon) as router:
+            made = factory([])
+            made._daemon, made._router = daemon, router
+            async with made.create_monitor("phy0", "ldn-mon") as monitor:
+                await monitor.send_frame(wlan.DataFrame(payload=bytes(1508)))
+
+    peer = run_with_peer(body)
+    commands = [(op, sid, blob) for op, sid, _, blob in peer.frames
+                if op in (ldnd.OP_SENDTO, ldnd.OP_SOCKET)]
+    _, mtu_sid, mtu_request = commands[1]
+    _, up_sid, up_request = commands[2]
+    assert mtu_sid == up_sid == 1
+    assert struct.unpack_from("=H", mtu_request, 4) == (route.RTM_NEWLINK,)
+    assert struct.unpack_from("=iIIHHI", mtu_request, 20) == (10, 0, 0, 8, route.IFLA_MTU, 2304)
+    assert struct.unpack_from("=iII", up_request, 20) == (10, wlan.IFF_UP, wlan.IFF_UP)
+    assert commands[3][:2] == (ldnd.OP_SOCKET, 2)
+    assert commands[4][:2] == (ldnd.OP_SENDTO, 2)
+    assert len(commands[4][2]) == 1540
 
 
 def test_a_refused_socket_is_an_error_and_a_lost_pipe_releases_waiters():
