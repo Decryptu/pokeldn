@@ -102,6 +102,8 @@ PLUGIN_STDLIB = ("cmath", "cmd", "code", "codeop", "dbm", "filecmp", "fileinput"
 # docs/plugins.md, What a plugin can import: shipped whole, not only what pokeldn imports. flet, bleak
 # and unicorn are collected below on their own terms.
 PLUGIN_PACKAGES = ("trio", "Crypto", "zstandard", "serial", "websockets", "certifi")
+# attrs, which trio needs, imports its submodules on first use, where PyInstaller cannot see them.
+LAZY_PACKAGES = ("attr", "attrs")
 
 
 def plugin_stdlib() -> list[str]:
@@ -229,7 +231,7 @@ def main() -> int:
                        *console, *onedir,
                        *[f"--hidden-import={s}" for s in scripts],
                        *[f"--collect-submodules={m}" for m in plugin_stdlib()],
-                       *[f"--collect-submodules={m}" for m in PLUGIN_PACKAGES],
+                       *[f"--collect-submodules={m}" for m in (*PLUGIN_PACKAGES, *LAZY_PACKAGES)],
                        "--collect-binaries=Crypto", "--collect-data=certifi", "--copy-metadata=websockets",
                        *[f"--exclude-module={m}" for m in platform_excludes()],
                        "--collect-submodules=esptool", "--collect-data=esptool",
